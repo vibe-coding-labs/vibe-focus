@@ -148,3 +148,7 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   `main_screen` guard 是确定性新增覆盖。
 - 水位会随代码变化；以 `scripts/coverage_report.py` 对最新 `coverage.lcov` 的输出为准，
   不要引用文档里的历史数字做闸门。
+- 2026-12-02 后续三小轮（refocus 逐候选、SA 恢复编排、看门狗停顿上报）把「切换周边
+  的失败分支」也纳入 CLI 直测：refocus 的截断/聚焦被拒/未落位/display 缺失，SA 恢复的
+  状态机闸门与非 SIP 弱失败，以及主线程真实冻结 2.5s 驱动的 WARN→ERROR 升级上报。
+  逐行复核见 `docs/coverage-exemption-ledger.md` 第七轮。

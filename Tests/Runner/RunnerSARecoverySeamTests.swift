@@ -77,6 +77,10 @@ extension RunnerHarness {
               echo "System Integrity Protection: cannot load scripting addition" >&2
               exit 1
             fi
+            if [ "$MODE" = "load-sa-fail-other" ]; then
+              echo "sudo: a password is required" >&2
+              exit 1
+            fi
             exit 0;;
           *"-m query --spaces --space"*) echo '{"id":11,"index":1,"display":1,"is-visible":true}'; exit 0;;
           *"-m query --spaces"*) echo '[{"id":11,"index":1,"display":1,"is-visible":true},{"id":12,"index":2,"display":1,"is-visible":false}]'; exit 0;;
@@ -144,6 +148,26 @@ extension RunnerHarness {
               d.string(forKey: verdictKey) == "blockedBySIP"
               && !sc.scriptingAdditionRecoverySucceeded
               && (sc.lastErrorMessage ?? "").contains("SIP"))
+
+        // ---- F. 静默恢复的状态机闸门：blockedBySIP 时零 fork ----
+        clearRecoveryState()
+        d.set(SpaceController.SARecoveryVerdict.blockedBySIP.rawValue, forKey: verdictKey)
+        d.set(Date().timeIntervalSince1970, forKey: atKey)
+        try? FileManager.default.removeItem(at: argvLog)
+        sc.attemptSilentSARecovery(yabaiPath: stubPath.path)
+        check("saRecovery: 静默恢复被 blockedBySIP 闸门拦截（零 fork）",
+              !argvContents().contains("--load-sa"))
+
+        // ---- G. 非 SIP 弱失败：不落持久化、不覆盖上次结局 ----
+        // 设计契约（+Recovery.swift 134-139）：只有 blockedBySIP 是确定性永久失败，
+        // 其余失败（未配 sudoers 等）不写 verdict——弱信号不得把永久静默洗回 24h 窗口。
+        clearRecoveryState()
+        sc.scriptingAdditionRecoverySucceeded = true
+        setMode("load-sa-fail-other")
+        sc.attemptSilentSARecovery(yabaiPath: stubPath.path)
+        check("saRecovery: 非 SIP 弱失败不落持久化且不改写上次结局",
+              d.string(forKey: verdictKey) == nil
+              && sc.scriptingAdditionRecoverySucceeded)
         setMode("load-sa-ok")
     }
 }

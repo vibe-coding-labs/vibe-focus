@@ -726,3 +726,42 @@ UI 逻辑的可测边界写进 `docs/ui-testing-guidance.md`。纯几何/纯决�
 `CoordinateKit`、`MoveRollbackPlan`、`ToggleFocusBranching`、`ToggleEngine`、`FloatSettle`、
 `ConditionPolling`）在最新全量 artifact 中均为 0 未覆盖行；`FrameConvergence` 仅剩 1 行
 默认 `pollSleep` 闭包归因假象，`FrameWriteExecutor` 剩 1 行同类假象 + 1 行 C5 防御臂。
+
+## 2026-12-02 覆盖率收口第七轮（refocus / SA 恢复 / 看门狗）
+
+> 承接跨屏模块轮，继续把「切换相关的高频回归面」里此前只有真机偶发命中的分支
+> 变成 CLI 直测。三块各自独立成域，零提权、零真实 yabai/AX 写入。
+
+### 本轮新增断言
+
+| 域 | 断言数 | 覆盖分支 |
+|---|---|---|
+| `runYabaiStubSeamTests`（T 块） | 4 | refocus 候选超上限截断、聚焦命令被拒逐候选耗尽、聚焦成功但目标 space 不可见轮询超时、候选 display 缺失走焦点窗口回退判落位 |
+| `runSARecoverySeamTests` | 10（A–G） | 进程内早退、blockedBySIP 状态机闸门、direct `--load-sa` 成功、静默恢复成功、静默恢复 SIP 阻止、静默恢复状态机拦截（F）、非 SIP 弱失败不覆盖结局（G） |
+| `runPerfWatchdogTests`（B328 追加） | 1 | 主线程真实冻结 2.5s → 看门狗 WARN→ERROR 两级上报（含 ≥1s 主线程栈采样） |
+
+### 靶点逐行复核（定向采集 run `46735154661`，`main@259906f`，domains=`runYabaiStubSeamTests,runSARecoverySeamTests`）
+
+| 文件 | 本轮前 missed | 本轮后 missed | 剩余行归因 |
+|---|---|---|---|
+| `Space/SpaceController+Switch.swift` | 25 | 5 | `98-156` 全部命中；剩余 `14`/`196-198` 由未在本定向 run 中执行的其它域覆盖，`156` 为循环闭括号归因 |
+| `Space/SpaceController+Recovery.swift` | 49 | 43 | `94-98` 由 F 覆盖（本 artifact 采集于 F 加入前）；剩余 `14-16`/`23-38`（设置面板手动加载 NSAlert，C2/C3）、`194-212`（提权弹框/后台 osascript，C2/C3） |
+| `Support/PerfMonitor.swift` | 63 | 待全量复核 | `164-217`（停顿上报编排）与 `220-225`（历史环）由冻结用例覆盖；`231-233` 为 300s 周期快照闭包（C1，需等待周期） |
+
+`SARecoveryState.swift` 在本定向 run 中未命中的 `65-66`/`104-112` 由 `runSARecoveryStateTests`
+覆盖（legacy 迁移、userDeclined/failedOther 落账），不是缺口。
+
+### 实测取证
+
+- **全量门禁**：refocus `46728844119` success（4824/4824）；SA 恢复 `46731167238`
+  success（4832/4832，16 domains skipped）；看门狗定向 `46735212245` success（3/3）。
+- **CI-only 注入缝缺陷**：`aad43a1` 修正 `runYabai` 在 `processRunnerOverride` 存在时
+  仍被 `locateYabai()` 前置探测拦截的问题（详见上一节「CI-only 门禁缺陷修正」）。
+- **水位**：最近一次全量 artifact 仍为 run `46709389008`（85.23%）；本轮的全局水位
+  以随后的全量采集为准，不在本文引用定向 artifact 的百分比。
+
+### 验收口径不变
+
+字面 100% 仍物理不可达。本轮新增覆盖全部是「CLI 可测但此前没有驱动手段」的分支；
+剩余未覆盖行仍为 C2/C3（模态提权/系统授权）、C5（信号真身/平台防御）、C6（SwiftUI
+渲染树）与 C1（周期定时闭包）。
