@@ -109,6 +109,13 @@ extension RunnerHarness {
         controller.handleEnter(commandHeld: false)
         check("bubbleGuard: handleEnter 换行臂不改状态", controller.phase == .open)
 
+        // 2b. Enter=提交语义（submitOnEnter=true）走 submit 入口；target/textView
+        //     为空时只执行 submit 的入口 guard（不注入、不改 phase）。
+        defaults.set(true, forKey: "inputBubbleSubmitOnEnter")
+        controller.handleEnter(commandHeld: false)
+        check("bubbleGuard: Enter=提交语义走 submit 入口", controller.phase == .open)
+        defaults.set(false, forKey: "inputBubbleSubmitOnEnter")
+
         // 3. refocus/settle：无 panel 时守卫早退（不给已关闭面板发激活）。
         controller.refocusPanel()
         controller.settleActivationKeyboard(elapsedMs: 0)
