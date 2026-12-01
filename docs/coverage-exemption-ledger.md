@@ -741,7 +741,7 @@ UI 逻辑的可测边界写进 `docs/ui-testing-guidance.md`。纯几何/纯决�
 | `runPerfWatchdogTests`（B328 追加） | 1 | 主线程真实冻结 2.5s → 看门狗 WARN→ERROR 两级上报（含 ≥1s 主线程栈采样） |
 | `runPerfPureTailTests`（B329 追加） | 2 | 停顿历史环裁剪逻辑（`PerfMonitorLogic.appendStallHistory`）：超容量 8 丢弃最旧且保留顺序、自定义容量生效；生产路径由 B328 冻结用例驱动 |
 
-### 靶点逐行复核（定向采集 run `46735154661`，`main@259906f`，domains=`runYabaiStubSeamTests,runSARecoverySeamTests`）
+### 靶点逐行复核（全量 run `46739393563`，`main@6a0e4f5`；B329 由定向 run 复核）
 
 | 文件 | 本轮前 missed | 本轮后 missed | 剩余行归因 |
 |---|---|---|---|
