@@ -22,7 +22,13 @@ extension SpaceController {
         logSuccess: Bool = false
     ) -> ShellResult? {
         let op = operationID ?? "none"
-        guard let yabaiPath = locateYabai() else {
+        // B327 注记（2026-12-02）：processRunnerOverride 是 runProcess 级注入缝，语义上
+        // 必须绕过「yabai 可执行是否存在」这一前置探测——否则无 yabai 的环境（CI）里
+        // 注入缝永远不可达，querySpaces/queryWindow 直测路径退化为 nil（CI 实测红：
+        // spaceRace 注入缝断言 4 连败，本机有 yabai 恒绿所以长期未暴露）。生产恒 nil，
+        // 走原 locateYabai 分支，行为零变更。
+        let yabaiPath = locateYabai() ?? (processRunnerOverride != nil ? "yabai" : nil)
+        guard let yabaiPath else {
             log(
                 "[SpaceController] yabai command skipped: executable not found",
                 level: .error,
