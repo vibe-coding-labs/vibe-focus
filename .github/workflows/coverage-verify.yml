@@ -98,6 +98,27 @@ jobs:
           set -o pipefail
           bash scripts/coverage_test_runner.sh 2>&1 | tee coverage-report.txt
 
+      - name: Coverage guidance (LCOV → modules / files)
+        # 把 llvm-cov 的总数字变成可执行的指引：哪个模块拖后腿、哪些文件漏得最多。
+        # 默认只出报告不设卡（VIBEFOCUS_COVERAGE_MIN 留空/0）；需要 ratchet 时在
+        # workflow_dispatch 或仓库变量里设成当前水位，防止覆盖率倒退。
+        if: always()
+        env:
+          VIBEFOCUS_COVERAGE_MIN: ${{ vars.VIBEFOCUS_COVERAGE_MIN || '0' }}
+        run: |
+          set -o pipefail
+          if [ ! -f coverage.lcov ]; then
+            echo "coverage.lcov 未生成（覆盖率步骤未跑完），跳过指引报告"
+            exit 0
+          fi
+          {
+            echo "## Coverage guidance"
+            echo '```'
+            python3 scripts/coverage_report.py coverage.lcov --root . --top 30 \
+              --fail-under "$VIBEFOCUS_COVERAGE_MIN"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@v4

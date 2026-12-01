@@ -1,0 +1,99 @@
+# 单元测试与覆盖率指引（2026-12-02）
+
+> 结论先说：**仓库已经有完整的单测执行框架和覆盖率采集框架，不需要再引入第三方框架。**
+> 缺的不是「框架」，而是把覆盖率数字变成**可执行指引**（哪里最该补）和**防倒退闸门**（不许往下掉）
+> 的那一层。本文档说明现状、为什么不再引框架、以及新指引工具的用法。
+
+## 1. 现有测试框架盘点
+
+| 层 | 位置 | 规模 | 运行方式 | 在 CLT-only 环境可用 |
+|---|---|---|---|---|
+| 自研 Runner（主断言基线） | `Tests/Runner/` | `Tests/Runner/main.swift` 注册约 350 个域，按域拆到 `RunnerXxxTests.swift`；台账记录 3185+ checks | `swift run VibeFocusTestRunner` | ✅ |
+| Standalone 脚本测试 | `Tests/Standalone/` | 9 个可执行脚本 | `bash Tests/run_all_tests.sh` | ✅ |
+| Swift Testing 套件 | `Tests/XCTest/` | 72 个文件（`import Testing` / `@Suite` / `@Test` / `#expect`） | `swift test`（需 Xcode 的 Testing 运行时） | ❌（CLT 无 Testing 模块） |
+| 覆盖率采集 | `scripts/coverage_test_runner.sh` | 插桩构建 Runner → profraw → `llvm-profdata` → `llvm-cov` → `coverage.lcov` | `bash scripts/coverage_test_runner.sh` | 仅 macOS |
+
+为什么 Runner 是主基线：本机与 CI 的 Command Line Tools 环境没有 Swift Testing / XCTest 运行时
+（`docs/code-quality-playbook.md` 2.10 有完整诊断：72 个 Swift Testing 文件里 71 个可编译，唯一死因是
+`import Testing` 一行）。2026-09-02 用户已裁决**不做 70 文件迁移**——迁移收益只是换一个跑不起来的
+入口，成本是逐文件修过期 API + 与并行会话抢同一批文件。Runner 用 `@testable import VibeFocusKit`
+直测真实实现，配合 llvm-cov 已经能产出逐文件真实覆盖率，因此保留现状。
+
+## 2. 为什么不再引入新框架
+
+候选方案与不采纳理由：
+
+- **XCTest / Swift Testing 迁移**：CLT 无运行时（同上），且已有 72 个文件保留原样，装 Xcode 后
+  `swift test` 即可用，不需要新框架。
+- **Quick / Nimble**：只改断言写法，不解决「跑不起来」的环境问题，还引入外部依赖。
+- **第三方覆盖率服务（Codecov/Coveralls）**：需要把内网仓库的覆盖率数据外发；本仓库的
+  `coverage.lcov` 已经能本地/CI 内消费，没必要。
+- **`swift test --enable-code-coverage`**：依赖 XCTest 通道，当前不可用；Runner + llvm-cov 已等价。
+
+所以本次只补「指引层」，不动测试执行框架，也不改任何 Swift 源码。
+
+## 3. 新增：覆盖率指引工具
+
+`scripts/coverage_report.py`（纯标准库，Linux/macOS 均可跑）读取 `coverage.lcov`，输出：
+
+1. **总量**：`Sources/` 的行 / 函数覆盖率；
+2. **按模块**：哪个模块漏得最多（按未覆盖行数降序）；
+3. **文件排行**：未覆盖行数最多的文件 Top N；
+4. **零覆盖文件清单**：一行都没跑到的文件；
+5. **可选闸门**：`--fail-under`（总量下限）与 `--baseline`（逐文件防倒退）。
+
+```bash
+# 1) 采集（macOS，必须压住显示器休眠，否则 yabai 全局查询截断导致假红）
+caffeinate -d bash scripts/coverage_test_runner.sh
+
+# 2) 出指引报告
+python3 scripts/coverage_report.py coverage.lcov --root . --top 30
+
+# 3) 记录当前水位（ratchet 基线）
+python3 scripts/coverage_report.py coverage.lcov --root . --write-baseline docs/coverage-baseline.tsv
+
+# 4) 之后每次采集都和基线比，任何文件覆盖行下降即失败
+python3 scripts/coverage_report.py coverage.lcov --root . --baseline docs/coverage-baseline.tsv
+```
+
+退出码：`0` 报告正常/闸门通过，`1` `--fail-under` 或基线倒退，`2` 输入错误（LCOV 缺失、无
+`Sources/` 记录）。
+
+设计要点：
+
+- 只统计 `Sources/`，`Tests/` 不计入，避免自测代码把数字抬高；
+- 同一文件的重复 LCOV 记录按「每行取最大命中数」合并，合并 profraw 后不会重复计数；
+- 基线只对**仍然存在的文件**比较，删文件不算倒退，新增文件由总量闸门兜住；
+- `--exclude 'Sources/App/*'`（可重复）可把豁免台账里已归因的文件移出所有榜单，避免
+  C1–C7 的大文件长期霸占第一名、掩盖真正可补的洼地；
+- `--min-lines` 可把只有一两行的胶水文件从排行里滤掉，让指引聚焦大文件。
+
+自测：`python3 -m unittest discover -s scripts -p 'test_*.py'`（10 个用例，覆盖解析、路径归一化、
+重复记录合并、模块聚合、排除规则、退出码、基线写入/比较）。该用例集已接入
+`Tests/run_all_tests.sh`，随常规门禁一起跑。
+
+## 4. CI 接入
+
+`.github/workflows/coverage-verify.yml` 在覆盖率采集之后新增 **Coverage guidance** 步骤：
+把报告写进 GitHub Step Summary，并保留 artifact。默认 `VIBEFOCUS_COVERAGE_MIN=0`（只报告不拦）；
+在仓库 Variables 里设 `VIBEFOCUS_COVERAGE_MIN`（例如当前水位 64）即可变成防倒退闸门。
+
+注意该工作流当前只由 `test/coverage-sprint` 分支 push 或手动 `workflow_dispatch` 触发——全量
+Runner 在 CI 上约 60–80 分钟，不适合每次 push 都跑。需要数字时手动 dispatch。
+
+## 5. 当前水位与口径
+
+- 最近一次台账（`docs/coverage-ledger-2026-09-19.md`）：行 **64.03%**、函数 67.10%
+  （Runner 3185/3185 全绿）。
+- 发布验收口径不是字面 100%，而是 `docs/coverage-exemption-ledger.md` 的三条：
+  ① CLI 可提缝面单测 100%；② 真机域 E2E 全绿；③ 物理不可达行逐项归因。
+- 因此本指引工具的定位是**优先级排序器**：先看「按模块」找大块洼地，再看「文件排行」挑
+  单文件收益最高的，最后对照豁免台账确认该文件不是已归因的 C 档。**不要**为了百分比去测
+  C1–C7 里的弹窗/发声/信号/渲染树代码——那些有明确的替代验证通道。
+
+## 6. 推荐工作流
+
+1. 改完一批代码，跑 Runner + Standalone 门禁（`caffeinate -d` 前缀）；
+2. 跑覆盖率脚本，再用本工具出报告；
+3. 若总量或某文件倒退，先修测试再合入；若新增豁免，更新 `docs/coverage-exemption-ledger.md`；
+4. 水位上升后刷新基线 TSV 一并提交，形成棘轮。

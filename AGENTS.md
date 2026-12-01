@@ -55,6 +55,9 @@ git commit -m "..." -- <具体文件...>
      BindingResolution 等测试确定性假红（2026-11-09 03:11 pid157 实锤 ×3 轮全败，
      用户回来即自愈）；选择器已排除 WindowServer/loginwindow，但 caffeinate 是
      根防护。诊断：`yabai -m query --spaces | wc -c` == 2 即中招。
+   - **覆盖率指引（非硬门禁）**：跑完 `scripts/coverage_test_runner.sh` 后可用
+     `python3 scripts/coverage_report.py coverage.lcov --root .` 看模块/文件级洼地，
+     或加 `--baseline <tsv>` 检查逐文件倒退；口径与豁免见 `docs/coverage-guidance.md`。
 2. `git fetch origin` 确认 `origin/main` 无新提交（有则先 rebase/merge 解决冲突）；
 3. `git push origin HEAD:main`（fast-forward）；
 4. 合并推送后清理：`git switch main` + `git branch -d <分支>`。若用了

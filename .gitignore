@@ -47,3 +47,7 @@ docs/superpowers/plans/
 # App 本机运行时偏好（dev 跑 app 时落在仓库根目录的 plist，非源码）
 /inputBubbleDrafts
 /inputBubbleHistory
+
+# Python tooling
+__pycache__/
+*.pyc

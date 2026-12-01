@@ -35,6 +35,24 @@ for test_file in "$TEST_DIR"/*.swift; do
     fi
 done
 
+# Python tooling tests (stdlib only, no Swift toolchain needed). These guard
+# scripts/coverage_report.py, which turns coverage.lcov into guidance/gates.
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+if command -v python3 >/dev/null 2>&1 && [ -d "$REPO_ROOT/scripts" ]; then
+    echo ""
+    echo "=========================================="
+    echo "  Running: scripts/test_*.py (unittest)"
+    echo "=========================================="
+    if python3 -m unittest discover -s "$REPO_ROOT/scripts" -p 'test_*.py' 2>&1; then
+        TOTAL_PASS=$((TOTAL_PASS + 1))
+        echo "  OK: scripts/test_*.py"
+    else
+        TOTAL_FAIL=$((TOTAL_FAIL + 1))
+        FAILED_FILES+=("scripts/test_*.py")
+        echo "  FAILED: scripts/test_*.py"
+    fi
+fi
+
 echo ""
 echo "=========================================="
 echo "  Summary: $((TOTAL_PASS + TOTAL_FAIL)) tests, $TOTAL_PASS passed, $TOTAL_FAIL failed"
