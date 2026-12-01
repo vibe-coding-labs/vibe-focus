@@ -51,3 +51,5 @@ docs/superpowers/plans/
 # Python tooling
 __pycache__/
 *.pyc
+/coverage.lcov
+/coverage-report.txt
