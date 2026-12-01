@@ -654,6 +654,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runHookGuardTests") { runHookGuardTests() }
         runDomain("runCrashSignalTests") { runCrashSignalTests() }
         runDomain("runSARecoveryStateTests") { runSARecoveryStateTests() }
+        runDomain("runSARecoverySeamTests") { runSARecoverySeamTests() }
         runDomain("runSARecoveryGateTests") { runSARecoveryGateTests() }
         runDomain("runSessionSnapshotDerivedTests") { runSessionSnapshotDerivedTests() }
         runDomain("runCapturableWindowTests") { runCapturableWindowTests() }
