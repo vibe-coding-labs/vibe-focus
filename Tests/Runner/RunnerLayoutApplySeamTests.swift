@@ -158,6 +158,17 @@ extension RunnerHarness {
             check("layoutSeam J1: 单屏环境，跨屏通道用例跳过", true)
         }
 
+        // J2 多屏循环选屏（单物理屏环境也可测）：重复同一 NSScreen 构成 2 项列表，
+        // nextDisplay 从 index 0 循环到 index 1（同一块屏），随后走同屏 AX 通道。
+        state.screensList = [screen, screen]
+        state.displayID = 1
+        state.appliedFrames = []
+        state.floatWrites = []
+        check("layoutSeam J2: nextDisplay 循环取屏（index 0 → 1）走同屏写",
+              apply(.nextDisplay) == true && state.appliedFrames.count == 1
+              && state.floatWrites.isEmpty)
+        state.screensList = [screen]
+
         // 生产入口（environment=nil）不做调用：真机前台窗会被实摆，交给 E2E 通道。
     }
 }
