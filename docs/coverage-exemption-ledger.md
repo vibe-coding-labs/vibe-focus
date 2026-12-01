@@ -712,6 +712,12 @@ Top 缺口仍为既有 B/C 态：`InputBubbleController`(真面板/真 AX 读)�
   与 `MoveToMainPipeline.swift:258-259`（main_screen guard）在新 artifact 中 DA 均为 1；
   `FrameConvergence.swift:250`、`FrameWriteExecutor.swift:144/211` 仍为 0（默认闭包
   归因假象 + C5 防御臂，非未覆盖）。
+- **CI-only 门禁缺陷修正（2026-12-02）**：全量 Verify 在 `main@0a1f9d8` 上暴露
+  `spaceRace` 4 连败——根因不是断言写错，而是 `runYabai` 先 `guard locateYabai()`
+  再进 `runProcess`，CI（无 yabai）下 B327 的 `processRunnerOverride` 注入缝永远
+  不可达；本机有 yabai 所以长期假绿。修正为「有注入缝时跳过可执行探测」（生产恒
+  nil，行为零变更，`aad43a1`）。教训：注入缝必须置于所有环境前置探测之外，否则
+  无依赖环境的门禁会静默退化为「注入缝从未生效」。
 
 ### 验收口径不变
 
