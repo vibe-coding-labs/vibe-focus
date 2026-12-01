@@ -415,7 +415,8 @@ extension RunnerHarness {
 
         func makeDeps(server: XDWindowServer, log: XDEventLog, saveBox: XDSaveBox,
                       applyAXResult: @escaping (XDWindowServer, CGRect) -> Bool,
-                      windowInfo: YabaiWindowInfo?) -> MoveToMainPipeline.Deps {
+                      windowInfo: YabaiWindowInfo?,
+                      mainScreenOverride: (() -> NSScreen?)? = nil) -> MoveToMainPipeline.Deps {
             MoveToMainPipeline.Deps(
                 hasAX: { true },
                 notifyAXRequired: { log.events.append("notify") },
@@ -447,7 +448,7 @@ extension RunnerHarness {
                     log.events.append("settable")
                     return true
                 },
-                mainScreen: { screen },
+                mainScreen: mainScreenOverride ?? { screen },
                 targetFrameFor: { _ in targetFrame },
                 targetDisplayIndexOf: { _ in targetIndex },
                 windowHandleOf: { _ in
@@ -636,6 +637,23 @@ extension RunnerHarness {
         check("xdMod D8: display=2 即使中心在主屏也不跳过",
               disp2Result.outcome == .moved(effectiveWindowID: 8101)
               && disp2Log.events.contains("applyAX"))
+
+        // D9 主屏解析失败：无 NSScreen 可写 → failed(main_screen)，不 float/不写/不落账
+        let msServer = XDWindowServer(frame: sourceFrame)
+        let msLog = XDEventLog()
+        let msSave = XDSaveBox()
+        let msDeps = makeDeps(server: msServer, log: msLog, saveBox: msSave,
+                              applyAXResult: { _, _ in false },
+                              windowInfo: secondaryInfo,
+                              mainScreenOverride: { nil })
+        let msResult = MoveToMainPipeline.run(
+            identity: identity, op: "xd", knownWindowAX: ax,
+            knownOrigFrame: nil, deps: msDeps)
+        check("xdMod D9: 无主屏 → failed(main_screen)",
+              msResult.outcome == .failed(stage: "main_screen"))
+        check("xdMod D9: 无主屏时不 float/不写/不落账",
+              !msLog.events.contains("float") && !msLog.events.contains("applyAX")
+              && msSave.calls == 0)
     }
 
     // MARK: - E. 决策 → 路由 → 真实动作
