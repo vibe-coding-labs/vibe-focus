@@ -157,8 +157,16 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   SA 恢复的状态机闸门与非 SIP 弱失败，主线程真实冻结 2.5s 驱动的 WARN→ERROR 升级上报，
   以及把停顿历史环裁剪抽成 `PerfMonitorLogic.appendStallHistory` 纯函数后的容量/顺序直测。
   逐行复核见 `docs/coverage-exemption-ledger.md` 第七轮。
-- 2026-12-02 第八轮把气泡生命周期入口/委托的守卫臂（空态提交、Enter 换行、无 panel
-  refocus/settle、失焦两臂、拖动抑制、尺寸/形态通知、脏输入不改绑、moved-summon 守卫、
-  热键开关与二次按下、粘贴验证超时兜底、空文本注入门）全部纳入 CLI 直测；四个最大缺口
-  文件（`InputBubbleController`、`+Submission`、`WindowManager+MoveWindow`、
-  `+Toggle+Routes`）的剩余行逐段归因到 B-env 真机通道或 C1–C7（见台账第八轮）。
+- 2026-12-02 第八轮把气泡生命周期入口/委托的守卫臂（空态提交、Enter 换行与提交语义、
+  无 panel refocus/settle、失焦两臂、拖动抑制、尺寸/形态通知、脏输入不改绑、
+  moved-summon 守卫、热键开关与二次按下、粘贴验证超时兜底、空文本注入门）全部纳入
+  CLI 直测（16 条断言）；四个最大缺口文件（`InputBubbleController`、`+Submission`、
+  `WindowManager+MoveWindow`、`+Toggle+Routes`）的剩余行逐段归因到 B-env 真机通道或
+  C1–C7（见台账第八轮）。
+- **第八轮终测水位**（run `46768995743`，2026-12-02，`6b48a96`）：行
+  **85.55%（27555/32208）**、函数 **80.10%（3590/4482）**，240 个文件、0 个零覆盖文件。
+  气泡域确定性 +63 行（`InputBubbleController` 305→245、`+Submission` 74→71）；
+  `WindowManager+MoveWindow` 141→141、`+Toggle+Routes` 84→68 的剩余行全部是
+  `environment == nil` 生产分支。同一代码的前一版全量 run `46764570147` 为 85.73%，
+  差异来自环境条件分支抖动（Window/Space 共 -59 行），不是回归；做棘轮对比请按
+  模块/文件 delta 判读，不要用两次全量的总行数直接相减。

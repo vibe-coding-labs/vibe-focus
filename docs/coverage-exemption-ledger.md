@@ -789,16 +789,17 @@ UI 逻辑的可测边界写进 `docs/ui-testing-guidance.md`。纯几何/纯决�
 - **C1–C7**：沿用本台账开头的既有定义，不新增类别。
   「B-env」不是 C 类：它是口径②的覆盖通道，不是豁免。
 
-### 本轮新增断言（`runBubbleIdleGuardTests`，15 条）
+### 本轮新增断言（`runBubbleIdleGuardTests`，16 条）
 
 | 断言 | 覆盖行（文件:行段） |
 |---|---|
 | `submitButtonClicked` 空态早退 | `InputBubbleController.swift:485-487` |
 | `handleEnter` 空态早退 + 换行臂（submitOnEnter=false、textView=nil 安全） | `InputBubbleController.swift:521-531` |
-| 无 panel 时 `refocusPanel` / `settleActivationKeyboard` 早退 | `InputBubbleController.swift:456, 313-314` |
+| `handleEnter` 提交语义（submitOnEnter=true）走 `submit` 入口 guard | `InputBubbleController.swift:527` |
+| 无 panel 时 `refocusPanel` / `settleActivationKeyboard` 早退 | `InputBubbleController.swift:456（既有）, 313-314（本轮）` |
 | 非 autoHide 失焦不关 / autoHide 失焦即关（dismiss 臂） | `InputBubbleController.swift:570, 573-575` |
 | `windowDidMove` 抑制标记 / 非本面板通知早退 | `InputBubbleController.swift:582-583` |
-| 尺寸/编辑器形态通知无 panel 早退 | `InputBubbleController.swift:596, 614` |
+| 尺寸/编辑器形态通知无 panel 早退 | `InputBubbleController.swift:596（既有）, 614（本轮）` |
 | 输入中（脏文本）到达不改绑 | `InputBubbleController.swift:225-238` |
 | moved-summon 开关关 / 非终端 app 两条守卫 | `InputBubbleController.swift:201-207` |
 | 热键入口开关关时异步唤起零副作用 | `InputBubbleController.swift:125-128` |
@@ -810,7 +811,7 @@ UI 逻辑的可测边界写进 `docs/ui-testing-guidance.md`。纯几何/纯决�
 suppressMoveTracking/keyEventPoster/提交 provider` 与三项 UserDefaults 原始 object，
 `defer` 原样还原；不写生产偏好源、不建真实面板、不发真实键击。
 
-### `Sources/Bubble/InputBubbleController.swift`（305 → 本轮后见下）
+### `Sources/Bubble/InputBubbleController.swift`（305 → 245）
 
 | 行段 | 内容 | 归因 |
 |---|---|---|
@@ -833,7 +834,7 @@ suppressMoveTracking/keyEventPoster/提交 provider` 与三项 UserDefaults 原�
 | 581-588 | `windowDidMove`：582-583 守卫本轮覆盖；584-588 真实拖动落账 | 582-583 **CLI**；584-588 **B-env** + C7（写 `userPlacedOrigin`） |
 | 613-630 | `bubbleEditorKindDidChange` 主体：真实面板热重建 | **B-env** |
 
-### `Sources/Bubble/InputBubbleController+Submission.swift`（74 → 本轮后见下）
+### `Sources/Bubble/InputBubbleController+Submission.swift`（74 → 71）
 
 | 行段 | 内容 | 归因 |
 |---|---|---|
@@ -849,7 +850,7 @@ suppressMoveTracking/keyEventPoster/提交 provider` 与三项 UserDefaults 原�
 | 255-278 | 提交后自动归位 Task（`ToggleEngine.restore` 真移动） | C7（生产 DB 写）+ **B-env** |
 | 310-312 | `restoreSettingsWindowIfNeeded` 主体（设置窗真实 `orderFront`） | **B-env** / C2 |
 
-### `Sources/Window/WindowManager+MoveWindow.swift`（141 → 本轮后见下）
+### `Sources/Window/WindowManager+MoveWindow.swift`（141 → 141，全部为生产分支）
 
 全部剩余行均为 `environment == nil` 的生产分支；注入路径的等价编排已由
 `RunnerYabaiMoveSeamTests` / `RunnerCrossDisplayModuleTests` / `RunnerConvergencePipelineTests`
@@ -872,7 +873,7 @@ suppressMoveTracking/keyEventPoster/提交 provider` 与三项 UserDefaults 原�
 | 571-594 | `.moved` 成功记账 / 日志 | **B-env**（真实移动成功） |
 | 623-640 | 离屏救援：真实 space 切换 + 轮询上屏 | **B-env**（GRID_SPACE） |
 
-### `Sources/Window/WindowManager+Toggle+Routes.swift`（84 → 本轮后见下）
+### `Sources/Window/WindowManager+Toggle+Routes.swift`（84 → 68，全部为生产分支）
 
 全部剩余行为 `environment == nil` 的生产分支（注入环境的等价编排已由
 `RunnerToggleRoutesSeamTests` / `RunnerCrossDisplayModuleTests` E 覆盖）。
@@ -900,14 +901,34 @@ suppressMoveTracking/keyEventPoster/提交 provider` 与三项 UserDefaults 原�
 
 ### 实测取证（本轮）
 
-- **定向 coverage**：`46759390225` success（`domains=runBubbleIdleGuardTests`，
-  `swift build` 零警告 + Standalone 全过）。15 条新断言全部 PASS（`bubbleGuard:` 前缀）。
+- **定向 coverage**：`46767482724` success（`domains=runBubbleIdleGuardTests`，
+  `swift build` 零警告 + Standalone 全过；Runner `19 checks, 19 passed`）。
+  16 条新断言全部 PASS（`bubbleGuard:` 前缀）。
 - **逐行复核（定向 artifact）**：以下原缺口行段已从 missed 中消失——
   `InputBubbleController.swift:125-128, 141-142, 201-207, 225-238, 313-314,
-  485-487, 521-526, 528-531, 569-575, 582-583, 613-614`；
+  485-487, 521-531, 569-575, 582-583, 613-614`；
   `InputBubbleController+Submission.swift:160-162, 70-71`。
-  仅 `527`（`submitOnEnter=true` 的 submit 分支，由既有提交管线域覆盖）与
-  `69/73`（proceed/abort 分支，由既有提交管线域覆盖）未在本域命中，属预期。
-- **定向 verify**：`46760214732`（`domains=runBubbleIdleGuardTests`）结果见下。
+  `69/73`（proceed/abort 分支）由既有提交管线域覆盖，本域不重复。
+- **定向 verify**：`46760214732` success（`domains=runBubbleIdleGuardTests`，
+  `18 checks, 18 passed`）。
+- **全量 verify**：`46762811493` success——`swift build` 零警告、
+  Standalone ALL PASS、Runner `4853 checks, 4853 passed, 0 failed`（16 domains
+  环境受限跳过）。
+- **全量 coverage（终测）**：`46768995743` success（`6b48a96`）——
+  行 **85.55%（27555/32208）**、函数 **80.10%（3590/4482）**，240 个文件、
+  0 个零覆盖文件。
+- **确定性增量与抖动**：同一代码前一版全量 run `46764570147` 为 85.73%
+  （27613/32208）；两次差异来自环境条件分支（Window 3616→3562、Space
+  1743→1738，共 -59 行），不是回归。按模块对账，气泡域从基线 `46747026529`
+  的 2560/3089 增至 2623/3089（+63 行，= `InputBubbleController` 305→245 与
+  `+Submission` 74→71）；`WindowManager+MoveWindow` 141→141 不变；
+  `+Toggle+Routes` 84→68 中有 16 行属同一环境抖动（本轮 443-444/450-451/
+  468-469/487-488/494-501 命中、410-411 转未命中），剩余全部为
+  `environment == nil` 生产分支。
+- **四个缺口文件终值**：`InputBubbleController.swift` 305→245、
+  `InputBubbleController+Submission.swift` 74→71、
+  `WindowManager+MoveWindow.swift` 141→141、
+  `WindowManager+Toggle+Routes.swift` 84→68。
+
 
 
