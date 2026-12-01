@@ -417,7 +417,8 @@ extension RunnerHarness {
                       applyAXResult: @escaping (XDWindowServer, CGRect) -> Bool,
                       windowInfo: YabaiWindowInfo?,
                       mainScreenOverride: (() -> NSScreen?)? = nil) -> MoveToMainPipeline.Deps {
-            MoveToMainPipeline.Deps(
+            let mainScreenProvider: () -> NSScreen? = mainScreenOverride ?? { screen }
+            return MoveToMainPipeline.Deps(
                 hasAX: { true },
                 notifyAXRequired: { log.events.append("notify") },
                 captureSpaceContext: { _, _ in
@@ -448,7 +449,7 @@ extension RunnerHarness {
                     log.events.append("settable")
                     return true
                 },
-                mainScreen: mainScreenOverride ?? { screen },
+                mainScreen: mainScreenProvider,
                 targetFrameFor: { _ in targetFrame },
                 targetDisplayIndexOf: { _ in targetIndex },
                 windowHandleOf: { _ in
