@@ -45,6 +45,8 @@ extension RunnerHarness {
 }
 
 // MARK: - B258 追加：气泡空态守卫路径（phase != .open / 无 textView / 无 panel）
+// B330：同一域补齐生命周期入口/委托的「守卫臂」——这些分支不碰真实面板，
+// 只做状态检查与日志，CLI 可确定性覆盖；真实面板/AX 路径仍归真机 E2E。
 
 extension RunnerHarness {
     func runBubbleIdleGuardTests() {
@@ -58,6 +60,144 @@ extension RunnerHarness {
         controller.finishSubmission()
         controller.stopFollowing()
         check("bubbleIdle: 空态收尾/跟随停止幂等不崩", true)
+
+        // B330：以下用例临时改写共享单例状态与偏好，退出时原样还原
+        // （测试不写生产偏好源：只改本进程 UserDefaults，还原按原始 object 判断）。
+        let defaults = UserDefaults.standard
+        let savedEnabled = defaults.object(forKey: "inputBubbleEnabled")
+        let savedAutoHide = defaults.object(forKey: "inputBubbleAutoHide")
+        let savedSubmitOnEnter = defaults.object(forKey: "inputBubbleSubmitOnEnter")
+        let savedPhase = controller.phase
+        let savedTarget = controller.target
+        let savedTextView = controller.textView
+        let savedBaseText = controller.lastRestoredBaseText
+        let savedSuppressMove = controller.suppressMoveTracking
+        let savedKeyPoster = controller.keyEventPoster
+        let savedToggleRecordProvider = controller.submitHasToggleRecordProvider
+        let savedFrontmostProvider = controller.submitFrontmostPIDProvider
+        let savedHandleProvider = controller.submitFocusedWindowHandleProvider
+        func restoreDefault(_ key: String, _ value: Any?) {
+            if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+        }
+        defer {
+            controller.phase = savedPhase
+            controller.target = savedTarget
+            controller.textView = savedTextView
+            controller.lastRestoredBaseText = savedBaseText
+            controller.suppressMoveTracking = savedSuppressMove
+            controller.keyEventPoster = savedKeyPoster
+            controller.submitHasToggleRecordProvider = savedToggleRecordProvider
+            controller.submitFrontmostPIDProvider = savedFrontmostProvider
+            controller.submitFocusedWindowHandleProvider = savedHandleProvider
+            restoreDefault("inputBubbleEnabled", savedEnabled)
+            restoreDefault("inputBubbleAutoHide", savedAutoHide)
+            restoreDefault("inputBubbleSubmitOnEnter", savedSubmitOnEnter)
+        }
+
+        // 1. 提交钮：非 open 态早退（submit 的 phase 闸门）。
+        controller.phase = .idle
+        controller.submitButtonClicked()
+        check("bubbleGuard: submitButtonClicked 空态早退", controller.phase == .idle)
+
+        // 2. handleEnter：非 open 早退；open 且 Enter=换行语义（submitOnEnter=false）
+        //    走 insertNewline 臂（textView 为空时 nil 安全，不改状态）。
+        controller.handleEnter(commandHeld: false)
+        check("bubbleGuard: handleEnter 空态早退", controller.phase == .idle)
+        controller.phase = .open
+        controller.textView = nil
+        defaults.set(false, forKey: "inputBubbleSubmitOnEnter")
+        controller.handleEnter(commandHeld: false)
+        check("bubbleGuard: handleEnter 换行臂不改状态", controller.phase == .open)
+
+        // 3. refocus/settle：无 panel 时守卫早退（不给已关闭面板发激活）。
+        controller.refocusPanel()
+        controller.settleActivationKeyboard(elapsedMs: 0)
+        check("bubbleGuard: 无 panel 时 refocus/settle 早退", controller.phase == .open)
+
+        // 4. 失焦：autoHide=false（默认绑定跟随）不关气泡。
+        defaults.set(false, forKey: "inputBubbleAutoHide")
+        controller.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification))
+        check("bubbleGuard: 非 autoHide 失焦不关", controller.phase == .open)
+
+        // 4b. 失焦：autoHide=true（旧行为）走 dismiss 臂（面板为空时安全收尾）。
+        defaults.set(true, forKey: "inputBubbleAutoHide")
+        controller.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification))
+        check("bubbleGuard: autoHide 失焦即关", controller.phase == .idle)
+        defaults.set(false, forKey: "inputBubbleAutoHide")
+        controller.phase = .open
+
+        // 5. 拖动：程序化定位抑制 / 非本面板通知均早退。
+        controller.suppressMoveTracking = true
+        controller.windowDidMove(Notification(name: NSWindow.didMoveNotification))
+        controller.suppressMoveTracking = false
+        controller.windowDidMove(Notification(name: NSWindow.didMoveNotification, object: NSObject()))
+        check("bubbleGuard: 拖动抑制/非本面板早退", controller.phase == .open)
+
+        // 6. 尺寸/编辑器形态通知：面板为空时早退（不重建、不写偏好）。
+        controller.bubbleSizeDidChange(Notification(name: InputBubblePreferences.sizeDidChangeNotification))
+        controller.bubbleEditorKindDidChange(Notification(name: InputBubblePreferences.editorKindDidChangeNotification))
+        check("bubbleGuard: 尺寸/形态通知无 panel 早退", controller.phase == .open)
+
+        // 7. 改绑：输入中（文本≠恢复基准）到达不改绑，保住正在打的字。
+        controller.target = InputBubbleController.Target(
+            pid: ownRunnerPID2(), bundleID: nil, windowID: 111, title: "guard")
+        controller.textView = nil
+        controller.lastRestoredBaseText = "base"
+        controller.retargetForMovedWindow(windowID: 222, pid: ownRunnerPID2(), appName: "Runner")
+        check("bubbleGuard: 输入中到达不改绑",
+              controller.target?.windowID == 111 && controller.phase == .open)
+
+        // 8. 移窗定向弹出：开关关 / 非终端 app 两条守卫（不建面板）。
+        controller.phase = .idle
+        defaults.set(false, forKey: "inputBubbleEnabled")
+        controller.summonForMovedWindow(windowID: 333, pid: ownRunnerPID2(), appName: "Runner")
+        check("bubbleGuard: moved-summon 开关关早退", controller.phase == .idle)
+        defaults.set(true, forKey: "inputBubbleEnabled")
+        controller.summonForMovedWindow(windowID: 333, pid: ownRunnerPID2(), appName: "Runner")
+        check("bubbleGuard: moved-summon 非终端早退", controller.phase == .idle)
+
+        // 9. 热键入口：开关关时异步唤起静默退场（泵主队列一拍）。
+        defaults.set(false, forKey: "inputBubbleEnabled")
+        InputBubbleController.triggerFromHotKey()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        check("bubbleGuard: 热键入口开关关零唤起", controller.phase == .idle)
+
+        // 9b. 热键 toggle：气泡已开时再按热键 = 关闭（面板为空时安全收尾）。
+        defaults.set(true, forKey: "inputBubbleEnabled")
+        controller.phase = .open
+        controller.summon()
+        check("bubbleGuard: 热键二次按下走关闭臂", controller.phase == .idle)
+
+        // 10. 粘贴落地验证预算耗尽臂：兜底照发 Return（旧行为下限）并收尾回 idle。
+        //     startedAt 拨回 5s 直接越过 verifyBudgetMs（≤2500ms），不依赖真 AX 读。
+        let poster = MockKeyEventPoster()
+        controller.keyEventPoster = poster
+        controller.submitHasToggleRecordProvider = { false }
+        controller.phase = .submitting
+        controller.settlePasteThenReturn(
+            target: InputBubbleController.Target(
+                pid: ownRunnerPID2(), bundleID: nil, windowID: 444, title: "guard"),
+            text: "timeout",
+            startedAt: Date().addingTimeInterval(-5)
+        )
+        let settleDeadline = Date().addingTimeInterval(1.5)
+        while Date() < settleDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        check("bubbleGuard: 粘贴验证超时仍发 Return 并收尾",
+              poster.events.contains { $0.keyCode == CGKeyCode(kVK_Return) && $0.keyDown }
+              && controller.phase == .idle)
+
+        // 11. 注入门空文本臂：前台已到位 + 空文本 → dismissOnly 收尾（不注入）。
+        controller.submitFrontmostPIDProvider = { ownRunnerPID2() }
+        controller.submitFocusedWindowHandleProvider = { 555 }
+        controller.phase = .submitting
+        controller.waitFrontmostAndInject(
+            target: InputBubbleController.Target(
+                pid: ownRunnerPID2(), bundleID: nil, windowID: 555, title: "guard"),
+            text: "",
+            mode: .submit,
+            elapsedMs: 0
+        )
+        check("bubbleGuard: 空文本注入门 dismissOnly 收尾", controller.phase == .idle)
     }
 }
 
