@@ -68,9 +68,23 @@ python3 scripts/coverage_report.py coverage.lcov --root . --baseline docs/covera
   C1–C7 的大文件长期霸占第一名、掩盖真正可补的洼地；
 - `--min-lines` 可把只有一两行的胶水文件从排行里滤掉，让指引聚焦大文件。
 
-自测：`python3 -m unittest discover -s scripts -p 'test_*.py'`（10 个用例，覆盖解析、路径归一化、
-重复记录合并、模块聚合、排除规则、退出码、基线写入/比较）。该用例集已接入
-`Tests/run_all_tests.sh`，随常规门禁一起跑。
+自测：`python3 -m unittest discover -s scripts -p 'test_*.py'`（15 个用例，覆盖解析、路径归一化、
+重复记录合并、模块聚合、排除规则、退出码、基线写入/比较，以及 Runner 注册检查）。该用例集与
+注册检查都已接入 `Tests/run_all_tests.sh`，随常规门禁一起跑。
+
+## 3.1 死测试检查：定义了但从未注册的域
+
+Runner 只执行 `Tests/Runner/main.swift` 里登记过的域。一个 `func runXxxTests()` 如果没人调用，
+它的断言从来没跑过，它想贡献的覆盖率也从未存在——这属于「数字看不出来的覆盖率漏洞」。
+
+```bash
+python3 scripts/check_runner_registration.py --root .
+```
+
+输出 `All run*Tests definitions are registered.` 即通过；否则逐行列出「文件 + 函数名」并以 1
+退出。首次运行发现并清掉了 1 个孤儿域（`runSessionListsRenderTests`，与 B266 的
+`runWorkspaceAndSessionRenderTests` 重复且从未注册）。该检查已随 `Tests/run_all_tests.sh`
+进入门禁，新增域忘登记会直接挡下。
 
 ## 4. CI 接入
 

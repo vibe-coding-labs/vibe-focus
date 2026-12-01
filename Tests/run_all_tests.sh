@@ -36,7 +36,8 @@ for test_file in "$TEST_DIR"/*.swift; do
 done
 
 # Python tooling tests (stdlib only, no Swift toolchain needed). These guard
-# scripts/coverage_report.py, which turns coverage.lcov into guidance/gates.
+# scripts/coverage_report.py (LCOV → guidance/gates) and the check that every
+# Runner test domain is actually registered in main.swift (dead tests never run).
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 if command -v python3 >/dev/null 2>&1 && [ -d "$REPO_ROOT/scripts" ]; then
     echo ""
@@ -50,6 +51,19 @@ if command -v python3 >/dev/null 2>&1 && [ -d "$REPO_ROOT/scripts" ]; then
         TOTAL_FAIL=$((TOTAL_FAIL + 1))
         FAILED_FILES+=("scripts/test_*.py")
         echo "  FAILED: scripts/test_*.py"
+    fi
+
+    echo ""
+    echo "=========================================="
+    echo "  Running: Runner domain registration check"
+    echo "=========================================="
+    if python3 "$REPO_ROOT/scripts/check_runner_registration.py" --root "$REPO_ROOT" 2>&1; then
+        TOTAL_PASS=$((TOTAL_PASS + 1))
+        echo "  OK: runner registration"
+    else
+        TOTAL_FAIL=$((TOTAL_FAIL + 1))
+        FAILED_FILES+=("runner registration")
+        echo "  FAILED: runner registration"
     fi
 fi
 

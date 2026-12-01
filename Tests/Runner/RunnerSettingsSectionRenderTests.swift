@@ -608,16 +608,6 @@ extension RunnerHarness {
     }
 }
 
-// MARK: - B265：SettingsUI/SessionLists 渲染
-
-extension RunnerHarness {
-    func runSessionListsRenderTests() {
-        let view = SettingsView()
-        let r = ImageRenderer(content: view.activeSessionList)
-        check("sessionLists: activeSessionList 渲染出图", r.nsImage != nil)
-    }
-}
-
 // MARK: - B266：WorkspaceSection + SessionLists 渲染基线
 
 extension RunnerHarness {
