@@ -747,7 +747,7 @@ UI 逻辑的可测边界写进 `docs/ui-testing-guidance.md`。纯几何/纯决�
 |---|---|---|---|
 | `Space/SpaceController+Switch.swift` | 25 | 1 | `98-156` 全部命中（`140-142` 为无 DA 记录的注释/空行），`196-198` 由 `runRestoreOrchestrationTests` 覆盖；剩余 `156` 为循环闭括号归因 |
 | `Space/SpaceController+Recovery.swift` | 49 | 38 | `94-98`/`134-139` 已由 F/G 覆盖；剩余 `14-16`/`23-38`（设置面板手动加载 NSAlert，C2/C3）、`194-212`（提权弹框/后台 osascript，C2/C3） |
-| `Support/PerfMonitor.swift` | 63 | 4 | `164-217` 已覆盖（`197` 为 `sampleMainThread()` 返回空地址的防御分支，采样失败不可注入，C5）；`220-225` 已覆盖（B329 把裁剪逻辑抽到 `PerfMonitorLogic.appendStallHistory`，原 `223-224` 不再存在于本文件）；剩余 `197`、`231-233`（300s 周期快照闭包，C1） |
+| `Support/PerfMonitor.swift` | 63 | 4 | `164-221` 已覆盖（`197` 为 `sampleMainThread()` 返回空地址的防御分支，采样失败不可注入，C5）；历史环裁剪已抽到 `PerfMonitorLogic.appendStallHistory` 纯函数直测（`179-184` 全命中，裁剪臂 3 次）；剩余 `197`、`223-225`（300s 周期快照闭包，C1） |
 
 `SARecoveryState.swift` 在本定向 run 中未命中的 `65-66`/`104-112` 由 `runSARecoveryStateTests`
 覆盖（legacy 迁移、userDeclined/failedOther 落账），不是缺口。
@@ -758,6 +758,9 @@ UI 逻辑的可测边界写进 `docs/ui-testing-guidance.md`。纯几何/纯决�
   success（4832/4832，16 domains skipped）；看门狗定向 `46735212245` success（3/3）。
 - **CI-only 注入缝缺陷**：`aad43a1` 修正 `runYabai` 在 `processRunnerOverride` 存在时
   仍被 `locateYabai()` 前置探测拦截的问题（详见上一节「CI-only 门禁缺陷修正」）。
+- **B329 定向复核**：verify `46745856512` success、coverage `46745878470` success
+  （domains=`runPerfPureTailTests,runPerfWatchdogTests`）；`appendStallHistory` 的
+  `179-184` 命中 16/16/16/3/3/16，两条历史环断言 PASS。
 - **水位**：全量 run `46739393563`（`main@6a0e4f5`）——行 **85.46%（27525/32208）**、
   函数 **80.01%（3586/4482）**，240 个 `Sources/` 文件、0 个零覆盖文件；较上一水位
   （`46709389008`，85.23%/79.71%）+78 行、+14 函数。B329 把停顿历史环裁剪抽到
