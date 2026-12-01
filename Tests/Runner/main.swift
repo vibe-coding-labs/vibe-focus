@@ -494,6 +494,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runYabaiMoveSeamTests") { runYabaiMoveSeamTests() }
         runDomain("runAtomicBoundsTests") { runAtomicBoundsTests() }
         runDomain("runToggleRoutesSeamTests") { runToggleRoutesSeamTests() }
+        runDomain("runCrossDisplayModuleTests") { runCrossDisplayModuleTests() }
         runDomain("runTerminalContextMatchSeamTests") { runTerminalContextMatchSeamTests() }
         runDomain("runHookPromptSubmitSeamTests") { runHookPromptSubmitSeamTests() }
         runDomain("runHookWindowMoveSeamTests") { runHookWindowMoveSeamTests() }

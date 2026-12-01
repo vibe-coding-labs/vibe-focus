@@ -1,0 +1,148 @@
+# UI 逻辑怎么测：三层拆分与四种测试模式（2026-12-02）
+
+> 结论先说：**不需要真的打开窗口、移动窗口、切屏才能测 UI 逻辑。**
+> 本仓库把「窗口在主屏/副屏之间怎么走」拆成三层——纯几何/纯决策、注入缝后的执行编排、
+> 真机物理生效——前两层在无窗口环境里做穷尽断言，第三层交给真机 E2E 通道。
+> 跨屏切换这类高频回归，正是靠前两层的密度把问题挡在合入之前。
+
+## 1. 为什么不能直接驱动真实 UI
+
+直接调 `NSWindow`/AX/yabai 做 UI 测试有三个硬问题：
+
+1. **不确定性**：窗口管理器、动画、焦点、显示器休眠都会让结果抖动；
+2. **环境依赖**：CLT-only 环境没有 XCTest/Testing 运行时，CI 也没有用户的副屏拓扑；
+3. **不可断言**：真实窗口只会给你「最终在不在主屏」，看不到「先 resize 还是先 move」
+   「失败后有没有回滚」这类中间契约——而这些恰恰是 bug 的来源。
+
+所以仓库的做法不是「模拟 UI」，而是**把 UI 行为里的非 UI 事实抽出来，测事实**。
+
+## 2. 三层拆分
+
+| 层 | 内容 | 测试方式 | 代表文件 |
+|---|---|---|---|
+| L1 纯几何/纯决策 | 帧归属、坐标换算、写序、restore 路由、回滚决策 | 直接调用纯函数，穷尽输入 | `ScreenGeometry`、`CoordinateKit`、`FrameConvergence`、`WindowManager+Toggle+Decision`、`MoveRollbackPlan` |
+| L2 执行编排 | 阶段顺序、提前返回、float/apply/post-check、补发、回滚落笔 | 注入 `Deps`/`Environment`，假 IO 跑真实编排 | `MoveToMainPipeline`、`FrameWriteExecutor`、`WindowManager+Toggle+Routes` |
+| L3 物理生效 | AX/yabai 真正把窗口搬过去 | 真机 E2E 域（B-state 通道） | `docs/coverage-exemption-ledger.md` |
+
+L1、L2 的断言是确定性的、可在 CI 跑的；L3 不追求逐行覆盖，只追求「通道整体绿」。
+
+## 3. 模式一：把决策抽成纯函数
+
+UI 代码里最容易出错的是「分支选择」，把它们抽成不碰 AppKit 的纯函数后，测试就是
+普通值比较。仓库里已经这样做的例子：
+
+| UI 行为 | 纯函数 | 测试 |
+|---|---|---|
+| 窗口中心落在哪块屏（共边不算、中心优先） | `ScreenGeometry.index(containingCocoa:)` | `RunnerCoordinateGeometryTests`、`RunnerCrossDisplayModuleTests` A |
+| Quartz ↔ Cocoa 换算 | `CoordinateKit.cocoaRect/quartzRect/...` | 同上 |
+| 先改尺寸还是先移动 | `FrameConvergence.writeOrder` | `RunnerConvergencePipelineTests`、`RunnerCrossDisplayModuleTests` B |
+| 失败后是否回滚、回滚到哪 | `MoveRollbackPlan.decide` | `RunnerCrossDisplayModuleTests` D |
+| 该 restore / 拉主屏 / 解堵 / 单屏最大化 | `WindowManager.decideRestore` + `route` | `RunnerToggleRoutesSeamTests`、`RunnerCrossDisplayModuleTests` E |
+| toggle record 是否仍然有效 | `ToggleRecord.isValid` | `RunnerCrossDisplayModuleTests` E1 |
+| 工作区 inset 学习 | `DisplayWorkArea` / `ScreenWorkArea` | `RunnerDisplayWorkAreaTests` |
+
+写新分支时的第一条纪律：**能抽成纯函数的，先抽再写测试**；不要用「UI 不好测」当理由
+把决策留在 `@MainActor` 的 I/O 函数里。
+
+## 4. 模式二：环境缝（Deps / Environment）
+
+执行编排本身有副作用，但每个副作用都可以是一个闭包参数。生产调用传 `nil`（走真实实现），
+Runner 传假实现，于是同一条编排在测试里可以零窗口跑完。仓库现有的缝：
+
+| 缝 | 覆盖的行为 | 测试样例 |
+|---|---|---|
+| `ToggleRoutesEnvironment`（23 个闭包） | 解堵移副屏、拉主屏、单屏最大化三条动作的完整编排 | `RunnerToggleRoutesSeamTests`、`RunnerCrossDisplayModuleTests` E |
+| `MoveToMainPipeline.Deps`（18 个闭包） | 阶段顺序、AX/P2 双路径、提前返回、origFrame 时机、落账 | `RunnerConvergencePipelineTests`、`RunnerCrossDisplayModuleTests` D |
+| `FrameWriteExecutor.Deps`（5 个闭包） | 两段写序、段间等待、补发、收敛裁决 | `RunnerYabaiMoveSeamTests`、`RunnerCrossDisplayModuleTests` C |
+| `YabaiMoveEnvironment` / `AXDirectMoveEnvironment` | yabai/AX 通道选择与写后读回 | `RunnerYabaiMoveSeamTests`、`RunnerAXDirectSeamTests` |
+| `LayoutApplyEnvironment` / `PostMoveEnvironment` / `SessionRestoreEnvironment` | 布局应用、移动后校验、会话恢复 | 对应的 `*SeamTests` |
+
+缝的设计要求（新增 I/O 时照做）：
+
+- 默认参数 `nil`，生产路径行为零变化；
+- 闭包只暴露「输入 → 结果」，不暴露 AXUIElement 内部结构；
+- 一个缝对应一组可独立断言的副作用（不要把所有 I/O 塞进一个大闭包）。
+
+## 5. 模式三：可控窗口服务器
+
+有了缝，还需要一个「窗口」来承接写入。`RunnerCrossDisplayModuleTests.swift` 里的
+`XDWindowServer` 就是一个 `CGRect` + 写入日志：
+
+```swift
+final class XDWindowServer {
+    var frame: CGRect
+    var writes: [(segment: String, frame: CGRect)] = []
+    var resizeMode = "apply"   // "ignore" = 模拟窗口拒绝尺寸写
+    func move(to origin: CGPoint) { frame.origin = origin; writes.append(...) }
+    func resize(to size: CGSize) { if resizeMode == "apply" { frame.size = size }; writes.append(...) }
+}
+```
+
+把它注入 `FrameWriteExecutor.Deps`，执行器跑的是**真实的两段编排**（`resizeThenMove` /
+`moveThenResize`、段间等待、补发、收敛轮询），断言的是：
+
+- 终帧是否精确等于目标帧；
+- 每次写入时窗口中心是否只落在源屏或目标屏（不会短暂归属第三块屏）；
+- 尺寸写不生效时，执行器是否如实报 `mismatched` 而不是谎报成功。
+
+这比「打开一个真窗口看它跳不跳」更严格：中间态的顺序和归属都能逐次断言。
+
+## 6. 模式四：模块级组合
+
+单函数测试只能保证「每个零件对」，保证不了「零件接起来对」。模块级套件按生产调用链
+把真实模块串起来：
+
+- **A 几何**：屏拓扑 → Quartz/Cocoa 换算 → 归属（含左侧负坐标、上下副屏、三屏 L 型）；
+- **B 写序**：拓扑 × 尺寸关系 → `writeOrder` → 两段模拟 → 中间态归属；
+- **C 执行**：`writeOrder` → `FrameWriteExecutor` 真实两段 → 收敛/不收敛；
+- **D 管线**：`MoveToMainPipeline` 成功/失败 → `MoveRollbackPlan` → 执行器回写原帧；
+- **E 决策**：`decideRestore` → `route` → `moveToMainScreen` / `moveStuckWindowToSecondaryScreen` /
+  `maximizeFocusedWindowOnSingleDisplay` 的真实动作调用。
+
+这类测试专门抓「单测都绿、组合起来错」的问题，例如：
+
+- 决策说 `moveToMain`、路由却走了 stuck（日志失真，历史上发生过）；
+- 管线失败后 `didModifyWindow` 为真但没人回滚（残窗）；
+- 写序在某种拓扑下让中间态中心落到第三块屏（「先蹦到错误的屏再蹦回来」）。
+
+## 7. 不测什么：C1–C7 与真机通道
+
+字面 100% 行覆盖在物理上不可达。`docs/coverage-exemption-ledger.md` 把不可测行归为：
+
+- **C1** 生命周期胶水（`main`、`AppDelegate` 启动顺序）；
+- **C2** 模态弹窗（`NSAlert.runModal` 阻塞）；
+- **C3** 系统授权（AX 权限弹窗、TCC）；
+- **C4** 音频（`NSSound`）；
+- **C5** 物理不可达（`default:` 防御、平台分支）；
+- **C6** SwiftUI 渲染树绑定（body 求值依赖窗口系统）；
+- **C7** 生产状态写入（真实 SQLite/文件快照）。
+
+它们的替代验证是 **B-state 真机 E2E 通道**（SIZE/FLOATSETTLE/GRID_SPACE/GRID_TARGET/
+TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口径是：
+
+1. CLI 可提缝面单测 100%；
+2. 真机 E2E 通道全绿；
+3. 物理不可达行逐项归因（C1–C7）。
+
+**不要**为了百分比去给 C1–C7 写假测试——那只会把「没验证」伪装成「已验证」。
+
+## 8. 新增一个 UI 分支时的检查清单
+
+1. 先把决策/几何抽成 `nonisolated` 纯函数（已有纯函数就复用）；
+2. 给每个 I/O 加一个 `Deps`/`Environment` 闭包，生产默认 `nil`；
+3. 在对应域的 `Tests/Runner/RunnerXxxTests.swift` 加断言；跨模块的再加一条模块级组合用例；
+4. 在 `Tests/Runner/main.swift` 的 `runAllTests()` 里登记域；
+5. 跑 `python3 scripts/check_runner_registration.py --root .`，确认没有孤儿域；
+6. 只能在真机验证的，写进豁免台账（C/B 档 + E2E 通道），不要硬测；
+7. 门禁：`caffeinate -d swift run VibeFocusTestRunner` + `bash Tests/run_all_tests.sh`，
+   再跑覆盖率管线看棘轮是否倒退。
+
+## 9. 当前水位（口径）
+
+- 最近一次可消费的 CI artifact（run `46689846630`，2026-12-01，`main@7daee25`）：
+  **行 85.17%（27428/32202）、函数 79.69%（3571/4481）**，240 个 `Sources/` 文件，
+  0 个零覆盖文件。
+- 本文写作时新增的 `RunnerCrossDisplayModuleTests` 尚未进入该数字；它主要补的是
+  模块接缝行为，行覆盖增量有限，但能挡住「单测绿、组合错」的跨屏回归。
+- 水位会随代码变化；以 `scripts/coverage_report.py` 对最新 `coverage.lcov` 的输出为准，
+  不要引用文档里的历史数字做闸门。
