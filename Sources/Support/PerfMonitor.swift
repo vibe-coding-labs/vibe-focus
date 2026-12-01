@@ -204,24 +204,16 @@ final class PerfMonitor: @unchecked Sendable {
                 }
             }
             lock.lock()
-            appendStallHistory(PerfMonitorLogic.StallRecord(
+            PerfMonitorLogic.appendStallHistory(PerfMonitorLogic.StallRecord(
                 at: now,
                 deltaMs: Int(deltaS * 1000),
                 level: level == .error ? "ERROR" : "WARN",
                 sectionsSummary: sections.map(\.name).joined(separator: ">"),
                 stackSummary: stackSummary
-            ))
+            ), to: &stallHistory)
             lock.unlock()
         }
         writeSnapshot(reason: "stall")
-    }
-
-    /// 停顿历史环（调用方持锁；容量 8）。
-    private func appendStallHistory(_ record: PerfMonitorLogic.StallRecord) {
-        stallHistory.append(record)
-        if stallHistory.count > 8 {
-            stallHistory.removeFirst(stallHistory.count - 8)
-        }
     }
 
     // MARK: 快照（常驻证据文件；--diagnose 读文件不依赖 app 存活）

@@ -139,16 +139,17 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
 
 ## 9. 当前水位（口径）
 
-- 最近一次可消费的 CI artifact（run `46709389008`，2026-12-02，`main@0a1f9d8`）：
-  **行 85.23%（27447/32202）、函数 79.71%（3572/4481）**，240 个 `Sources/` 文件，
-  0 个零覆盖文件。
+- 最近一次可消费的全量 CI artifact（run `46739393563`，2026-12-02，`main@6a0e4f5`）：
+  **行 85.46%（27525/32208）、函数 80.01%（3586/4482）**，240 个 `Sources/` 文件，
+  0 个零覆盖文件（较 `46709389008` +78 行、+14 函数）。
 - 该数字已包含 `RunnerCrossDisplayModuleTests`。它主要补的是模块接缝行为，行覆盖
   增量有限（+19 行，含环境抖动），但能挡住「单测绿、组合错」的跨屏回归；其中
   `WindowManager+Layout` 的 `nextDisplay` 循环臂与 `MoveToMainPipeline` 的
   `main_screen` guard 是确定性新增覆盖。
 - 水位会随代码变化；以 `scripts/coverage_report.py` 对最新 `coverage.lcov` 的输出为准，
   不要引用文档里的历史数字做闸门。
-- 2026-12-02 后续三小轮（refocus 逐候选、SA 恢复编排、看门狗停顿上报）把「切换周边
-  的失败分支」也纳入 CLI 直测：refocus 的截断/聚焦被拒/未落位/display 缺失，SA 恢复的
-  状态机闸门与非 SIP 弱失败，以及主线程真实冻结 2.5s 驱动的 WARN→ERROR 升级上报。
+- 2026-12-02 后续四小轮（refocus 逐候选、SA 恢复编排、看门狗停顿上报、历史环裁剪）把
+  「切换周边的失败分支」也纳入 CLI 直测：refocus 的截断/聚焦被拒/未落位/display 缺失，
+  SA 恢复的状态机闸门与非 SIP 弱失败，主线程真实冻结 2.5s 驱动的 WARN→ERROR 升级上报，
+  以及把停顿历史环裁剪抽成 `PerfMonitorLogic.appendStallHistory` 纯函数后的容量/顺序直测。
   逐行复核见 `docs/coverage-exemption-ledger.md` 第七轮。

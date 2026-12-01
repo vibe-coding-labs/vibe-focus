@@ -170,6 +170,19 @@ enum PerfMonitorLogic {
         var stackSummary: String?
     }
 
+    /// 停顿历史环追加（B329 从 PerfMonitor 抽出的纯逻辑，调用方持锁）：
+    /// 超出容量时丢弃最旧记录，保留最近 `capacity` 条。
+    static func appendStallHistory(
+        _ record: StallRecord,
+        to history: inout [StallRecord],
+        capacity: Int = 8
+    ) {
+        history.append(record)
+        if history.count > capacity {
+            history.removeFirst(history.count - capacity)
+        }
+    }
+
     /// 停顿报告单行正文（看门狗与快照共用，保证日志/报告同语言）：
     /// `2.31s sections=[hook.Stop(1.9s) > move.toMain(1.9s)] top=[...] journal=[...]`
     static func stallReport(

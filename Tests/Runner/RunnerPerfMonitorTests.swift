@@ -279,6 +279,24 @@ extension RunnerHarness {
         check("perf: 后台线程再慢也不告警", !PerfMonitorLogic.shouldWarnMainFork(isMainThread: false, durationMs: 9_999))
         check("perf: 自定义阈值生效",
               !PerfMonitorLogic.shouldWarnMainFork(isMainThread: true, durationMs: 100, thresholdMs: 200))
+
+        // B329：停顿历史环容量（appendStallHistory 纯函数）。
+        func record(_ i: Int) -> PerfMonitorLogic.StallRecord {
+            PerfMonitorLogic.StallRecord(
+                at: Date(timeIntervalSince1970: Double(i)),
+                deltaMs: i,
+                level: "WARN",
+                sectionsSummary: "",
+                stackSummary: nil
+            )
+        }
+        var ring: [PerfMonitorLogic.StallRecord] = []
+        for i in 0..<9 { PerfMonitorLogic.appendStallHistory(record(i), to: &ring) }
+        check("perf: 历史环超容量 8 丢弃最旧、保留顺序",
+              ring.count == 8 && ring.first?.deltaMs == 1 && ring.last?.deltaMs == 8)
+        var tiny: [PerfMonitorLogic.StallRecord] = []
+        for i in 0..<5 { PerfMonitorLogic.appendStallHistory(record(i), to: &tiny, capacity: 3) }
+        check("perf: 历史环自定义容量生效", tiny.map(\.deltaMs) == [2, 3, 4])
     }
 }
 
@@ -288,6 +306,9 @@ extension RunnerHarness {
 // 冻结即可在同一窗口内驱动 WARN→ERROR 两级升级（含 ≥1s 的 BacktraceSampler 采样：
 // 采样在 watchdog 线程对 sleep 中的主线程 suspend/resume，不涉及主线程自采样）。
 // 本块锁「心跳启动幂等 + 健康运行零误报 + 真实冻结上报编排」。
+// B329 追加：停顿历史环的裁剪逻辑抽到 PerfMonitorLogic.appendStallHistory 纯函数，
+// 在 runPerfPureTailTests 直接断言容量 8 / 自定义容量 / 保留顺序；生产路径仍由
+// 上面的真实冻结用例驱动（≥1s 停顿才入环）。
 
 extension RunnerHarness {
     func runPerfWatchdogTests() {
@@ -313,5 +334,6 @@ extension RunnerHarness {
         let stallsAfter = PerfMonitor.shared.stallCount
         check("perfWD: 主线程冻结 2.5s → 看门狗 WARN→ERROR 升级上报（≥2 次）",
               stallsAfter - stallsBefore >= 2)
+
     }
 }
