@@ -97,9 +97,11 @@ Runner 在 CI 上约 60–80 分钟，不适合每次 push 都跑。需要数字
 
 ## 5. 当前水位与口径
 
-- 最近一次可消费的 CI artifact（run `46689846630`，2026-12-01，`main@7daee25`）：
-  行 **85.17%**（27428/32202）、函数 **79.69%**（3571/4481），240 个 `Sources/` 文件、
-  0 个零覆盖文件。该数字早于 `RunnerCrossDisplayModuleTests`，以最新一次采集为准。
+- 最近一次可消费的 CI artifact（run `46709389008`，2026-12-02，`main@0a1f9d8`）：
+  行 **85.23%**（27447/32202）、函数 **79.71%**（3572/4481），240 个 `Sources/` 文件、
+  0 个零覆盖文件。该数字已包含 `RunnerCrossDisplayModuleTests`（较上一轮 run
+  `46689846630` 的 85.17%/79.69% 多 19 行；其中 `WindowManager+Layout` 的
+  `nextDisplay` 循环臂与 `MoveToMainPipeline` 的 `main_screen` guard 为确定性新增）。
 - 发布验收口径不是字面 100%，而是 `docs/coverage-exemption-ledger.md` 的三条：
   ① CLI 可提缝面单测 100%；② 真机域 E2E 全绿；③ 物理不可达行逐项归因。
 - 因此本指引工具的定位是**优先级排序器**：先看「按模块」找大块洼地，再看「文件排行」挑

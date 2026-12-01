@@ -139,10 +139,12 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
 
 ## 9. 当前水位（口径）
 
-- 最近一次可消费的 CI artifact（run `46689846630`，2026-12-01，`main@7daee25`）：
-  **行 85.17%（27428/32202）、函数 79.69%（3571/4481）**，240 个 `Sources/` 文件，
+- 最近一次可消费的 CI artifact（run `46709389008`，2026-12-02，`main@0a1f9d8`）：
+  **行 85.23%（27447/32202）、函数 79.71%（3572/4481）**，240 个 `Sources/` 文件，
   0 个零覆盖文件。
-- 本文写作时新增的 `RunnerCrossDisplayModuleTests` 尚未进入该数字；它主要补的是
-  模块接缝行为，行覆盖增量有限，但能挡住「单测绿、组合错」的跨屏回归。
+- 该数字已包含 `RunnerCrossDisplayModuleTests`。它主要补的是模块接缝行为，行覆盖
+  增量有限（+19 行，含环境抖动），但能挡住「单测绿、组合错」的跨屏回归；其中
+  `WindowManager+Layout` 的 `nextDisplay` 循环臂与 `MoveToMainPipeline` 的
+  `main_screen` guard 是确定性新增覆盖。
 - 水位会随代码变化；以 `scripts/coverage_report.py` 对最新 `coverage.lcov` 的输出为准，
   不要引用文档里的历史数字做闸门。

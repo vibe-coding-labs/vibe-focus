@@ -700,6 +700,19 @@ Top 缺口仍为既有 B/C 态：`InputBubbleController`(真面板/真 AX 读)�
 | `WindowManager+MoveWindow.swift` `.writeFailed` 防御臂 | 2 | `FrameWriteExecutor` 的 yabai 写闭包恒返回 true（硬失败以读回判据表达），该臂结构性不可达（C5） | 收敛层的 `writeFailed` 短路由 `RunnerConvergencePipelineTests` 直测 |
 | `WindowManager+Toggle` / `+Toggle+Routes` 的生产 `else` 分支（真 AX/CG/yabai 读） | ~70 | 与上同源：CI 无 yabai/AX，生产接线不被执行 | 同一编排的环境缝版本由 `RunnerToggleRoutesSeamTests` + 本套件 E 块覆盖 |
 
+### 实测取证
+
+- **门禁**：Verify（macOS）定向跑 run `46705337004`（`0a1f9d8`）success，
+  `VibeFocusTestRunner: 135 checks, 135 passed, 0 failed`（`runCrossDisplayModuleTests`
+  123 条 + `runLayoutApplySeamTests` 12 条）；零警告构建与 Standalone 同轮通过。
+- **覆盖率**：全量 run `46709389008`（`main@0a1f9d8`）success；Sources-only
+  **32,202 行 / 4,755 missed / 85.23%**、函数 **3,572/4,481 = 79.71%**
+  （上一轮 run `46689846630`：4,774 missed / 85.17%、79.69%）。
+- **靶点逐行复核**：`WindowManager+Layout.swift:149`（nextDisplay 循环臂）
+  与 `MoveToMainPipeline.swift:258-259`（main_screen guard）在新 artifact 中 DA 均为 1；
+  `FrameConvergence.swift:250`、`FrameWriteExecutor.swift:144/211` 仍为 0（默认闭包
+  归因假象 + C5 防御臂，非未覆盖）。
+
 ### 验收口径不变
 
 字面 100% 仍物理不可达；本轮把「跨屏切换」这一高频回归区的模块接缝补齐，并把
