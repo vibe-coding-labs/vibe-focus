@@ -662,3 +662,48 @@ Top 缺口仍为既有 B/C 态：`InputBubbleController`(真面板/真 AX 读)�
 
 **验收口径不变**：字面 100% 仍物理不可达；本轮把可达面里「测了但测错对象」的一类
 假绿清掉，并把 2026-11-21/22 新代码的接线纳入断言。
+
+## 2026-12-02 跨屏模块级测试轮（分支 `test/cross-display-module`）
+
+> **目标（用户 2026-12-02）**：主屏 ⇄ 副屏切换是高频回归区，要求单函数与模块级
+> 组合都「堆得密密麻麻」；同时把「UI 逻辑怎么测」写成可执行指引。
+> **本轮结论**：新增 `Tests/Runner/RunnerCrossDisplayModuleTests.swift`（A–E 五块组合，
+> 123 条断言；与 `RunnerLayoutApplySeamTests` 合计 135 条全绿），新增
+> `docs/ui-testing-guidance.md`（三层拆分 + 四种模式 + C1–C7 边界）。纯几何/纯决策层
+> 在最新全量采集中已无未覆盖行；剩余缺口全部落在生产 `environment == nil` 接线与
+> 真机 AX/yabai/AppKit 路径。
+
+### 本轮新增断言（全 CLI 直测，零真机副作用）
+
+| 组合块 | 覆盖的模块接缝 | 关键断言 |
+|---|---|---|
+| A 几何 | `ScreenGeometry` + `CoordinateKit` | 主屏按 origin 定位（与数组序无关）、共边不命中、跨屏按中心归属、负坐标/上下/三屏 L 型拓扑、Cocoa↔Quartz 往返 |
+| B 写序 | `FrameConvergence.writeOrder` + `ScreenGeometry` | 四向副屏 × 收窄/放大/尺寸持平/尺寸未知 的写序矩阵；两段模拟终帧精确等于目标；中间态中心只落源屏或目标屏 |
+| C 执行 | `FrameWriteExecutor`（真实两段编排） | 右副屏→主屏收敛、主屏小窗→副屏放大、上副屏→主屏不碰第三块屏；尺寸写被拒时报 mismatched 而不谎报收敛 |
+| D 管线 | `MoveToMainPipeline` + `MoveRollbackPlan` | AX 成功序列（capture→readAX→query→settable→handle→float→applyAX→post→save）、AX 失败→回滚到原帧、P2 直写序列、alreadyOnMain 跳过、display=1/2 与中心归属的交叉判定、无主屏→`failed(main_screen)` |
+| E 决策路由 | `decideRestore` → `route` → 三条动作 | moveToMain / restore / stuck 解堵 / 单屏最大化 的真实动作调用与参数、`.noRecord` 双分支、`.corruptedClearWindowID`、`.noFocusedWindow`/`.noMainScreen` |
+
+### 顺带补齐的两个此前未覆盖分支
+
+| 文件 | 分支 | 驱动方式 |
+|---|---|---|
+| `Window/WindowManager+Layout.swift:149` | `nextDisplay` 从末屏循环回第一块屏 | `screensList = [screen, screen]`（单物理屏 CI 也能让 index 0→1 臂执行），断言走同屏 AX 写 |
+| `Support/MoveToMainPipeline.swift:258-259` | `main_screen` guard（`getMainScreen()` 为 nil） | `mainScreenOverride: { nil }`，断言 `failed(stage: "main_screen")` 且零写入/零落账 |
+
+### 剩余未覆盖行逐项归因（本轮重点文件）
+
+| 文件 / 分支 | 近似行数 | 原因 | 替代验证 |
+|---|---|---|---|
+| `WindowManager+MoveWindow` 生产 `environment == nil` 分支（readBounds / sendYabai / findWindowByPID / resizeViaAX） | ~20 | 真 CGWindowList 读、真 yabai fork、真 AX 写；CI runner 无 yabai/AX | 注入缝版本由 `RunnerYabaiMoveSeamTests` + 本套件 C/D 锁定；通道整体走 `VIBEFOCUS_SIZE_E2E` 真机域 |
+| `attemptAtomicBoundsMove` 生产门控 + `moveWindowToFrameViaAtomicBounds`（osascript + 读回轮询） | ~35 | 需真实 iTerm2 窗口跨两块物理屏；osascript 发 AppleEvent | 注入缝契约（成功短路/失败落回）已有测试；真机 iTerm2 探针 2026-11-24 实测 |
+| `moveWindowToMainScreen` 外壳的 Deps 接线与 outcome 分发（含失败回滚分支） | ~45 | 只在真 AX 授权 + 真窗口下可达；回滚分支需管线真实失败 | 组件级契约由本套件 D1–D9 覆盖；外壳整体由真机 E2E + 日常使用覆盖 |
+| `WindowManager+MoveWindow.swift` `.writeFailed` 防御臂 | 2 | `FrameWriteExecutor` 的 yabai 写闭包恒返回 true（硬失败以读回判据表达），该臂结构性不可达（C5） | 收敛层的 `writeFailed` 短路由 `RunnerConvergencePipelineTests` 直测 |
+| `WindowManager+Toggle` / `+Toggle+Routes` 的生产 `else` 分支（真 AX/CG/yabai 读） | ~70 | 与上同源：CI 无 yabai/AX，生产接线不被执行 | 同一编排的环境缝版本由 `RunnerToggleRoutesSeamTests` + 本套件 E 块覆盖 |
+
+### 验收口径不变
+
+字面 100% 仍物理不可达；本轮把「跨屏切换」这一高频回归区的模块接缝补齐，并把
+UI 逻辑的可测边界写进 `docs/ui-testing-guidance.md`。纯几何/纯决策层（`ScreenGeometry`、
+`CoordinateKit`、`MoveRollbackPlan`、`ToggleFocusBranching`、`ToggleEngine`、`FloatSettle`、
+`ConditionPolling`）在最新全量 artifact 中均为 0 未覆盖行；`FrameConvergence` 仅剩 1 行
+默认 `pollSleep` 闭包归因假象，`FrameWriteExecutor` 剩 1 行同类假象 + 1 行 C5 防御臂。
