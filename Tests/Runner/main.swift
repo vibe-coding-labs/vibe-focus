@@ -542,6 +542,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runHotKeyFallbackMonitorTests") { runHotKeyFallbackMonitorTests() }
         runDomain("runHotKeyShortcutValidationTests") { runHotKeyShortcutValidationTests() }
         runDomain("runBubbleIdleGuardTests") { runBubbleIdleGuardTests() }
+        runDomain("runBubbleLifecycleArmTests") { runBubbleLifecycleArmTests() }
         runDomainUIGated("BubbleSubmitPipeline") {
             runBubbleSubmitPipelineTests()
         }
