@@ -49,6 +49,8 @@ extension RunnerHarness {
         let savedSettingsWasVisible = controller.settingsWasVisible
         let savedBubbleWidth = InputBubblePreferences.bubbleWidth
         let savedBubbleHeight = InputBubblePreferences.bubbleHeight
+        let savedEnabled = InputBubblePreferences.isEnabled
+        let savedAutoHide = InputBubblePreferences.autoHide
         let savedUserFrame = defaults.object(forKey: "inputBubbleUserFrame")
         // 提交/dismiss 收尾会把此前可见的设置窗放回；本域全程不弹设置窗。
         controller.settingsWasVisible = false
@@ -71,6 +73,8 @@ extension RunnerHarness {
             // 偏好先还原（此刻 phase 仍是我们留下的 idle，联动通知走守卫早退）。
             InputBubblePreferences.bubbleWidth = savedBubbleWidth
             InputBubblePreferences.bubbleHeight = savedBubbleHeight
+            InputBubblePreferences.isEnabled = savedEnabled
+            InputBubblePreferences.autoHide = savedAutoHide
             controller.stopFollowing()
             controller.removeClickMonitor()
             controller.panel?.orderOut(nil)
@@ -240,5 +244,36 @@ extension RunnerHarness {
         while Date() < submitDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         check("bubbleArm: 提交链 AX 验证降级闭环（兜底 Return 恰一次）",
               controller.phase == .idle && axMock.returnKeyCount == 1)
+
+        // 14. 编辑器形态热重建：面板先挪到屏外，重建后面板实例更换且文本/选区保留
+        //     （真机不闪窗：makeKeyAndOrderFront 发生在屏外坐标）。
+        let (panel14, tv14) = makeOpenBubble(windowID: testWindowID, pid: ownRunnerPID2())
+        controller.suppressMoveTracking = true
+        panel14.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        controller.suppressMoveTracking = false
+        tv14.string = "arm-editor"
+        tv14.setSelectedRange(NSRange(location: 3, length: 0))
+        controller.bubbleEditorKindDidChange(
+            Notification(name: InputBubblePreferences.editorKindDidChangeNotification))
+        check("bubbleArm: 编辑器形态热重建保留文本",
+              controller.panel !== panel14 && controller.textView?.string == "arm-editor")
+        check("bubbleArm: 热重建面板落在屏外",
+              (controller.panel?.frame.origin.x ?? 0) < -10_000)
+
+        // 15. 改绑门：输入中（脏稿）到达不改绑，保住正在打的字。
+        InputBubblePreferences.autoHide = false
+        let (_, tv15) = makeOpenBubble(windowID: testWindowID, pid: ownRunnerPID2())
+        controller.lastRestoredBaseText = ""
+        tv15.string = "arm-retarget"
+        controller.retargetForMovedWindow(windowID: testWindowID + 1, pid: ownRunnerPID2(), appName: nil)
+        check("bubbleArm: 输入中到达不改绑",
+              controller.phase == .open && controller.target?.windowID == testWindowID)
+
+        // 16. 干净改绑：关旧开新；目标 app 非终端 → 定向唤起守卫拒绝（零面板）。
+        InputBubblePreferences.isEnabled = true
+        controller.lastRestoredBaseText = tv15.string
+        controller.retargetForMovedWindow(windowID: testWindowID + 1, pid: ownRunnerPID2(), appName: nil)
+        check("bubbleArm: 干净改绑关旧，非终端目标拒绝重弹",
+              controller.phase == .idle && controller.target == nil)
     }
 }
