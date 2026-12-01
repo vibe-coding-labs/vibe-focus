@@ -117,12 +117,16 @@ final class XDWindowServer {
 - **C6** SwiftUI 渲染树绑定（body 求值依赖窗口系统）；
 - **C7** 生产状态写入（真实 SQLite/文件快照）。
 
+另有一类**不是豁免**的剩余行：**B-env**——只能在真机 E2E 通道（口径②）驱动的
+真实面板 / 前台终端 / yabai / AX 写路径。它们的等价决策与编排已在 CLI 层直测，
+B-env 只验证「物理生效」。
+
 它们的替代验证是 **B-state 真机 E2E 通道**（SIZE/FLOATSETTLE/GRID_SPACE/GRID_TARGET/
 TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口径是：
 
 1. CLI 可提缝面单测 100%；
 2. 真机 E2E 通道全绿；
-3. 物理不可达行逐项归因（C1–C7）。
+3. 物理不可达行逐项归因（C1–C7，另列 B-env 真机通道）。
 
 **不要**为了百分比去给 C1–C7 写假测试——那只会把「没验证」伪装成「已验证」。
 
@@ -153,3 +157,8 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   SA 恢复的状态机闸门与非 SIP 弱失败，主线程真实冻结 2.5s 驱动的 WARN→ERROR 升级上报，
   以及把停顿历史环裁剪抽成 `PerfMonitorLogic.appendStallHistory` 纯函数后的容量/顺序直测。
   逐行复核见 `docs/coverage-exemption-ledger.md` 第七轮。
+- 2026-12-02 第八轮把气泡生命周期入口/委托的守卫臂（空态提交、Enter 换行、无 panel
+  refocus/settle、失焦两臂、拖动抑制、尺寸/形态通知、脏输入不改绑、moved-summon 守卫、
+  热键开关与二次按下、粘贴验证超时兜底、空文本注入门）全部纳入 CLI 直测；四个最大缺口
+  文件（`InputBubbleController`、`+Submission`、`WindowManager+MoveWindow`、
+  `+Toggle+Routes`）的剩余行逐段归因到 B-env 真机通道或 C1–C7（见台账第八轮）。

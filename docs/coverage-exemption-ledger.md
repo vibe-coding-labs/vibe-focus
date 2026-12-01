@@ -772,3 +772,142 @@ UI 逻辑的可测边界写进 `docs/ui-testing-guidance.md`。纯几何/纯决�
 字面 100% 仍物理不可达。本轮新增覆盖全部是「CLI 可测但此前没有驱动手段」的分支；
 剩余未覆盖行仍为 C2/C3（模态提权/系统授权）、C5（信号真身/平台防御）、C6（SwiftUI
 渲染树）与 C1（周期定时闭包）。
+
+## 2026-12-02 覆盖率收口第八轮（气泡守卫臂 + 四大缺口文件逐行归因）
+
+> 第七轮后，全量 artifact（`46747026529`）里仍有四个大文件合计 604 行未覆盖：
+> `InputBubbleController.swift` 305、`WindowManager+MoveWindow.swift` 141、
+> `WindowManager+Toggle+Routes.swift` 84、`InputBubbleController+Submission.swift` 74。
+> 本轮先把其中「CLI 可测、只是此前没有驱动入口」的守卫臂全部转成直测
+> （`runBubbleIdleGuardTests` 扩展，B330），再对剩余行逐段归因。
+
+### 归因标签（本轮起统一）
+
+- **CLI**：可在无窗口/无 AX/无提权的 Runner 内确定性执行并断言；
+- **B-env**：只能由真机 E2E 通道（口径②：BUBBLE_PANEL / SIZE / GRID_SPACE /
+  AXWRITE / SESSION_RESTORE 等）驱动，需要真实面板、真实前台终端或真实 yabai/AX 写；
+- **C1–C7**：沿用本台账开头的既有定义，不新增类别。
+  「B-env」不是 C 类：它是口径②的覆盖通道，不是豁免。
+
+### 本轮新增断言（`runBubbleIdleGuardTests`，15 条）
+
+| 断言 | 覆盖行（文件:行段） |
+|---|---|
+| `submitButtonClicked` 空态早退 | `InputBubbleController.swift:485-487` |
+| `handleEnter` 空态早退 + 换行臂（submitOnEnter=false、textView=nil 安全） | `InputBubbleController.swift:521-531` |
+| 无 panel 时 `refocusPanel` / `settleActivationKeyboard` 早退 | `InputBubbleController.swift:456, 313-314` |
+| 非 autoHide 失焦不关 / autoHide 失焦即关（dismiss 臂） | `InputBubbleController.swift:570, 573-575` |
+| `windowDidMove` 抑制标记 / 非本面板通知早退 | `InputBubbleController.swift:582-583` |
+| 尺寸/编辑器形态通知无 panel 早退 | `InputBubbleController.swift:596, 614` |
+| 输入中（脏文本）到达不改绑 | `InputBubbleController.swift:225-238` |
+| moved-summon 开关关 / 非终端 app 两条守卫 | `InputBubbleController.swift:201-207` |
+| 热键入口开关关时异步唤起零副作用 | `InputBubbleController.swift:125-128` |
+| 热键二次按下（气泡已开）走关闭臂 | `InputBubbleController.swift:141-142` |
+| 粘贴落地验证预算耗尽仍发 Return 并收尾 | `InputBubbleController+Submission.swift:160-162` |
+| 注入门空文本 → dismissOnly 收尾 | `InputBubbleController+Submission.swift:67-71` |
+
+所有用例进入前保存共享单例的 `phase/target/textView/lastRestoredBaseText/
+suppressMoveTracking/keyEventPoster/提交 provider` 与三项 UserDefaults 原始 object，
+`defer` 原样还原；不写生产偏好源、不建真实面板、不发真实键击。
+
+### `Sources/Bubble/InputBubbleController.swift`（305 → 本轮后见下）
+
+| 行段 | 内容 | 归因 |
+|---|---|---|
+| 125-129 | `triggerFromHotKey` 静态入口 | **CLI**（本轮） |
+| 141-142 | summon 的 hotkeyToggle 关闭臂 | **CLI**（本轮） |
+| 146-195 | summon 前台捕获链：前台 app → 终端判定 → AX 聚焦窗 → CGWindow 锚点 → `showPanel` | **B-env**（BUBBLE_PANEL）+ C3（AX 授权） |
+| 200-218 | `summonForMovedWindow`：201-207 守卫本轮覆盖；209-217 CG 读回 + `showPanel` | 201-207 **CLI**；209-217 **B-env** |
+| 224-244 | `retargetForMovedWindow`：225-238 脏输入跳过本轮覆盖；239-244 真改绑 | 225-238 **CLI**；239-244 **B-env** |
+| 246-308 | `showPanel`：真实 NSPanel 构建/激活/跟随/点击监视 | **B-env** |
+| 313-338 | `settleActivationKeyboard`：314 守卫本轮覆盖；315-338 真实 key window 重发 | 313-314 **CLI**；315-338 **B-env** |
+| 356-365 | `dismiss` 的脏草稿落盘分支 | **B-env** + C7（写生产草稿/历史存储） |
+| 430-446 | `updateVoiceYield` 主体：CGWindowList 语音气泡扫描 + panel level | **B-env** |
+| 457-462 | `refocusPanel` 主体：NSApp 激活 + `panel.makeKey` | **B-env** |
+| 466-475 | `installClickMonitor`：真实本地事件监视器 | **B-env** |
+| 485-487 | `submitButtonClicked` | **CLI**（本轮） |
+| 521-531 | `handleEnter`：非 open 守卫 + 换行臂 | **CLI**（本轮） |
+| 533-552 | `doCommandBy`：真实 NSTextView 命令派发（Esc/换行） | **B-env** |
+| 555-562 | `textDidChange`：真实编辑回调 + 草稿写 | **B-env** + C7 |
+| 569-576 | `windowDidResignKey`：非 autoHide 保持 + autoHide 关闭 | **CLI**（本轮） |
+| 581-588 | `windowDidMove`：582-583 守卫本轮覆盖；584-588 真实拖动落账 | 582-583 **CLI**；584-588 **B-env** + C7（写 `userPlacedOrigin`） |
+| 613-630 | `bubbleEditorKindDidChange` 主体：真实面板热重建 | **B-env** |
+
+### `Sources/Bubble/InputBubbleController+Submission.swift`（74 → 本轮后见下）
+
+| 行段 | 内容 | 归因 |
+|---|---|---|
+| 10-14 | `CGKeyEventPoster` 真实 CGEvent HID 投递 | C5（测试只走 mock 缝，不投真实键击） |
+| 42 | `AXWindowBox` 构造 | C3（真实 AX 元素） |
+| 60 | 生产 `focusedWindow` 回退（无注入 provider） | **B-env**（真实 AX） |
+| 67-71 | 注入门 `.dismissOnly` → `finishSubmission` | **CLI**（本轮） |
+| 75 | `.abortFrontmostMismatch`（源码标注 unreachable 的防御臂） | C5 |
+| 83-96 | 前台未到位的逐拍重试 + 重新激活 | **B-env**（真实 app 激活）+ C4（超时 abort 的 beep） |
+| 160-162 | 粘贴落地验证预算耗尽 → 兜底发 Return | **CLI**（本轮） |
+| 172-184 | AX 屏文本读后台队列 + 落地上屏判定 | C3 / **B-env** |
+| 221-229 | 归位在途占位去重臂（需决策 = `.restore`，即窗口真实在主屏） | **B-env**（真实主屏窗口） |
+| 255-278 | 提交后自动归位 Task（`ToggleEngine.restore` 真移动） | C7（生产 DB 写）+ **B-env** |
+| 310-312 | `restoreSettingsWindowIfNeeded` 主体（设置窗真实 `orderFront`） | **B-env** / C2 |
+
+### `Sources/Window/WindowManager+MoveWindow.swift`（141 → 本轮后见下）
+
+全部剩余行均为 `environment == nil` 的生产分支；注入路径的等价编排已由
+`RunnerYabaiMoveSeamTests` / `RunnerCrossDisplayModuleTests` / `RunnerConvergencePipelineTests`
+覆盖，生产物理生效由真机 E2E 覆盖。
+
+| 行段 | 内容 | 归因 |
+|---|---|---|
+| 147 | `cgWindowBounds` 生产读回 | **B-env**（真实 CGWindowList） |
+| 179-181 | 生产 `spaceController.runYabai` | **B-env**（真实 yabai fork） |
+| 201 | `findWindowByPID` 生产 AX 解析 | C3 / **B-env** |
+| 234-238 | `resizeViaAX` 生产写 | C3 / **B-env** |
+| 305-306 | `.writeFailed` 防御分支（yabai 写不可达） | C5 |
+| 354-365 | 原子 bounds 生产门控：bundle 白名单 / displayID / 同屏跳过 | **B-env**（真实 iTerm2 跨屏） |
+| 376-410 | iTerm2 原子 bounds：osascript fork + CG 读回收敛 | **B-env**（AXWRITE / GRID） |
+| 507-509 | `deps.isSettable` 生产闭包 | C3 / **B-env** |
+| 515-517 | `deps.visibleFrameOfYabaiDisplay` 生产闭包 | **B-env** |
+| 520-533 | `deps.applyAX` 生产闭包（yabai-blind AX 直写 / 两阶段写） | C3 / **B-env** |
+| 548-566 | `moveWindowToMainScreen` 失败回滚生产落笔 | **B-env** |
+| 569 | `.alreadyOnMain` 返回 true | **B-env**（真实已在主屏窗口） |
+| 571-594 | `.moved` 成功记账 / 日志 | **B-env**（真实移动成功） |
+| 623-640 | 离屏救援：真实 space 切换 + 轮询上屏 | **B-env**（GRID_SPACE） |
+
+### `Sources/Window/WindowManager+Toggle+Routes.swift`（84 → 本轮后见下）
+
+全部剩余行为 `environment == nil` 的生产分支（注入环境的等价编排已由
+`RunnerToggleRoutesSeamTests` / `RunnerCrossDisplayModuleTests` E 覆盖）。
+
+| 行段 | 内容 | 归因 |
+|---|---|---|
+| 80-83 | stuck 路径生产前台 / AX 解析 | **B-env** |
+| 99-100 | `spaceController.queryWindow` 生产 | **B-env** |
+| 114-115 | `exactNSScreen` 生产 | **B-env** |
+| 136-137 / 157-158 | `cgWindowBounds` 生产 | **B-env** |
+| 142-143 / 487-488 | `floatAndSettle` 生产 | **B-env** |
+| 167-168 / 450-451 | `getMainScreen` 生产 | **B-env** |
+| 175-184 / 494-501 | `moveWindowToFrameViaYabai` 生产 | **B-env** |
+| 208-214 | stuck 回滚 move 生产 | **B-env** |
+| 227-229 | `PerfMonitor` 生产记账 | **B-env** |
+| 284-285 / 400-401 | `notifyAccessibilityPermissionRequired` 生产 | C3（系统授权弹窗） |
+| 296-297 / 429-430 | `captureFocusedWindowIdentity` / `cgWindowBounds` 生产 | C3 / **B-env** |
+| 313-321 | `moveWindowToMainScreen` 生产调用 | **B-env** |
+| 443-444 | `captureSpaceContext` 生产 | **B-env** |
+| 468-469 / 475-476 | `queryWindow` / `exactNSScreen` 生产 | **B-env** |
+| 525-537 | `saveToggleRecordForMainMove` 生产落账 | C7（生产 DB 写） |
+
+> 口径对齐：本台账的「逐行归因」= **CLI 可测已测** + **B-env 真机通道** + **C1–C7 豁免**。
+> 不存在「C1–C7 之外的新豁免类别」；B-env 是口径②的覆盖证据链，不是豁免。
+
+### 实测取证（本轮）
+
+- **定向 coverage**：`46759390225` success（`domains=runBubbleIdleGuardTests`，
+  `swift build` 零警告 + Standalone 全过）。15 条新断言全部 PASS（`bubbleGuard:` 前缀）。
+- **逐行复核（定向 artifact）**：以下原缺口行段已从 missed 中消失——
+  `InputBubbleController.swift:125-128, 141-142, 201-207, 225-238, 313-314,
+  485-487, 521-526, 528-531, 569-575, 582-583, 613-614`；
+  `InputBubbleController+Submission.swift:160-162, 70-71`。
+  仅 `527`（`submitOnEnter=true` 的 submit 分支，由既有提交管线域覆盖）与
+  `69/73`（proceed/abort 分支，由既有提交管线域覆盖）未在本域命中，属预期。
+- **定向 verify**：`46760214732`（`domains=runBubbleIdleGuardTests`）结果见下。
+
+
