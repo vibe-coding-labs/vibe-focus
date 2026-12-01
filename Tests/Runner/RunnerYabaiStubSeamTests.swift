@@ -149,7 +149,7 @@ extension RunnerHarness {
         if [ "$MODE" = "no-display" ]; then
           case "$*" in
             *"-m query --windows --space "*) echo '\(noDisplayWindowsJSON)'; exit 0;;
-            *"-m query --windows --window"*) echo '\(focusedNoDisplayJSON)'; exit 0;;
+            *"-m query --windows --window"*) echo '[\(focusedNoDisplayJSON)]'; exit 0;;
             *"-m query --spaces --space"*) echo '\(focusedSpaceJSON)'; exit 0;;
             *"-m query --spaces"*) echo '\(spacesJSON)'; exit 0;;
             *"--focus"*) exit 0;;
