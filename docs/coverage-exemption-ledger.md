@@ -761,11 +761,11 @@ UI 逻辑的可测边界写进 `docs/ui-testing-guidance.md`。纯几何/纯决�
 - **B329 定向复核**：verify `46745856512` success、coverage `46745878470` success
   （domains=`runPerfPureTailTests,runPerfWatchdogTests`）；`appendStallHistory` 的
   `179-184` 命中 16/16/16/3/3/16，两条历史环断言 PASS。
-- **水位**：全量 run `46739393563`（`main@6a0e4f5`）——行 **85.46%（27525/32208）**、
-  函数 **80.01%（3586/4482）**，240 个 `Sources/` 文件、0 个零覆盖文件；较上一水位
-  （`46709389008`，85.23%/79.71%）+78 行、+14 函数。B329 把停顿历史环裁剪抽到
-  `PerfMonitorLogic` 纯函数直测（原 `PerfMonitor.swift` 的 `223-224` 随之消失），
-  合并后以最终全量 artifact 为准。
+- **水位**：全量 run `46747026529`（`main@fca3f5c`）——行 **85.50%（27539/32208）**、
+  函数 **80.03%（3587/4482）**，240 个 `Sources/` 文件、0 个零覆盖文件；较上一水位
+  （`46709389008`，85.23%/79.71%）+92 行、+15 函数。`PerfMonitor.swift` 仅剩
+  `197`（采样失败防御，C5）与 `223-225`（300s 周期快照闭包，C1）；历史环裁剪逻辑
+  已抽到 `PerfMonitorLogic.appendStallHistory` 并 100% 命中。
 
 ### 验收口径不变
 

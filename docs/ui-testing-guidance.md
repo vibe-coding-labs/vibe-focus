@@ -139,9 +139,9 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
 
 ## 9. 当前水位（口径）
 
-- 最近一次可消费的全量 CI artifact（run `46739393563`，2026-12-02，`main@6a0e4f5`）：
-  **行 85.46%（27525/32208）、函数 80.01%（3586/4482）**，240 个 `Sources/` 文件，
-  0 个零覆盖文件（较 `46709389008` +78 行、+14 函数）。
+- 最近一次可消费的全量 CI artifact（run `46747026529`，2026-12-02，`main@fca3f5c`）：
+  **行 85.50%（27539/32208）、函数 80.03%（3587/4482）**，240 个 `Sources/` 文件，
+  0 个零覆盖文件（较 `46709389008` +92 行、+15 函数）。
 - 该数字已包含 `RunnerCrossDisplayModuleTests`。它主要补的是模块接缝行为，行覆盖
   增量有限（+19 行，含环境抖动），但能挡住「单测绿、组合错」的跨屏回归；其中
   `WindowManager+Layout` 的 `nextDisplay` 循环臂与 `MoveToMainPipeline` 的
