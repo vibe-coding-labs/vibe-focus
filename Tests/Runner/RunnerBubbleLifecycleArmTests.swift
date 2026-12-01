@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import Foundation
 @testable import VibeFocusKit
 
@@ -6,7 +7,16 @@ import Foundation
 // 面板用 builtPanel() 离屏构建（不 makeKey / 不 orderFront），草稿与历史用唯一
 // windowID 逐条清理；不写生产偏好源（Runner 独立 defaults 域），不投真实键击。
 // 覆盖：编辑实时落草稿、doCommandBy 放行/关闭、拖动落账+跟随基线、语音让位巡检、
-// 点击监视器幂等、激活复查 giveUp、前台重试 abort、跟随拍目标进程消失、脏文本 dismiss。
+// 点击监视器幂等、激活复查 giveUp、前台重试 abort、跟随拍目标进程消失、脏文本 dismiss、
+// SIGTERM 草稿、尺寸偏好广播 relayout、提交链（盲等/AX 验证降级两路，mock 键击）。
+
+private final class ArmKeyEventPoster: KeyEventPosting {
+    private(set) var keyDowns: [CGKeyCode] = []
+    var returnKeyCount: Int { keyDowns.filter { $0 == CGKeyCode(kVK_Return) }.count }
+    func post(keyCode: CGKeyCode, flags: CGEventFlags, keyDown: Bool) {
+        if keyDown { keyDowns.append(keyCode) }
+    }
+}
 
 extension RunnerHarness {
     func runBubbleLifecycleArmTests() {
@@ -31,8 +41,36 @@ extension RunnerHarness {
         let savedClickMonitor = controller.clickMonitor
         let savedFrontmostProvider = controller.submitFrontmostPIDProvider
         let savedHandleProvider = controller.submitFocusedWindowHandleProvider
+        let savedSettleAXProvider = controller.submitSettleAXWindowProvider
+        let savedToggleProvider = controller.submitHasToggleRecordProvider
+        let savedKeyPoster = controller.keyEventPoster
+        let savedClipboardItems = controller.clipboardItems
+        let savedClipboardPostWriteCount = controller.clipboardPostWriteCount
+        let savedSettingsWasVisible = controller.settingsWasVisible
+        let savedBubbleWidth = InputBubblePreferences.bubbleWidth
+        let savedBubbleHeight = InputBubblePreferences.bubbleHeight
         let savedUserFrame = defaults.object(forKey: "inputBubbleUserFrame")
+        // 提交/dismiss 收尾会把此前可见的设置窗放回；本域全程不弹设置窗。
+        controller.settingsWasVisible = false
+
+        // 用户剪贴板保护：提交链会快照-写入-还原剪贴板，测试结束无条件还原原内容。
+        let pb = NSPasteboard.general
+        struct RawClipItem { let pairs: [(NSPasteboard.PasteboardType, Data)] }
+        var userClipSnapshot: [RawClipItem] = []
+        if let items = pb.pasteboardItems {
+            for item in items.prefix(5) {
+                var pairs: [(NSPasteboard.PasteboardType, Data)] = []
+                for t in item.types.prefix(10) where !t.rawValue.hasPrefix("dyn.") {
+                    if let d = item.data(forType: t) { pairs.append((t, d)) }
+                }
+                if !pairs.isEmpty { userClipSnapshot.append(RawClipItem(pairs: pairs)) }
+            }
+        }
+
         defer {
+            // 偏好先还原（此刻 phase 仍是我们留下的 idle，联动通知走守卫早退）。
+            InputBubblePreferences.bubbleWidth = savedBubbleWidth
+            InputBubblePreferences.bubbleHeight = savedBubbleHeight
             controller.stopFollowing()
             controller.removeClickMonitor()
             controller.panel?.orderOut(nil)
@@ -50,6 +88,18 @@ extension RunnerHarness {
             controller.clickMonitor = savedClickMonitor
             controller.submitFrontmostPIDProvider = savedFrontmostProvider
             controller.submitFocusedWindowHandleProvider = savedHandleProvider
+            controller.submitSettleAXWindowProvider = savedSettleAXProvider
+            controller.submitHasToggleRecordProvider = savedToggleProvider
+            controller.keyEventPoster = savedKeyPoster
+            controller.clipboardItems = savedClipboardItems
+            controller.clipboardPostWriteCount = savedClipboardPostWriteCount
+            controller.settingsWasVisible = savedSettingsWasVisible
+            pb.clearContents()
+            for raw in userClipSnapshot {
+                let item = NSPasteboardItem()
+                for (t, d) in raw.pairs { item.setData(d, forType: t) }
+                pb.writeObjects([item])
+            }
             if let savedUserFrame {
                 defaults.set(savedUserFrame, forKey: "inputBubbleUserFrame")
             } else {
@@ -144,5 +194,51 @@ extension RunnerHarness {
               drafts.draft(for: testWindowID) == "arm-dirty")
         check("bubbleArm: 脏文本 dismiss 进历史（草稿态）",
               history.entries().contains { $0.windowID == testWindowID && $0.status == .draft })
+
+        // 10. SIGTERM 收尾：脏文本落草稿+历史，不动状态机（进程将死）。
+        let (_, tv10) = makeOpenBubble(windowID: testWindowID, pid: ownRunnerPID2())
+        controller.lastRestoredBaseText = "base"
+        tv10.string = "arm-term"
+        controller.flushDraftForTermination()
+        check("bubbleArm: SIGTERM 草稿落盘",
+              drafts.draft(for: testWindowID) == "arm-term" && controller.phase == .open)
+
+        // 11. 尺寸偏好广播（真实监听者路径）→ 打开中的面板实时 relayout。
+        let (panel11, _) = makeOpenBubble(windowID: testWindowID, pid: ownRunnerPID2())
+        let widthBefore = Double(panel11.frame.width)
+        InputBubblePreferences.bubbleWidth = widthBefore + 40
+        check("bubbleArm: 尺寸偏好广播驱动面板 relayout",
+              abs(Double(panel11.frame.width) - (widthBefore + 40)) < 0.5)
+
+        // 12. 提交链（blindDelay 路）：mock 键击零真实 HID；幽灵 pid activate 为 no-op。
+        let (_, tv12) = makeOpenBubble(windowID: testWindowID, pid: ghostPID)
+        tv12.string = "arm-submit"
+        let mock = ArmKeyEventPoster()
+        controller.keyEventPoster = mock
+        controller.submitFrontmostPIDProvider = { ghostPID }
+        controller.submitFocusedWindowHandleProvider = { testWindowID }
+        controller.submitHasToggleRecordProvider = { false }
+        controller.submit(mode: .submit)
+        var submitDeadline = Date().addingTimeInterval(1.5)
+        while Date() < submitDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        check("bubbleArm: 提交链盲等路闭环（Return 恰一次）",
+              controller.phase == .idle && mock.returnKeyCount == 1)
+        check("bubbleArm: 提交后历史已提交",
+              history.entries().contains { $0.windowID == testWindowID && $0.status == .submitted })
+        check("bubbleArm: 提交消费草稿", drafts.draft(for: testWindowID) == nil)
+
+        // 13. 提交链（AX 验证路）：不可达 AX 元素 → 读不到上屏 → 预算耗尽兜底 Return。
+        let (_, tv13) = makeOpenBubble(windowID: testWindowID, pid: ghostPID)
+        controller.target = InputBubbleController.Target(
+            pid: ghostPID, bundleID: "com.googlecode.iterm2", windowID: testWindowID, title: "arm")
+        tv13.string = "arm-ax"
+        let axMock = ArmKeyEventPoster()
+        controller.keyEventPoster = axMock
+        controller.submitSettleAXWindowProvider = { AXUIElementCreateSystemWide() }
+        controller.submit(mode: .submit)
+        submitDeadline = Date().addingTimeInterval(2.0)
+        while Date() < submitDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        check("bubbleArm: 提交链 AX 验证降级闭环（兜底 Return 恰一次）",
+              controller.phase == .idle && axMock.returnKeyCount == 1)
     }
 }
