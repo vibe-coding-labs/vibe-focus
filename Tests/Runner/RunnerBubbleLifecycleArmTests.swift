@@ -275,5 +275,28 @@ extension RunnerHarness {
         controller.retargetForMovedWindow(windowID: testWindowID + 1, pid: ownRunnerPID2(), appName: nil)
         check("bubbleArm: 干净改绑关旧，非终端目标拒绝重弹",
               controller.phase == .idle && controller.target == nil)
+
+        // 17. 真面板打开编排（showPanel）：与 lifecycle 域同款用户活跃期诚实跳过；
+        //     CI 无输入事件时执行——覆盖草稿恢复/面板上屏/跟随启动/点击监视/回焦/toggle 关。
+        let secondsSinceInput = CGEventSource.secondsSinceLastEventType(
+            .combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        if secondsSinceInput >= 120
+            || ProcessInfo.processInfo.environment["VIBEFOCUS_BUBBLE_ARM_PANEL_TESTS"] == "1" {
+            controller.phase = .idle
+            controller.target = nil
+            controller.showPanel(
+                target: InputBubbleController.Target(
+                    pid: ownRunnerPID2(), bundleID: nil, windowID: testWindowID, title: "armPanel"),
+                cgFrame: CGRect(x: 120, y: 120, width: 480, height: 320))
+            check("bubbleArm: showPanel 打开真面板并启动跟随",
+                  controller.phase == .open && controller.panel != nil && controller.followTimer != nil)
+            controller.refocusPanel()
+            check("bubbleArm: refocusPanel 有面板时执行不崩", controller.phase == .open)
+            controller.summon()
+            check("bubbleArm: summon 开态 toggle 关闭",
+                  controller.phase == .idle && controller.panel == nil)
+        } else {
+            check("bubbleArm: 用户活跃期跳过真面板编排（诚实跳过）", true)
+        }
     }
 }

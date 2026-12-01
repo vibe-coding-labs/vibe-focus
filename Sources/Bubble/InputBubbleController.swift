@@ -243,7 +243,9 @@ final class InputBubbleController: NSObject {
         summonForMovedWindow(windowID: windowID, pid: pid, appName: appName)
     }
 
-    private func showPanel(target: Target, cgFrame: CGRect) {
+    /// B331 放开 internal（原 private，B310 submit 先例）：面板打开编排的 Runner 直测入口，
+    /// 语义不变——生产仍只由 summon / summonForMovedWindow / retarget 三处调用。
+    func showPanel(target: Target, cgFrame: CGRect) {
         self.target = target
         phase = .open
         // B195：↑↓ 翻阅态随开随清（每次打开都是新现场）
