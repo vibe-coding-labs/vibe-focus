@@ -68,6 +68,15 @@ extension RunnerHarness {
         let spacesJSON = #"[{"id":11,"index":1,"display":1,"is-visible":true},{"id":12,"index":2,"display":1,"is-visible":false}]"#
         let windowJSON = #"{"id":3220,"pid":99,"app":"iTerm2","title":"stub window","space":1,"display":1,"frame":{"x":0,"y":0,"w":800,"h":600},"is-floating":false,"has-ax-reference":true,"is-minimized":false,"has-focus":true}"#
         let windowsJSON = "[\(windowJSON),{\"id\":3221,\"pid\":99,\"app\":\"iTerm2\",\"title\":\"stub second\",\"space\":2,\"display\":1,\"frame\":{\"x\":0,\"y\":0,\"w\":400,\"h\":300},\"is-floating\":false,\"has-ax-reference\":true,\"is-minimized\":false,\"has-focus\":false}]"
+        // T 块夹具：目标 space 1 上 4 个可管理窗（> refocusMaxCandidates=2，触发截断臂）
+        let manyWindowsJSON = "[" + (3300...3303).map { id in
+            "{\"id\":\(id),\"pid\":99,\"app\":\"iTerm2\",\"title\":\"many \(id)\",\"space\":1,\"display\":1,\"frame\":{\"x\":0,\"y\":0,\"w\":400,\"h\":300},\"is-floating\":false,\"has-ax-reference\":true,\"is-minimized\":false,\"has-focus\":false}"
+        }.joined(separator: ",") + "]"
+        // T 块夹具：display 字段缺失 → switchDidLand 走「焦点窗口 id == 候选」回退判据
+        let noDisplayWindowsJSON = #"[{"id":3400,"pid":99,"app":"iTerm2","title":"no display","space":1,"frame":{"x":0,"y":0,"w":400,"h":300},"is-floating":false,"has-ax-reference":true,"is-minimized":false,"has-focus":false}]"#
+        let focusedNoDisplayJSON = #"{"id":3400,"pid":99,"app":"iTerm2","title":"no display","space":1,"frame":{"x":0,"y":0,"w":400,"h":300},"is-floating":false,"has-ax-reference":true,"is-minimized":false,"has-focus":true}"#
+        // T 块夹具：目标屏可见 space 不是目标 space → 聚焦成功也不判落位（轮询到超时）
+        let notLandedSpacesJSON = #"[{"id":11,"index":1,"display":1,"is-visible":false},{"id":12,"index":2,"display":1,"is-visible":true}]"#
 
         let script = """
         #!/bin/bash
@@ -112,6 +121,38 @@ extension RunnerHarness {
         if [ "$MODE" = "bad-json" ]; then
           case "$*" in
             *"-m query"*) echo "this is not json"; exit 0;;
+          esac
+        fi
+        if [ "$MODE" = "many-windows" ]; then
+          case "$*" in
+            *"-m query --windows --space "*) echo '\(manyWindowsJSON)'; exit 0;;
+            *"-m query --spaces --space"*) echo '\(focusedSpaceJSON)'; exit 0;;
+            *"-m query --spaces"*) echo '\(spacesJSON)'; exit 0;;
+            *"--focus"*) exit 0;;
+          esac
+        fi
+        if [ "$MODE" = "focus-fail" ]; then
+          case "$*" in
+            *"--focus"*) echo "focus refused" >&2; exit 2;;
+            *"-m query --windows --space "*) echo '\(windowsJSON)'; exit 0;;
+            *"-m query --windows"*) echo '\(windowsJSON)'; exit 0;;
+          esac
+        fi
+        if [ "$MODE" = "not-landed" ]; then
+          case "$*" in
+            *"-m query --windows --space "*) echo '\(windowsJSON)'; exit 0;;
+            *"-m query --spaces --space"*) echo '\(focusedSpaceJSON)'; exit 0;;
+            *"-m query --spaces"*) echo '\(notLandedSpacesJSON)'; exit 0;;
+            *"--focus"*) exit 0;;
+          esac
+        fi
+        if [ "$MODE" = "no-display" ]; then
+          case "$*" in
+            *"-m query --windows --space "*) echo '\(noDisplayWindowsJSON)'; exit 0;;
+            *"-m query --windows --window"*) echo '\(focusedNoDisplayJSON)'; exit 0;;
+            *"-m query --spaces --space"*) echo '\(focusedSpaceJSON)'; exit 0;;
+            *"-m query --spaces"*) echo '\(spacesJSON)'; exit 0;;
+            *"--focus"*) exit 0;;
           esac
         fi
         case "$*" in
@@ -331,6 +372,24 @@ extension RunnerHarness {
         setMode("fail")
         check("yabaiStub: refocusWindowOnSpace 查询失败 → false",
               sc.refocusWindowOnSpace(1, operationID: "stub-fail") == false)
+        setMode("ok")
+
+        // ---- T. refocus 逐候选循环的剩余分支（2026-12-02 覆盖率轮） ----
+        // 此前这四类臂只能靠真机偶发命中（SpaceController+Switch.swift:98-156）；替身把
+        // 「候选上限截断 / 聚焦被拒 / 聚焦成功但目标 space 不可见 / 候选 display 缺失回退」
+        // 变成确定性 CLI 路径。替身只回显 JSON，不做任何真实聚焦/切 space。
+        setMode("many-windows")
+        check("yabaiStub: refocus 候选超上限 → 截断到前 2 个仍落位成功",
+              sc.refocusWindowOnSpace(1, operationID: "stub-capped") == true)
+        setMode("focus-fail")
+        check("yabaiStub: refocus 聚焦命令被拒 → 逐候选耗尽后诚实 false",
+              sc.refocusWindowOnSpace(1, operationID: "stub-focusfail") == false)
+        setMode("not-landed")
+        check("yabaiStub: refocus 聚焦成功但目标 space 不可见 → 轮询超时 false",
+              sc.refocusWindowOnSpace(1, operationID: "stub-notlanded") == false)
+        setMode("no-display")
+        check("yabaiStub: refocus 候选 display 缺失 → 焦点窗口 id 回退判落位",
+              sc.refocusWindowOnSpace(1, operationID: "stub-nodisplay") == true)
         setMode("ok")
 
         // ---- P. focusedWindowID 解码 / 失败 ----
