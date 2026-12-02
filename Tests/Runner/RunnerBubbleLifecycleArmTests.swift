@@ -523,5 +523,21 @@ extension RunnerHarness {
         controller.beepProvider = savedBeepProvider
         controller.submitFrontmostPIDProvider = savedFrontmostProvider
         controller.submitFocusedWindowHandleProvider = savedHandleProvider
+
+        // 24. 历史回填：脏现场先落草稿历史（B203 防蒸发），回填推进基线 + 草稿存储。
+        //     refocusPanel 的激活复查在离屏面板上可能进重试拍——检查完立即收尾
+        //     （finishSubmission 清 phase，后续拍走 guard 早退，不留后台定时器）。
+        let (_, tvFill) = makeOpenBubble(windowID: testWindowID, pid: ownRunnerPID2())
+        tvFill.string = "arm-dirty"
+        controller.lastRestoredBaseText = ""
+        controller.fillFromHistory("arm-fill")
+        check("bubbleArm: fillFromHistory 脏现场落草稿并回填",
+              tvFill.string == "arm-fill"
+              && controller.lastRestoredBaseText == "arm-fill"
+              && drafts.draft(for: testWindowID) == "arm-fill"
+              && history.entries().contains {
+                  $0.windowID == testWindowID && $0.text == "arm-dirty" && $0.status == .draft
+              })
+        controller.finishSubmission()
     }
 }
