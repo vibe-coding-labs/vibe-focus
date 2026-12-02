@@ -334,6 +334,24 @@ extension RunnerHarness {
             controller.summon()
             check("bubbleArm: summon 开态 toggle 关闭",
                   controller.phase == .idle && controller.panel == nil)
+            // 17b. summon 成功编排（注入终端前台/窗柄/CG 帧）：捕获目标 → 真面板 → 二次关闭。
+            controller.summonFrontmostProvider = {
+                InputBubbleController.FrontmostAppInfo(
+                    pid: ownRunnerPID2(), bundleID: "com.googlecode.iterm2", name: "iTerm2")
+            }
+            controller.summonFocusedWindowProvider = { _ in AXUIElementCreateSystemWide() }
+            controller.summonWindowHandleProvider = { _ in testWindowID }
+            controller.summonCGBoundsProvider = { _ in CGRect(x: 160, y: 160, width: 480, height: 320) }
+            controller.summon()
+            check("bubbleArm: summon 终端前台打开面板",
+                  controller.phase == .open && controller.panel != nil)
+            controller.summon()
+            check("bubbleArm: summon 二次按下关闭面板",
+                  controller.phase == .idle && controller.panel == nil)
+            controller.summonFrontmostProvider = nil
+            controller.summonFocusedWindowProvider = nil
+            controller.summonWindowHandleProvider = nil
+            controller.summonCGBoundsProvider = nil
         } else {
             check("bubbleArm: 用户活跃期跳过真面板编排（诚实跳过）", true)
         }
