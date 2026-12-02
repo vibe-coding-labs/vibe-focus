@@ -1434,3 +1434,39 @@ B-env/C5/C7，未新增豁免类别。
 
 本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
 如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第十九轮（B351 注册表加载缝 + 快照信封参数化）
+
+> 两处「生产入口挡住测试」的小缝：`SessionWindowRegistry.init` 的加载期终端判定
+> 提为注入参数（默认生产 `TerminalRegistry.isTerminalPID`），CI runner 无终端宿主
+> pid，「保留有效绑定」臂此前不可达；`buildSnapshotsBody` 的列表来源参数化，
+> 生产包装仍取共享控制器，注入假快照直测行字段与 ISO8601 时间格式。另补
+> `findState` 内存 O(1) 命中直测。全部使用临时 SQLite 库，零生产库写。
+
+### 本轮新增缝与直测域
+
+| 缝/域 | 覆盖分支 |
+|---|---|
+| `SessionWindowRegistry.init(store:isTerminalPID:)`（`RunnerRegistryInitSeamTests`） | 默认判定下非终端 pid 清理（内存+库）；注入判定为终端 → 保留加载；`findState` 内存命中 |
+| `buildSnapshotsBody(snapshots:)` | 快照信封 count / id / name / windowCount / capturedAt ISO8601 往返 |
+
+### 第十九轮终测水位（run `46835237642`，`87f0496`）
+
+- Sources 240 个文件、行 **89.91%（29145/32416）**、函数 **81.60%（3765/4614）**、
+  0 个零覆盖文件。
+- 确定性增量：`ClaudeHookServer+API` 53→**46**（−7，快照行字段臂）、
+  `SessionWindowRegistry` 3→**2**（−1，加载保留臂）、`SessionWindowRegistry+Lookup`
+  3→**2**（−1，内存命中臂）。同期 `WindowManager+Toggle` 33→40（+7）、
+  `WindowManager` 61→63（+2）、`Toggle+Routes` 19→21（+2）、
+  `SpaceController+Yabai` 0→2 属 AX/前台窗守卫的环境条件臂抖动；总覆盖行净 −1，
+  函数覆盖 +8，棘轮对比按文件 delta 判读。
+- 剩余行归因与前两轮一致：启动编排（C1）、模态弹窗（C2）、系统授权/管理（C3）、
+  音频（C4）、信号处理器（C5）、SwiftUI 渲染（C6）、生产状态写入（C7），以及
+  真实 AX/yabai/iTerm2 通道（B-env）。`ClaudeHookServer+API` 剩余行集中在真实
+  动窗/建窗/通知/space 切换 handler 与 switch 的防御 default（目录全量已由
+  `AgentApiEndpoint.all` 覆盖，default 仅防目录漂移）。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
+如实记为「未跑」。

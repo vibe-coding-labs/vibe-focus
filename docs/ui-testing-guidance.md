@@ -274,3 +274,13 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   相对第十七轮净 +36 行且无文件倒退：`Overlay+Display` 47→35、`Toggle` 40→33、
   `HotKeyManager+Monitors` 51→45（B350 在飞闸门臂）、`ScreenOverlayManager`
   52→49（Timer 守卫臂）。B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-02 第十九轮给 `SessionWindowRegistry.init` 加加载期终端判定注入缝
+  （默认生产判定；CI 无终端宿主 pid，保留臂此前不可达），并把
+  `buildSnapshotsBody` 的列表来源参数化（生产包装取共享控制器），注入假快照
+  直测信封行字段与 ISO8601 往返；补 `findState` 内存命中直测。新增 4 条断言，
+  登记 `runRegistryInitSeamTests`。
+- **第十九轮终测水位**（run `46835237642`，2026-12-02，`87f0496`）：行
+  **89.91%（29145/32416）**、函数 **81.60%（3765/4614）**、0 个零覆盖文件。
+  确定性增量：`ClaudeHookServer+API` 53→46、`SessionWindowRegistry` 3→2、
+  `+Lookup` 3→2；同期 `WindowManager+Toggle` 33→40 等为 AX/前台窗环境抖动，
+  按文件 delta 判读。B-env 真机通道本轮未跑，如实记为「未跑」。
