@@ -8,7 +8,7 @@ import Foundation
 // 通过 AtomicBoundsEnvironment 注入 bundle 判定、displayID、osascript 与轮询，
 // 六条门控分支全部零 fork、零真实窗口移动地跑通；生产工厂另做组装冒烟。
 
-final class AtomicBoundsSeamState: @unchecked Sendable {
+final class AtomicBoundsGateState: @unchecked Sendable {
     var bundleID: String? = "com.googlecode.iterm2"
     var displayIDs: [(rect: CGRect, id: UInt32?)] = []
     var osascriptResult: YabaiClient.YabaiResult? =
@@ -29,7 +29,7 @@ final class AtomicBoundsSeamState: @unchecked Sendable {
 }
 
 extension RunnerHarness {
-    private func makeAtomicBoundsEnv(_ state: AtomicBoundsSeamState) -> AtomicBoundsEnvironment {
+    private func makeAtomicBoundsEnv(_ state: AtomicBoundsGateState) -> AtomicBoundsEnvironment {
         AtomicBoundsEnvironment(
             bundleIdentifier: { pid in
                 state.bundleQueries.append(pid)
@@ -57,7 +57,7 @@ extension RunnerHarness {
 
         // ===== A. 无 yabai pid → 不进原子通道（零 bundle/display 查询） =====
         do {
-            let state = AtomicBoundsSeamState()
+            let state = AtomicBoundsGateState()
             let ok = wm.attemptAtomicBoundsMove(
                 windowID: 1, frame: target, op: "atomic-a", stage: "a",
                 preWriteBounds: source, yabaiPID: nil,
@@ -68,7 +68,7 @@ extension RunnerHarness {
 
         // ===== B. bundle 不在白名单 → 不解析 displayID =====
         do {
-            let state = AtomicBoundsSeamState()
+            let state = AtomicBoundsGateState()
             state.bundleID = "com.apple.Safari"
             let ok = wm.attemptAtomicBoundsMove(
                 windowID: 2, frame: target, op: "atomic-b", stage: "b",
@@ -80,7 +80,7 @@ extension RunnerHarness {
 
         // ===== C. 写前帧缺失（displayID 不可得）→ 保守判同屏 =====
         do {
-            let state = AtomicBoundsSeamState()
+            let state = AtomicBoundsGateState()
             state.displayIDs = [(target, 7)]
             let ok = wm.attemptAtomicBoundsMove(
                 windowID: 3, frame: target, op: "atomic-c", stage: "c",
@@ -93,7 +93,7 @@ extension RunnerHarness {
 
         // ===== D. 目标 displayID 不可得 → 保守判同屏 =====
         do {
-            let state = AtomicBoundsSeamState()
+            let state = AtomicBoundsGateState()
             state.displayIDs = [(source, 1)]
             let ok = wm.attemptAtomicBoundsMove(
                 windowID: 4, frame: target, op: "atomic-d", stage: "d",
@@ -106,7 +106,7 @@ extension RunnerHarness {
 
         // ===== E. 同屏 → 不启用原子通道 =====
         do {
-            let state = AtomicBoundsSeamState()
+            let state = AtomicBoundsGateState()
             state.displayIDs = [(source, 1), (target, 1)]
             let ok = wm.attemptAtomicBoundsMove(
                 windowID: 5, frame: target, op: "atomic-e", stage: "e",
@@ -118,7 +118,7 @@ extension RunnerHarness {
 
         // ===== F. 跨屏 + osascript 无结果 → false =====
         do {
-            let state = AtomicBoundsSeamState()
+            let state = AtomicBoundsGateState()
             state.displayIDs = [(source, 1), (target, 2)]
             state.osascriptResult = nil
             let ok = wm.attemptAtomicBoundsMove(
@@ -132,7 +132,7 @@ extension RunnerHarness {
 
         // ===== G. 跨屏 + osascript 非零退出 → false（不进入轮询） =====
         do {
-            let state = AtomicBoundsSeamState()
+            let state = AtomicBoundsGateState()
             state.displayIDs = [(source, 1), (target, 2)]
             state.osascriptResult = YabaiClient.YabaiResult(exitCode: 1, stdout: "", stderr: "boom")
             let ok = wm.attemptAtomicBoundsMove(
@@ -145,7 +145,7 @@ extension RunnerHarness {
 
         // ===== H. 跨屏 + 投递成功 + 收敛 → true（脚本含目标 bounds） =====
         do {
-            let state = AtomicBoundsSeamState()
+            let state = AtomicBoundsGateState()
             state.displayIDs = [(source, 1), (target, 2)]
             state.windowBounds = [8: target]
             state.pollOutcome = .satisfied(checks: 1)
@@ -162,7 +162,7 @@ extension RunnerHarness {
 
         // ===== I. 跨屏 + 投递成功 + 预算耗尽 → false（读回未达标） =====
         do {
-            let state = AtomicBoundsSeamState()
+            let state = AtomicBoundsGateState()
             state.displayIDs = [(source, 1), (target, 2)]
             state.windowBounds = [9: source]
             state.pollOutcome = .exhausted
