@@ -394,6 +394,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runSettingsSectionRenderTests") { runSettingsSectionRenderTests() }
         runDomain("runInstallationsSeamTests") { runInstallationsSeamTests() }
         runDomain("runAgentAccessTests") { runAgentAccessTests() }
+        runDomain("runAgentCLIWindowsListTests") { runAgentCLIWindowsListTests() }
         runDomain("runAgentAccessLoopbackTests") { runAgentAccessLoopbackTests() }
         runDomain("runAgentAPIDispatchTests") { runAgentAPIDispatchTests() }
         runDomain("runMCPRegistrationTests") { runMCPRegistrationTests() }

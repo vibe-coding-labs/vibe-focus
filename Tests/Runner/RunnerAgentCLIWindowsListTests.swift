@@ -1,0 +1,80 @@
+import AppKit
+import CoreGraphics
+import Foundation
+@testable import VibeFocusKit
+
+// Tests/Runner/RunnerAgentCLIWindowsListTests.swift
+// B357：AgentCLI.windowsListRows 纯函数直测——层过滤、可见性/尺寸门槛、
+// --all 旁路、可选字段拼装与缺 bounds 行形状。零真实 CG 枚举。
+
+extension RunnerHarness {
+    func runAgentCLIWindowsListTests() {
+        func entry(
+            windowID: UInt32 = 11,
+            pid: Int32 = 100,
+            owner: String? = nil,
+            layer: Int = 0,
+            name: String? = nil,
+            bounds: [String: CGFloat]? = nil,
+            onScreen: Bool = true
+        ) -> CGWindowEntry {
+            var dict: [String: Any] = [
+                kCGWindowNumber as String: windowID,
+                kCGWindowOwnerPID as String: pid,
+                kCGWindowLayer as String: layer,
+                kCGWindowIsOnscreen as String: onScreen,
+            ]
+            if let owner { dict[kCGWindowOwnerName as String] = owner }
+            if let name { dict["name"] = name }
+            if let bounds { dict[kCGWindowBounds as String] = bounds }
+            return CGWindowEntry(from: dict)!
+        }
+        let bigBounds: [String: CGFloat] = ["X": 10, "Y": 20, "Width": 200, "Height": 150]
+        let smallBounds: [String: CGFloat] = ["X": 0, "Y": 0, "Width": 40, "Height": 40]
+
+        let normal = entry(owner: "iTerm2", name: "zsh", bounds: bigBounds)
+        let overlayLayer = entry(windowID: 12, layer: 3, owner: "VibeFocus", bounds: bigBounds)
+        let tooSmall = entry(windowID: 13, owner: "Finder", bounds: smallBounds)
+        let offScreen = entry(windowID: 14, owner: "Safari", bounds: bigBounds, onScreen: false)
+        let noBounds = entry(windowID: 15, owner: "Notes")
+
+        // A. 默认口径：仅 layer0 + 在屏 + 最短边≥80 的窗口，字段完整
+        let visibleRows = AgentCLI.windowsListRows(
+            entries: [normal, overlayLayer, tooSmall, offScreen, noBounds], includeAll: false)
+        check("agentCLIWindowsList A: 默认过滤与字段拼装",
+              visibleRows.count == 1
+              && (visibleRows[0]["windowId"] as? UInt32) == 11
+              && (visibleRows[0]["pid"] as? Int32) == 100
+              && (visibleRows[0]["isOnScreen"] as? Bool) == true
+              && (visibleRows[0]["app"] as? String) == "iTerm2"
+              && (visibleRows[0]["title"] as? String) == "zsh"
+              && (visibleRows[0]["x"] as? CGFloat) == 10
+              && (visibleRows[0]["y"] as? CGFloat) == 20
+              && (visibleRows[0]["width"] as? CGFloat) == 200
+              && (visibleRows[0]["height"] as? CGFloat) == 150)
+
+        // B. --all：layer0 的屏外/小窗/缺 bounds 全部保留，非 layer0 仍剔除
+        let allRows = AgentCLI.windowsListRows(
+            entries: [normal, overlayLayer, tooSmall, offScreen, noBounds], includeAll: true)
+        check("agentCLIWindowsList B: --all 保留全部 layer0",
+              allRows.count == 4
+              && allRows.compactMap { $0["windowId"] as? UInt32 } == [11, 13, 14, 15])
+        let noBoundsRow = allRows.first { ($0["windowId"] as? UInt32) == 15 }
+        let offScreenRow = allRows.first { ($0["windowId"] as? UInt32) == 14 }
+        check("agentCLIWindowsList C: 缺 bounds 无坐标键、屏外标记保留",
+              noBoundsRow != nil && noBoundsRow?["x"] == nil && noBoundsRow?["width"] == nil
+              && (offScreenRow?["isOnScreen"] as? Bool) == false)
+
+        // D. 可选字段缺失：owner/name 为 nil 时行内无 app/title 键
+        let bare = entry(windowID: 16, bounds: bigBounds)
+        let bareRows = AgentCLI.windowsListRows(entries: [bare], includeAll: false)
+        check("agentCLIWindowsList D: 可选字段缺失不落键",
+              bareRows.count == 1
+              && bareRows[0]["app"] == nil && bareRows[0]["title"] == nil
+              && (bareRows[0]["width"] as? CGFloat) == 200)
+
+        // E. 空列表 → 空行集
+        check("agentCLIWindowsList E: 空列表零行",
+              AgentCLI.windowsListRows(entries: [], includeAll: false).isEmpty)
+    }
+}

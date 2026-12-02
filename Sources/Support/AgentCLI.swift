@@ -331,12 +331,21 @@ public enum AgentCLI {
     // 常规窗口（onScreen + 最短边 ≥80px，滤掉输入法候选条/服务浮层类噪声），
     // --all 看全量——agent 感知的默认口径应是「屏幕上真正存在的窗」。
     private static func runWindowsList(includeAll: Bool) -> Int32 {
-        let entries = cgWindowListAll().filter { $0.layer == 0 }.filter { e in
+        let rows = windowsListRows(entries: cgWindowListAll(), includeAll: includeAll)
+        printJSON(["count": rows.count, "windows": rows])
+        return AgentCLIExitCode.ok
+    }
+
+    /// B357：窗口行整形提为纯函数（层过滤 + 可见性/尺寸门槛 + 字段拼装），
+    /// 与 `runWindowsList` 逐行等价；Runner 用伪造 CGWindowEntry 直测各过滤臂，
+    /// 零真实 CG 枚举。
+    static func windowsListRows(entries: [CGWindowEntry], includeAll: Bool) -> [[String: Any]] {
+        let filtered = entries.filter { $0.layer == 0 }.filter { e in
             guard !includeAll else { return true }
             guard e.isOnScreen, let b = e.bounds else { return false }
             return b.width >= 80 && b.height >= 80
         }
-        let rows: [[String: Any]] = entries.map { e in
+        return filtered.map { e in
             var d: [String: Any] = ["windowId": e.windowID, "pid": e.ownerPID, "isOnScreen": e.isOnScreen]
             if let app = e.ownerName { d["app"] = app }
             if let title = e.name { d["title"] = title }
@@ -346,8 +355,6 @@ public enum AgentCLI {
             }
             return d
         }
-        printJSON(["count": rows.count, "windows": rows])
-        return AgentCLIExitCode.ok
     }
 
     // 本地直读：session-activity.json（App 侧持久化的会话活动快照）。
