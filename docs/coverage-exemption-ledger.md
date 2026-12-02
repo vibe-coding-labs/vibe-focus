@@ -1581,3 +1581,53 @@ B-env/C5/C7，未新增豁免类别。
 
 本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
 如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第二十三轮（B360–B362：崩溃取证 / 退出日志 / 审计 SQL 失败臂）
+
+> 本轮三批合测，共用同一次全量采集。共同主题：把此前只有成功路径的 I/O 与 SQL
+> 编排补上「失败臂」直测——全部走临时目录/临时库，零生产路径写。
+> B360：`capturePreviousCrashFatalDate(fatalPath:)` 路径参数化（默认即生产路径），
+> 成功分支可在临时 fatal 文件直测；补 `captureTail` 输出不可写臂与同秒归档碰撞臂。
+> B361：`ExitJournal.lastExitReason(filePath:)` 路径参数化，文件不可读 → nil 可直测；
+> 补 Doctor「launch 无配对 exit 且 pid 存活」提示行与 Codex 安装三条 IO 失败臂。
+> B362：`saveToggleRecord` 的 UPDATE/INSERT × prepare/step 四条 SQL 失败臂，以及
+> 迁移事务内 `DROP TABLE` 失败（`windows` 为视图）的 ROLLBACK 不变量。
+
+### 本轮新增断言
+
+| 域 | 覆盖分支 |
+|---|---|
+| `runCrashContextTests` | `capturePreviousCrashFatalDate(fatalPath:)` 非空文件捕获 mtime / 空文件不记录 / 缺失文件不记录；`captureTail` 输出父目录不可建 → 静默失败不产出 |
+| `runCrashSignalTests` | 同秒两次归档同名文件 → 先删旧归档再 move，原 fatal 不被清空 |
+| `runDoctorReportTailTests` | launch 无配对 exit 且 pid 仍存活 → 「另有 N 个存活实例」提示行 |
+| `runStorageSweepTests` | `lastExitReason(filePath:)` 注入不可读路径 → nil |
+| `runHookWalkTests` | Codex 安装三条 IO 失败臂：home 是文件 / `.codex` 被文件占位 / `hooks.json` 是目录 |
+| `runStoreDatabaseTests` | `saveToggleRecord` 四臂（UPDATE prepare/step、INSERT prepare/step）；视图迁移 `DROP TABLE` 失败 → 回滚后视图/数据/无 windows_v2 残留 |
+
+### 第二十三轮终测水位（run `46879809581`，`ddcd70e`）
+
+- Sources 241 个文件、行 **90.92%（29582/32538）**、函数 **81.08%（3801/4688）**、
+  0 个零覆盖文件。
+- 相对第二十二轮（29512/32539，90.70%）净 **+70 行**，确定性 **+53**：
+  `WindowStateStore+ToggleRecord` 200→**218**（全文件覆盖；B362 四臂）、
+  `CrashContextRecorder+IO` 150→**161**（B360 写失败臂）、
+  `CrashContextRecorder` 190→**198**（全文件覆盖；B360 成功分支）、
+  `CodexHookInstaller` 188→**195**（B361 三失败臂）、
+  `WindowStateStore+Database` 273→**278**（B362 迁移回滚）、
+  `Doctor` 428→**430**、`ExitJournal` 148→**149**（全文件覆盖）、
+  `HookInstaller` 213→**214**。其余 **+17** 为环境抖动
+  （`WindowManager+Toggle` 237→**244**、`YabaiClient` 163→**167**、
+  `CrashSignalHandler` 121→**123**、`WindowManager+Toggle+Routes` 303→**305**、
+  `WindowManager` 44→**46**）。总行数 −1 系 B360/B361 源码缝参数化后的行数变化。
+- 函数覆盖 3803→**3801**（/4688），占比 81.12%→81.08% 的轻微回落为 2 个
+  环境相关函数的执行抖动，无文件倒退。
+- 剩余行归因不变：启动编排（C1）、模态弹窗（C2）、系统授权/管理（C3）、音频（C4）、
+  信号处理器与不可达防御臂（C5）、SwiftUI 渲染（C6）、生产状态写入（C7），以及真实
+  AX/yabai/iTerm2 通道（B-env）。`WindowStateStore+ToggleRecord`、
+  `CrashContextRecorder`、`ExitJournal` 三个文件已无未覆盖行；`WindowStateStore+Database`
+  剩余 6 行为 BEGIN/COMMIT 失败臂（任何阻塞写锁也会先挡住更早的 CREATE，属 C5）。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
+如实记为「未跑」。

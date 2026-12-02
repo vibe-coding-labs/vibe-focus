@@ -315,3 +315,13 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   **90.70%（29512/32539）**、函数 **81.12%（3803/4688）**、0 个零覆盖文件。
   相对第二十一轮净 +105 行（确定性 98 行 + 环境抖动 7 行）。剩余均为 C1–C7/B-env；
   B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-02 第二十三轮（B360–B362）补 I/O 与 SQL 失败臂：`capturePreviousCrashFatalDate(fatalPath:)`
+  与 `ExitJournal.lastExitReason(filePath:)` 路径参数化（默认即生产路径），成功/不可读
+  两臂在临时文件直测；补 `captureTail` 输出不可写、同秒归档碰撞、Doctor 存活实例提示、
+  Codex 安装三条 IO 失败臂，以及 `saveToggleRecord` 四条 SQL 失败臂与视图迁移
+  `DROP TABLE` 失败回滚。全部落临时目录/临时库，零生产路径写。新增 20 条断言。
+- **第二十三轮终测水位**（run `46879809581`，2026-12-02，`ddcd70e`）：行
+  **90.92%（29582/32538）**、函数 **81.08%（3801/4688）**、0 个零覆盖文件。
+  相对第二十二轮净 +70 行（确定性 53 行 + 环境抖动 17 行）；
+  `WindowStateStore+ToggleRecord`、`CrashContextRecorder`、`ExitJournal` 已全文件覆盖。
+  剩余均为 C1–C7/B-env；B-env 真机通道本轮未跑，如实记为「未跑」。
