@@ -245,9 +245,11 @@ extension RunnerHarness {
               state.lastTerminalArg == "" && state.promptArgs.isEmpty)
 
         // N. 生产环境工厂闭包体（B373 安全子集）：只调用只读/无副作用闭包——
-        // 前台 app / 终端判定 / 焦点窗 / 标题与窗口号读取 / 设置窗状态 hide+restore。
+        // 前台 app / 终端判定 / 焦点窗 / 标题与窗口号读取 / 设置窗状态 hide。
         // 不调 captureTTY 的 Terminal/iTerm2 分支（会触发 AppleScript/TCC）、
         // 不调 promptTitle（NSAlert 模态）、不调 activate*/applyTitle（真实改名）。
+        // 设置窗只 hide 不 restore：restore=orderFront 会把从未显示过的 SwiftUI
+        // 全树拉上屏（B268 AttributeGraph cycle 硬崩风险 + 零窗口纪律）。
         do {
             let prod = TitleEditorService.productionEditEnvironment(for: service)
             _ = prod.frontmostApp()
@@ -262,8 +264,8 @@ extension RunnerHarness {
                   prod.captureTTY("com.example.noterm") == nil)
             let settingsState = prod.settingsWindowState()
             settingsState.hide()
-            settingsState.restore()
-            check("titleEditProd: 生产设置窗状态可安全 hide/restore（无崩溃契约）", true)
+            check("titleEditProd: 生产设置窗 hide 不拉窗上屏",
+                  SettingsWindowController.shared.window?.isVisible != true)
         }
     }
 }

@@ -201,8 +201,13 @@ extension RunnerHarness {
             //（yabai 查询失败 → nil 降级；只读 fork，零窗口动作）。
             _ = runMainActorWait { await prod.sleepNanos(0) }
             check("gridCreate: 生产 sleepNanos 零时长可调用", true)
-            let spaceResult = runMainActorWait { await prod.activeSpaceIndex(screen) }
-            check("gridCreate: 生产 activeSpaceIndex 异步探测完成", spaceResult != nil)
+            let probe: (completed: Bool, index: Int?)? = runMainActorWait {
+                (completed: true, index: await prod.activeSpaceIndex(screen))
+            }
+            // 托管 runner 无 yabai：查询失败 → nil 是合法降级；completed 区分
+            // 「跑完返回 nil」与「等待超时」。
+            check("gridCreate: 生产 activeSpaceIndex 异步探测完成（yabai 缺席 nil 合法）",
+                  probe?.completed == true && ((probe?.index).map { $0 >= 0 } ?? true))
         }
 
         // 1. 成功路径：2×2、无纠偏、一轮收敛 → 快照/消息/调用序。
