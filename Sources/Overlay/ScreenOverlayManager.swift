@@ -203,7 +203,9 @@ final class ScreenOverlayManager: ObservableObject {
         }
     }
 
-    @objc private func handleScreenChange() {
+    /// B370 测试缝：`private` 放宽为 internal（与 B151/B157 拆分惯例一致），Runner 可直接
+    /// 调用以驱动 debounce work item 的禁用/启用分流；#selector 注册点不变，生产行为零变化。
+    @objc func handleScreenChange() {
         // 防抖：didChangeScreenParametersNotification 在拔插屏时常短时间内多次到达
         // （display removal + display reconfiguration + 应用窗口重排）。
         //
