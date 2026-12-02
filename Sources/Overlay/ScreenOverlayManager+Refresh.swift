@@ -30,7 +30,10 @@ extension ScreenOverlayManager {
     /// 3. 插拔本身由 `handleScreenChange`（didChangeScreenParametersNotification）负责重建。
     ///
     /// - Parameter force: If true, bypass suspension and clear cache before refresh.
-    func refreshSpaceIndices(force: Bool = false) {
+    /// - Parameter environment: B369 测试缝：yabai 查询宿主依赖注入（默认 nil =
+    ///   生产真实 PATH 探测与 fork）。Runner 注入假结果即可离线驱动 fast path
+    ///   编排与结果回写，零 fork、零窗口创建。
+    func refreshSpaceIndices(force: Bool = false, environment: SpaceQueryEnvironment? = nil) {
         PerfMonitor.shared.beginSection("overlay.refreshIndices", fields: ["force": String(force)])
         defer { PerfMonitor.shared.endSection() }
         // Batch 12：门判定提纯为 OverlayRefreshPolicy.refreshGate（suspend 先于 enabled，
@@ -72,7 +75,7 @@ extension ScreenOverlayManager {
             // 由 resolveScreenSpaceIndex 统一裁决。把原本 focused(1) + 每屏 spaces(N) 共 N+1 次
             // yabai fork 压缩为 1 次。
             let allCached = preResolved.allSatisfy { $0.displayIndex != nil }
-            if allCached, let snapshot = await self.queryAllSpacesSnapshotAsync(), !snapshot.isEmpty {
+            if allCached, let snapshot = await self.queryAllSpacesSnapshotAsync(environment: environment), !snapshot.isEmpty {
                 let focusedSpaceIndex = snapshot.first(where: { $0.hasFocus })?.index
                 let byDisplay = Dictionary(grouping: snapshot, by: \.display)
                 let results: [(index: Int, uuid: UUID, displayIndex: Int?, spaceIndex: Int?)] = preResolved.map { item in
@@ -101,7 +104,7 @@ extension ScreenOverlayManager {
 
             // fallback：displayIndex 未全部缓存（首次/屏幕变化）或全量查询失败时，
             // 保留 focused + 每屏分查逻辑（含 queryDisplayIndexAsync 解析）。
-            let focusedSpaceIndex = await self.queryFocusedSpaceIndexAsync()
+            let focusedSpaceIndex = await self.queryFocusedSpaceIndexAsync(environment: environment)
 
             let results = await withTaskGroup(of: (Int, UUID, Int?, Int?).self) { group in
                 for item in preResolved {
@@ -110,7 +113,8 @@ extension ScreenOverlayManager {
                         let (displayIndex, spaceIndex) = await self.getPerScreenSpaceIndexAsync(
                             displayID: item.displayID,
                             cachedDisplayIndex: item.displayIndex,
-                            focusedSpaceIndex: focusedSpaceIndex
+                            focusedSpaceIndex: focusedSpaceIndex,
+                            environment: environment
                         )
                         return (item.index, item.uuid, displayIndex, spaceIndex)
                     }

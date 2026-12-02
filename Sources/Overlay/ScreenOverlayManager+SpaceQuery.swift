@@ -10,9 +10,11 @@ import Foundation
 /// B354 测试缝：yabai 查询的宿主依赖可注入（可执行路径解析、异步命令执行）。
 /// 默认 nil → 生产真实 PATH 探测与 yabai fork；Runner 注入假结果即可离线穷尽
 /// 成功/退出码失败/JSON 形状失败/缺字段四类解析臂，零 fork。
-struct SpaceQueryEnvironment {
-    var yabaiPath: () -> String?
-    var runAsync: ([String]) async -> YabaiClient.YabaiResult?
+/// B369：refreshSpaceIndices 会把 environment 送进 fallback 的 task group 子任务，
+/// 故闭包标注 @Sendable（注入方均为不可变测试状态，生产恒为 nil）。
+struct SpaceQueryEnvironment: Sendable {
+    var yabaiPath: @Sendable () -> String?
+    var runAsync: @Sendable ([String]) async -> YabaiClient.YabaiResult?
 }
 
 extension ScreenOverlayManager {
