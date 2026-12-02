@@ -142,6 +142,27 @@ extension RunnerHarness {
         let missing = Doctor.detectSignatureKind(bundlePath: dir + "/nonexistent")
         check("inventory D3: 不存在路径分类返回非空兜底",
               !missing.isEmpty)
+
+        // D4：系统签名二进制恒带证书 Authority（/bin/ls 由 Apple 签名），
+        // 打穿 codesign 输出 "Authority=" 解析臂。
+        let systemKind = Doctor.detectSignatureKind(bundlePath: "/bin/ls")
+        check("inventory D4: 系统签名二进制 → Authority 证书名（实际 \(systemKind)）",
+              systemKind != "?" && systemKind != "adhoc" && systemKind != "unsigned")
+
+        // D5：目录名以 VibeFocus 开头但缺 Contents/Info.plist → 扫描跳过不入清单。
+        // 只在 ~/Applications 下建唯一空目录并即时清理，零真实安装改动。
+        let homeApps = NSHomeDirectory() + "/Applications"
+        let homeAppsExisted = FileManager.default.fileExists(atPath: homeApps)
+        let fakeBundle = homeApps + "/VibeFocusFake-\(UUID().uuidString.prefix(8)).app"
+        try? FileManager.default.createDirectory(atPath: fakeBundle, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(atPath: fakeBundle)
+            if !homeAppsExisted { try? FileManager.default.removeItem(atPath: homeApps) }
+        }
+        let inventory = Doctor.gatherInstallInventory()
+        check("inventory D5: 缺 Info.plist 的 VibeFocus* 目录 → 跳过不入清单",
+              !(inventory.copies.contains { $0.path == fakeBundle }))
+
         try? FileManager.default.removeItem(atPath: plain)
     }
 }

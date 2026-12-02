@@ -31,6 +31,11 @@ extension RunnerHarness {
         let apps = findAppBundlePaths(bundleIdentifier: "com.b215.nonexistent")
         check("diag: mdfind 无命中 → 空数组", apps.isEmpty)
 
+        // B373：非法查询（标识符内嵌引号破坏 query 语法）→ mdfind 非零退出 →
+        // 空数组兜底，不 crash。
+        let malformed = findAppBundlePaths(bundleIdentifier: "a\"b")
+        check("diag: mdfind 非法查询 → 空数组兜底", malformed.isEmpty)
+
         // logDiagnostics 全流程：bundle/进程/AX/前后台 app 采集 + BuildCapabilities
         // 自检 + codesign/security fork——全部只读，锁「可跑不崩溃」契约
         logDiagnostics("b215-runner")
