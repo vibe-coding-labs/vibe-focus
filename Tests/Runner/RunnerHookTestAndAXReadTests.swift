@@ -70,32 +70,42 @@ extension RunnerHarness {
         _ = sem.wait(timeout: .now() + 10)
         check("hookTest: 连接失败走 completion(.failure)", failureFlag.value)
 
-        // MARK: C3. 非法 URL 臂：endpoint 含空格 → URL(string:) 返回 nil →
+        // MARK: C3. 非法 URL 臂：非法百分号转义/控制字符 → URL(string:) 返回 nil →
         // buildHookRequest 抛 Invalid URL（SettingsView+HookTest.swift:140）→
-        // sendHookRequest 在 dataTask 之前同步走 catch 的 completion(.failure)（:101）。
+        // sendHookRequest 在 dataTask 之前同步走 catch 的 completion(.failure)（:101-102）。
         // 全程不发网络：请求在构造阶段即失败。
+        // 注意：macOS 新版 URL 解析器会为空格做百分号编码（实测不返回 nil），
+        // 因此候选串只用真正的非法百分号转义与控制字符；逐个尝试取第一个失败者，
+        // 避免绑定某个 Foundation 版本的具体宽容度。
         do {
-            let endpoint = "/hook with space"
+            var invalidEndpoint: String?
             var buildError: NSError?
-            do {
-                _ = try SettingsView.buildHookRequest(
-                    port: 39277, endpoint: endpoint, payload: [:], token: nil)
-                check("hookTest: 非法 endpoint → buildHookRequest 抛 Invalid URL", false)
-            } catch {
-                buildError = error as NSError
+            for candidate in ["/hook%", "/hook%zz", "/hook\u{0001}"] {
+                do {
+                    _ = try SettingsView.buildHookRequest(
+                        port: 39277, endpoint: candidate, payload: [:], token: nil)
+                } catch {
+                    invalidEndpoint = candidate
+                    buildError = error as NSError
+                    break
+                }
             }
             check("hookTest: 非法 endpoint → buildHookRequest 抛 Invalid URL",
                   buildError?.domain == "VibeFocus" && buildError?.code == -1)
 
-            final class InvalidURLFlag: @unchecked Sendable { var error: Error? }
-            let invalidFlag = InvalidURLFlag()
-            SettingsView.sendHookRequest(
-                port: 39277, endpoint: endpoint, payload: [:], token: nil
-            ) { result in
-                if case .failure(let error) = result { invalidFlag.error = error }
+            if let endpoint = invalidEndpoint {
+                final class InvalidURLFlag: @unchecked Sendable { var error: Error? }
+                let invalidFlag = InvalidURLFlag()
+                SettingsView.sendHookRequest(
+                    port: 39277, endpoint: endpoint, payload: [:], token: nil
+                ) { result in
+                    if case .failure(let error) = result { invalidFlag.error = error }
+                }
+                check("hookTest: 非法 URL → sendHookRequest 同步失败回调",
+                      (invalidFlag.error as NSError?)?.code == -1)
+            } else {
+                check("hookTest: 非法 URL → sendHookRequest 同步失败回调", false)
             }
-            check("hookTest: 非法 URL → sendHookRequest 同步失败回调",
-                  (invalidFlag.error as NSError?)?.code == -1)
         }
 
         // MARK: D. AXRead 失败分支补齐（无授权 CLI 进程，systemWide 元素恒 nil/false）
