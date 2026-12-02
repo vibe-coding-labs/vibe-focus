@@ -82,4 +82,52 @@ extension RunnerHarness {
         check("windowAXResolve: 空标题守卫与全失配均返回 nil",
               blankTitle == nil && nothing == nil)
     }
+
+    // MARK: - B352：findWindowByPID 三臂直测
+
+    func runWindowLookupSeamTests() {
+        let manager = WindowManager()
+        let e1 = AXUIElementCreateSystemWide()
+        let e2 = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+
+        func env(
+            focused: AXUIElement?,
+            handles: [(AXUIElement, UInt32?)] = [],
+            windows: [AXUIElement]? = [],
+            status: AXError = .success
+        ) -> WindowLookupEnvironment {
+            WindowLookupEnvironment(
+                focusedWindow: { _ in focused },
+                windowHandle: { el in handles.first(where: { CFEqual($0.0, el) })?.1 ?? nil },
+                windowsList: { _ in (status, windows) }
+            )
+        }
+
+        // ===== 聚焦快路径：focused 句柄即目标 → 直接返回 =====
+        let fast = manager.findWindowByPID(
+            4242, windowID: 11,
+            environment: env(focused: e1, handles: [(e1, 11)]))
+        check("windowLookup: 聚焦快路径命中",
+              fast.map { CFEqual($0, e1) } == true)
+
+        // ===== 全量遍历：聚焦失配 → 在窗口列表中按句柄命中 =====
+        let fallback = manager.findWindowByPID(
+            4242, windowID: 11,
+            environment: env(
+                focused: e1, handles: [(e1, 99), (e2, 11)], windows: [e1, e2]))
+        check("windowLookup: 全量遍历命中目标句柄",
+              fallback.map { CFEqual($0, e2) } == true)
+
+        // ===== 查询失败臂：状态非 success → nil =====
+        let failed = manager.findWindowByPID(
+            4242, windowID: 11,
+            environment: env(focused: nil, windows: nil, status: .cannotComplete))
+        check("windowLookup: AX 查询失败 → nil", failed == nil)
+
+        // ===== windowID 缺失：早退 nil（不触碰任何 AX 原语） =====
+        let noID = manager.findWindowByPID(
+            4242, windowID: nil,
+            environment: env(focused: e1, handles: [(e1, 11)]))
+        check("windowLookup: windowID 缺失 → 早退 nil", noID == nil)
+    }
 }

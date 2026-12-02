@@ -382,6 +382,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runRegistryInitSeamTests") { runRegistryInitSeamTests() }
         runDomain("runScreenIndexStoreSeamTests") { runScreenIndexStoreSeamTests() }
         runDomain("runWindowAXResolveSeamTests") { runWindowAXResolveSeamTests() }
+        runDomain("runWindowLookupSeamTests") { runWindowLookupSeamTests() }
         runDomain("runHookWalkTests") { runHookWalkTests() }
         runDomain("runRestoreInFlightTests") { runRestoreInFlightTests() }
         runDomain("runRegistryFindPIDTests") { runRegistryFindPIDTests() }

@@ -1,6 +1,16 @@
 import AppKit
 import Foundation
 
+/// B352 测试缝：findWindowByPID 的 AX 读取原语可注入。默认 nil → 生产真实
+/// AX 调用；Runner 注入假元素/假句柄/假状态码即可离线直测聚焦快路径、全量
+/// 遍历命中与查询失败三条臂，零真实 AX 属性读取。
+struct WindowLookupEnvironment {
+    var focusedWindow: (pid_t) -> AXUIElement?
+    var windowHandle: (AXUIElement) -> UInt32?
+    /// 返回 (AX 状态码, 窗口列表)；状态非 success 时列表为 nil（与生产读取一致）。
+    var windowsList: (pid_t) -> (status: AXError, windows: [AXUIElement]?)
+}
+
 extension WindowManager {
 
     /// 通过 CGWindowID focus 窗口 — yabai focus 失败时的 fallback。
@@ -91,7 +101,18 @@ extension WindowManager {
     ///   - pid: Process identifier of the target application
     ///   - windowID: CGWindowID to match (must be non-nil for any lookup)
     /// - Returns: Matching AXUIElement, or nil if not found
-    func findWindowByPID(_ pid: pid_t, windowID: UInt32?) -> AXUIElement? {
+    func findWindowByPID(_ pid: pid_t, windowID: UInt32?, environment: WindowLookupEnvironment? = nil) -> AXUIElement? {
+        let env = environment ?? WindowLookupEnvironment(
+            focusedWindow: { self.focusedWindow(for: $0) },
+            windowHandle: { self.windowHandle(for: $0) },
+            windowsList: { pid in
+                let appElement = AXUIElementCreateApplication(pid)
+                var windowsRef: CFTypeRef?
+                let status = AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowsRef)
+                let windows = status == .success ? (windowsRef as? [AXUIElement]) : nil
+                return (status, windows)
+            }
+        )
         guard let windowID else { return nil }
         // P-INST-21: findWindowByPID 耗时（fast path 应 <5ms，全量遍历 fallback 跨屏阻塞可 ~2s，restore gap3 归因关键）。
         let fwpStart = Date()
@@ -106,8 +127,8 @@ extension WindowManager {
         // 聚焦窗口的精确 windowID 匹配与全量遍历结果等价（聚焦窗口必在 windows 列表内，
         // 全量遍历也会返回它）。不聚焦时 fallback 到全量遍历，行为不变。
         // 注意：这里不做 title/number fallback（区别于 resolveWindow），保持精确 windowID 匹配语义。
-        if let focused = focusedWindow(for: pid),
-           let focusedID = windowHandle(for: focused),
+        if let focused = env.focusedWindow(pid),
+           let focusedID = env.windowHandle(focused),
            focusedID == windowID {
             log(
                 "[WindowManager] findWindowByPID: focused fast path hit",
@@ -120,10 +141,8 @@ extension WindowManager {
             )
             return focused
         }
-        let appElement = AXUIElementCreateApplication(pid)
-        var windowsRef: CFTypeRef?
-        let status = AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowsRef)
-        guard status == .success, let windows = windowsRef as? [AXUIElement] else {
+        let (status, windowsList) = env.windowsList(pid)
+        guard status == .success, let windows = windowsList else {
             log(
                 "[WindowManager] findWindowByPID: AX windows query failed",
                 level: .debug,
@@ -132,7 +151,7 @@ extension WindowManager {
             return nil
         }
         let found = windows.first { window in
-            windowHandle(for: window) == windowID
+            env.windowHandle(window) == windowID
         }
         log(
             "[WindowManager] findWindowByPID result",
