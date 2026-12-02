@@ -622,6 +622,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runAppleScriptDirectedTests") { runAppleScriptDirectedTests() }
         runDomain("runBubbleButtonCursorTests") { runBubbleButtonCursorTests() }
         runDomain("runSelectionRefreshTests") { runSelectionRefreshTests() }
+        runDomain("runGridTaskTests") { runGridTaskTests() }
         runDomain("runHotKeyManagerStateTests") { runHotKeyManagerStateTests() }
         runDomainUIGated("BubbleHistoryPanelGuard") {
             runBubbleHistoryPanelGuardTests()

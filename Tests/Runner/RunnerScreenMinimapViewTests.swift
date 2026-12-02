@@ -97,5 +97,27 @@ extension RunnerHarness {
         let blankHelp = helpView.screenTapHelp(blankScreen)
         check("minimap: screenTapHelp 无可见 space → 纯编排文案并回落 #displayID（实际：\(blankHelp)）",
               blankHelp == "编排到「blank」（#8）")
+
+        // MARK: E. 真渲染：选中屏的网格预览格线（B373 第三十九轮）
+        // 此前各测试只构建视图树（minimapContent 直调），ForEach 里的格线行闭包
+        // （rows-1 条横线 / cols-1 条竖线）只在渲染期执行、从未求值。
+        // ImageRenderer 真渲染 3×4 预览驱动两条 ForEach；onSelect 注入空闭包，
+        // 零真实 space 切换、零窗口动作。
+        do {
+            let previewView = ScreenMinimapView(
+                screens: [mainScreen, secondary],
+                selected: .display(displayID: 1),
+                gridPreviewRows: 3, gridPreviewCols: 4,
+                height: 216, onSelect: { _ in })
+            let renderer = ImageRenderer(content: previewView.frame(width: 500, height: 216))
+            check("minimap: 选中屏 3×4 网格预览真渲染出图", renderer.nsImage != nil)
+
+            // height 默认参数（216）只在调用方省略该参数时求值——此前所有构造都显式传参。
+            let defaultHeight = ScreenMinimapView(
+                screens: [mainScreen], selected: nil,
+                gridPreviewRows: 0, gridPreviewCols: 0,
+                onSelect: { _ in })
+            check("minimap: 省略 height 走默认值构造", defaultHeight.height == 216)
+        }
     }
 }

@@ -95,5 +95,29 @@ extension RunnerHarness {
             let renderer = ImageRenderer(content: warned.terminalGridSection)
             check("gridSettings: 断显横幅+切换反馈整段渲染出图", renderer.nsImage != nil)
         }
+
+        // MARK: E. 结果横幅 + 非空快照卡真渲染（B373 第三十九轮）
+        // gridParamsSection 的「操作结果」行只在 gridResultMessage 非空时进入渲染树；
+        // savedLayoutsCard 的 ForEach 行/分隔线只在真渲染期求值（此前只有构建期直调，
+        // 行内容闭包从未执行）。快照为内存夹具，零落库、零恢复动作。
+        do {
+            func snapshot(_ id: String, _ name: String) -> SessionRestoreSnapshot {
+                SessionRestoreSnapshot(
+                    id: id, name: name, windows: [], launchCommand: nil,
+                    capturedAt: Date(timeIntervalSince1970: 1_790_000_000),
+                    formatVersion: SessionRestoreSnapshot.currentFormatVersion)
+            }
+            var messages = SettingsView.ResultMessages()
+            messages.gridResult = "创建网格失败：runner 文案"
+            messages.gridResultIsError = true
+            let view = SettingsView(
+                gridTargetCode: "main",
+                resultMessages: messages,
+                gridSnapshots: [snapshot("r39-a", "布局 A"), snapshot("r39-b", "布局 B")])
+            let renderer = ImageRenderer(content: view.terminalGridSection)
+            renderer.proposedSize = ProposedViewSize(width: 620, height: 1100)
+            check("gridSettings: 结果横幅 + 两张快照行整段真渲染出图",
+                  renderer.nsImage != nil)
+        }
     }
 }
