@@ -153,12 +153,17 @@ extension RunnerHarness {
                 check("axdirect: 不收敛仍有补发写", rec.events.count > 2)
             }
 
-            // D5. 省略 pollSleep → 求值默认参数 thunk（B373 第四十轮）。
-            // 默认闭包体 usleep 只在轮询之间调用；read 首查即达标 → 零睡眠，
-            // 只构造闭包值（WindowManager+MoveWindow+AXDirect.swift:300）。
+            // D5. 省略 pollSleep → 默认 usleep 闭包体执行一次（B373 第四十轮）。
+            // 默认闭包体只在轮询之间调用；首查故意返回 nil（读回未落地）逼出
+            // 一个轮询节拍，第二查达标收敛 → 默认闭包体（AXDirect.swift:300）
+            // 执行一次。总真实睡眠 = 一个节拍（25ms），确定性收敛。
             do {
+                var reads = 0
                 let outcome = WindowManager.runAXFrameWrite(
-                    read: { target },
+                    read: {
+                        reads += 1
+                        return reads <= 1 ? nil : target
+                    },
                     writeMove: {},
                     writeResize: {},
                     target: target,
