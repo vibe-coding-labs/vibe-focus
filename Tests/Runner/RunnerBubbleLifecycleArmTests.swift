@@ -138,6 +138,8 @@ extension RunnerHarness {
         check("bubbleArm: doCommandBy Esc 关闭气泡",
               controller.textView(tv2, doCommandBy: #selector(NSResponder.cancelOperation(_:))) == true
               && controller.phase == .idle)
+        check("bubbleArm: doCommandBy 其他命令放行",
+              controller.textView(tv2, doCommandBy: #selector(NSResponder.moveUp(_:))) == false)
 
         // 3. 拖动落账 + 跟随基线同步（非本面板/抑制分支已由 idle-guard 域覆盖）。
         let (panel3, _) = makeOpenBubble(windowID: testWindowID, pid: ownRunnerPID2())
@@ -285,7 +287,7 @@ extension RunnerHarness {
         controller.lastRestoredBaseText = tv15.string
         controller.retargetForMovedWindow(windowID: testWindowID + 1, pid: ownRunnerPID2(), appName: nil)
         check("bubbleArm: 干净改绑关旧，非终端目标拒绝重弹",
-              controller.phase == .idle && controller.target == nil)
+              controller.phase == .idle && controller.target == nil && controller.isIdle)
 
         // 17. 真面板打开编排（showPanel）：与 lifecycle 域同款用户活跃期诚实跳过；
         //     CI 无输入事件时执行——覆盖草稿恢复/面板上屏/跟随启动/点击监视/回焦/toggle 关。
