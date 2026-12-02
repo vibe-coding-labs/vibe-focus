@@ -43,6 +43,16 @@ extension RunnerHarness {
         voice.preview(config: .default)
         check("voicePreview: mode none 早退不发声", !mock.synthesizer.startCalled)
 
+        // 生产包装器 preview()：CI 偏好为默认 none，安全覆盖转发层；
+        // 若实机偏好非 none 则跳过（避免测试真实发声）。
+        if voice.preferences.mode == .none {
+            voice.preview()
+            check("voicePreview: 生产包装器在 none 下转发且不发声",
+                  !mock.synthesizer.startCalled)
+        } else {
+            check("voicePreview: 生产包装器跳过（偏好非 none，避免真实发声）", true)
+        }
+
         // template：变量插值后送合成器
         var config = VoiceAnnouncementPreferences.default
         config.mode = .template
@@ -67,6 +77,37 @@ extension RunnerHarness {
         config.audioFilePath = "/nonexistent/vf-b346-preview.wav"
         voice.preview(config: config)
         check("voicePreview: audioFile 文件缺失回退朗读",
+              mock.synthesizer.startedText == "对话完成")
+        voice.stopAll()
+
+        // ===== B347：announceCompletion(config:) 分发（注入配置，不写生产偏好） =====
+        let payload = ClaudeHookPayload(
+            event: .stop, sessionID: "b347", source: "test", timestamp: nil,
+            cwd: "/tmp/vf-b347", model: "b347-model",
+            terminalCtx: TerminalContext(
+                termSessionID: nil, itermSessionID: nil, kittyWindowID: nil,
+                weztermPane: nil, tty: nil, ppid: nil,
+                claudeProjectDir: "/tmp/vf-b347", windowID: nil, machineLabel: nil),
+            lastAssistantMessage: "done", transcriptPath: nil)
+
+        var announceConfig = VoiceAnnouncementPreferences.default
+        voice.announceCompletion(payload: payload, config: announceConfig)
+        check("voiceAnnounce: mode none 早退不入队不发声",
+              !mock.synthesizer.startCalled && voice.pendingAnnouncements.isEmpty)
+
+        announceConfig.mode = .template
+        announceConfig.templateText = "{project_name} 完成"
+        voice.announceCompletion(payload: payload, config: announceConfig)
+        check("voiceAnnounce: template 插值入队并送合成器",
+              mock.synthesizer.startCalled
+              && (mock.synthesizer.startedText?.hasSuffix("完成") ?? false))
+        voice.stopAll()
+        mock.synthesizer.resetRecording()
+
+        announceConfig.mode = .audioFile
+        announceConfig.audioFilePath = nil
+        voice.announceCompletion(payload: payload, config: announceConfig)
+        check("voiceAnnounce: audioFile 未选文件回退「对话完成」",
               mock.synthesizer.startedText == "对话完成")
         voice.stopAll()
     }

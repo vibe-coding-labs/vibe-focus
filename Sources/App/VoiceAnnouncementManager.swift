@@ -100,18 +100,24 @@ final class VoiceAnnouncementManager: NSObject, ObservableObject {
     /// - 多会话语义（第二十二刀）：template/audioFile 入队串播不抢占在播内容；
     ///   llmSummary 保持 stopAll 抢占（最新优先，理由见类注释）。
     func announceCompletion(payload: ClaudeHookPayload) {
+        // B347 测试缝：配置参数化（默认即生产偏好），使分发可在 Runner 用注入
+        // 配置直测，不写生产偏好；TTS/音频仍走既有注入缝。
+        announceCompletion(payload: payload, config: preferences)
+    }
+
+    func announceCompletion(payload: ClaudeHookPayload, config: VoiceAnnouncementPreferences) {
         // P-INST-271: 语音播报完成触发总耗时（按 mode 分发 template/audioFile/llmSummary；Stop hook 异步 fire-and-forget 路径，不阻塞 hook 响应；LLM 模式含网络请求 P-INST-273）。
         #if PERF_INSTRUMENT
         let acStart = Date()
         defer {
             log("[VoiceAnnouncementManager] announceCompletion finished", level: .debug, fields: [
-                "mode": preferences.mode.rawValue,
+                "mode": config.mode.rawValue,
                 "sessionID": payload.sessionID,
                 "durationMs": String(elapsedMilliseconds(since: acStart))
             ])
         }
         #endif
-        guard preferences.mode != .none else {
+        guard config.mode != .none else {
             log("[VoiceAnnouncementManager] mode is none, skipping announcement")
             return
         }
@@ -142,17 +148,17 @@ final class VoiceAnnouncementManager: NSObject, ObservableObject {
             "lastTurnTokens": lastTurnTokens.map(String.init) ?? "nil"
         ])
 
-        switch preferences.mode {
+        switch config.mode {
         case .none:
             return
         case .template:
             let text = VoiceAnnouncementTemplate.interpolate(
-                preferences.templateText, payload: payload, tokens: lastTurnTokens)
+                config.templateText, payload: payload, tokens: lastTurnTokens)
             var spoken = text.isEmpty ? "对话完成" : text
             if pendingQuestion, let waitingText { spoken += "。" + waitingText }
             enqueueAnnouncement(.text(spoken), sessionID: payload.sessionID)
         case .audioFile:
-            if let path = preferences.audioFilePath, !path.isEmpty {
+            if let path = config.audioFilePath, !path.isEmpty {
                 enqueueAnnouncement(.audioFile(path: path), sessionID: payload.sessionID)
             } else {
                 // 文件缺失 fallback 到「对话完成」（原行为），经队列保序
