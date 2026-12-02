@@ -26,6 +26,8 @@ extension RunnerHarness {
             manager.shortcutStatusMessage = savedShortcut
         }
         LayoutPreferences.isEnabled = false
+        // 真机通道：确保走生产 Carbon 原语（同进程前序域可能留下注入缝）。
+        manager.carbonEnvironmentOverride = nil
 
         /// 全家族注销（A/B/G 共用）：真实 Carbon 注销 + 清零 ref，进程级注册不留尾。
         func unregisterAllHotKeys() {
