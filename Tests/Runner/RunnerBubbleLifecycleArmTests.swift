@@ -454,6 +454,11 @@ extension RunnerHarness {
               panel18.frame.origin != alignedOrigin
               && controller.followBubbleOrigin != alignedBaseline
               && controller.followWindowOrigin != nil)
+        // 第 5 拍触发语音让位巡检（B365；节拍分支此前零覆盖）
+        controller.voiceYieldScanCounter = 4
+        controller.followTick()
+        check("bubbleArm: 第 5 拍触发语音让位巡检分支",
+              controller.voiceYieldScanCounter == 5)
         controller.stopFollowing()
 
         // 19. 提交链（AX 验证成功路）：屏文本读到粘贴尾部 → axVerified 立即发 Return。

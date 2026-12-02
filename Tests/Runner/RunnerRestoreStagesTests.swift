@@ -39,6 +39,25 @@ extension RunnerHarness {
             check("restoreStage: notNeeded → spaceExact=true", ctxB.spaceExact == true)
         }
 
+        // ===== A2. fresh 拓扑 switchNeeded + 双层通道全失败 → spaceExact=false（B365）=====
+        do {
+            let ch = FakeRestoreChannels(canControlSpaces: true, currentSpace: 2)
+            ch.spaceTopology = .available([
+                YabaiSpaceInfo(id: 1, index: 1, display: 1, isVisible: false),
+                YabaiSpaceInfo(id: 2, index: 2, display: 1, isVisible: true),
+            ])
+            ch.geometricSourceDisplay = 1
+            ch.focusResult = false
+            ch.refocusResult = false
+            let ctx = ToggleEngine.performSourcePreSwitch(
+                record: record, channels: ch, windowID: 42, trace: "b365-fresh-fail")
+            check("restoreStage: fresh 切回双层通道全失败 → spaceExact=false 如实降级",
+                  ctx.spaceExact == false && ctx.targetSpace == 1 && ctx.targetDisplay == 1)
+            check("restoreStage: fresh 切回失败仍记录源屏可见 space 并走完双层通道",
+                  ctx.visibleOnSourceDisplay == 2
+                  && ch.calls.contains("focus") && ch.calls.contains("refocus"))
+        }
+
         // ===== B. performFloatDetachAndFrameMove：windowInfo=nil 短路 / 有信息走 float+move =====
         do {
             let ch = FakeRestoreChannels(canControlSpaces: true, currentSpace: 1)
@@ -136,6 +155,32 @@ extension RunnerHarness {
                   })
             check("restoreStage: clamp 重试以 restore_clamped 阶段直写一次",
                   win.moveCalls.count == 1 && win.moveCalls[0].stage == "restore_clamped")
+        }
+
+        // ===== G. clamp 重试 + targetSpace 可知 → 落位复核执行（B365）=====
+        do {
+            let ch = FakeRestoreChannels(canControlSpaces: true, currentSpace: 1)
+            ch.landingSpace = 1
+            let rec = FakeRecords(record: record)
+            let win = FakeWindows(findResult: nil, moveResult: true)
+            win.displayContextResult = (yabaiIndex: nil, displayID: nil) // origFrame 落所有屏之外
+            win.visibleFrameResult = CGRect(x: 0, y: 0, width: 1440, height: 900)
+            let aud = FakeAuditor()
+            let pre = ToggleEngine.RestorePreMoveContext(
+                preMoveSpace: 1, preMoveFocusedDisplay: 1, spaceExact: true,
+                guardPrefetchedWindows: [], targetSpace: 1, targetDisplay: 1,
+                visibleOnSourceDisplay: 1, spaceIndexShifted: false, spaceTopology: "b365")
+            let outcome = ToggleEngine.performMoveFailureStage(
+                record: record, windowID: 42, triggerSource: "b365", trace: "b365-clamp-landing",
+                spaceExact: true, preMove: pre, windows: win, channels: ch, records: rec, auditor: aud)
+            if case .restored = outcome { check("restoreStage: clamp 重试+targetSpace → restored", true) } else { check("restoreStage: clamp 重试+targetSpace → restored", false) }
+            check("restoreStage: clamp 重试后执行落位复核（窗口 space 查询一次）",
+                  ch.landingSpaceQueries == 1)
+            check("restoreStage: 落位复核一致 → 审计 spaceExact=true",
+                  aud.events.contains {
+                      $0.eventType == "restore_success" && $0.details["spaceExact"] == "true"
+                          && $0.details["clampedRestore"] == "true"
+                  })
         }
     }
 }

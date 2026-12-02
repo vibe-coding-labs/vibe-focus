@@ -99,6 +99,10 @@ extension RunnerHarness {
             // 未随包态（注入存在性检查恒 false——模拟裸进程无桥）→ 如实报缺
             let naked = MCPRegistration.register(.claudeCode, home: tmp, command: nil, fileExists: { _ in false })
             check("mcpReg: 无桥→报缺不写文件", !naked.ok && !naked.changed)
+
+            // 生产桥路径解析臂（B365）：存在性检查注入恒 true → 走 mcpBinaryPath() 分支
+            let prodPath = MCPRegistration.register(.claudeCode, home: tmp, command: nil, fileExists: { _ in true })
+            check("mcpReg: 生产桥路径存在 → 注册成功", prodPath.ok && prodPath.changed)
         }
 
         // MARK: C′. 注册/注销的 IO 错误面（2026-11-23 补口）

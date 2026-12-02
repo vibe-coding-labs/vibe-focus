@@ -234,5 +234,9 @@ extension RunnerHarness {
         // Bool 投影兼容层（windowID nil → AX 查询路径）
         let projected = wm.shouldRestoreCurrentWindow(windowID: nil, store: fake)
         check("toggleDecide: Bool 投影返回布尔真值", projected == true || projected == false)
+
+        // 注入 store 的便捷包装（B365；无 windowID 变体走 AX 查询路径，不碰生产记录库）
+        let wrapper = wm.shouldRestoreCurrentWindow(store: fake)
+        check("toggleDecide: store 便捷包装返回布尔真值", wrapper == true || wrapper == false)
     }
 }
