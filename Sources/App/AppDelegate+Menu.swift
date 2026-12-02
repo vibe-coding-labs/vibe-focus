@@ -135,16 +135,24 @@ extension AppDelegate {
         return image
     }
 
+    /// 摆位菜单标题的停用后缀（纯判定，B349 测试缝）：总开关开启无后缀；
+    /// 关闭时按是否探测到冲突品给具体/通用说明。
+    static func layoutConflictSuffix(isLayoutEnabled: Bool, conflict: String?) -> String {
+        if isLayoutEnabled {
+            return ""
+        }
+        if let conflict {
+            return "（热键已停用：检测到 \(conflict)）"
+        }
+        return "（热键已停用）"
+    }
+
     @objc func refreshMenuLabels() {
         toggleMenuItem?.title = "Toggle (\(HotKeyManager.shared.currentHotKey.displayString))"
-        let conflictSuffix: String
-        if LayoutPreferences.isEnabled {
-            conflictSuffix = ""
-        } else if let conflict = layoutConflictDetected {
-            conflictSuffix = "（热键已停用：检测到 \(conflict)）"
-        } else {
-            conflictSuffix = "（热键已停用）"
-        }
+        let conflictSuffix = Self.layoutConflictSuffix(
+            isLayoutEnabled: LayoutPreferences.isEnabled,
+            conflict: layoutConflictDetected
+        )
         layoutSubmenuItem?.title = "摆位\(conflictSuffix)"
     }
 
