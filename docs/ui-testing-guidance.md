@@ -363,3 +363,13 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   相对第二十六轮净 +7 行 = 确定性 +10 行 − 环境抖动 3 行；B366 八条断言
   在全量 run 中逐条 PASS，27 条 FAIL 均为已归因环境性断言。
   剩余均为 C1–C7/B-env；B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-03 第二十八轮（B367）补 UPS 自动绑定丢失、无参包装与禁用刷新：
+  `resolveSessionBinding` UPS 自动绑定后回读丢失 → `.none`、
+  `shouldRestoreCurrentWindow()` 无参包装委托 `ToggleEngine.shared`、
+  `applyPreferenceRefresh` 禁用早退与偏好保存 workItem 体（新域
+  `runOverlayPreferenceRefreshTests`）。新增 5 条断言。
+- **第二十八轮终测水位**（run `46925812495`，2026-12-03，`0f1b32d`）：行
+  **91.00%（29608/32538）**、函数 **81.36%（3814/4688）**、0 个零覆盖文件。
+  相对第二十七轮净 +5 行 = 确定性 +27 行 − 环境抖动 22 行；B367 五条断言
+  在全量 run 中逐条 PASS，27 条 FAIL 均为已归因环境性断言。
+  剩余均为 C1–C7/B-env；B-env 真机通道本轮未跑，如实记为「未跑」。

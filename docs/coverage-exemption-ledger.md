@@ -1824,3 +1824,45 @@ B-env/C5/C7，未新增豁免类别。
 
 本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
 如实记为「未跑」。
+
+## 2026-12-03 覆盖率收口第二十八轮（B367：UPS 自动绑定丢失、无参包装与禁用刷新）
+
+> 第二十七轮后复核，仍找到三处从未执行的确定性分支：
+> - `HookEventHandler+WindowResolution`：UPS 前台终端窗自动绑定后回读绑定立即
+>   丢失 → `.none` 早退（此前只测绑定成功臂）。
+> - `WindowManager+Toggle+Decision`：`shouldRestoreCurrentWindow()` 无参包装
+>   （固定委托 `ToggleEngine.shared`）此前无直测。
+> - `ScreenOverlayManager+Display`：`applyPreferenceRefresh` 偏好禁用早退臂
+>   （hideOverlays + 计时日志后返回，不建窗）；偏好变更触发的保存 workItem 体
+>   （160-171）同轮首次执行。
+
+### 本轮新增断言
+
+| 域 | 覆盖分支 |
+|---|---|
+| `runWindowResolutionSeamTests` | UPS 自动绑定后绑定立即丢失 → `none` |
+| `runToggleDecisionInputTests` | 无参包装与 `ToggleEngine.shared` 直调一致（只读生产记录库） |
+| `runOverlayPreferenceRefreshTests`（新域） | 禁用态构造、禁用刷新走隐藏早退、连续刷新幂等无残留 |
+
+### 第二十八轮终测水位（run `46925812495`，`0f1b32d`）
+
+- Sources 241 个文件、行 **91.00%（29608/32538）**、函数 **81.36%（3814/4688）**、
+  0 个零覆盖文件。
+- 相对第二十七轮（29603/32538，90.98%）净 **+5 行**，其中确定性 **+27**：
+  `ScreenOverlayManager+Display` 176→**199**（160-171 保存 workItem 体、
+  202-212 禁用刷新早退）、`WindowManager+Toggle+Decision` 125→**128**（104-106）、
+  `HookEventHandler+WindowResolution` 179→**180**（189）。
+  其余 **−22** 为环境抖动：`WindowManager+Finding` 201→**181**（95-114）、
+  `WindowManager+AXRead` 86→**84**（40、80）。
+- 函数净 **+1**：`ScreenOverlayManager+Display` 14→**15**、
+  `WindowManager+Toggle+Decision` 7→**8**，抖动 `WindowManager+AXRead` 10→**9**。
+- 全量 run 共 27 条 FAIL，均为第二十七轮已归因的已知环境性断言（yabai 探测/
+  space 查询/overlay 三态/真实终端 comm 的 bind149 与 registry 组/pipeline blind/
+  hookDispatch/perf A7），与本轮 B367 断言无关；B367 五条断言在日志中逐条 PASS。
+- 剩余行归因不变：C1–C7 与真实 AX/yabai/iTerm2 通道（B-env）；确定性可测前沿
+  再次清空，后续轮次以归因复核与抖动监控为主。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
+如实记为「未跑」。
