@@ -170,3 +170,16 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   `environment == nil` 生产分支。同一代码的前一版全量 run `46764570147` 为 85.73%，
   差异来自环境条件分支抖动（Window/Space 共 -59 行），不是回归；做棘轮对比请按
   模块/文件 delta 判读，不要用两次全量的总行数直接相减。
+- 2026-12-02 第九轮新开 `runBubbleLifecycleArmTests` 独立域（42 条断言），用注入缝
+  把气泡生命周期的真机收尾臂改成 CLI 直测：`showPanel` 真面板编排、`summon` 捕获链
+  4 条 beep 拒绝臂、AX 验证上屏后立即 Return、归位在途去重/执行、提交中止两臂、
+  语音让位降层、历史回填防蒸发；全程零真实键击、零真实提示音、零生产 DB 写。
+  `InputBubbleController` 剩余 24 行、`+Submission` 剩余 13 行已逐段归因到
+  B-env/C5/C7（见台账第九轮）。
+- **第九轮终测水位**（run `46785096377`，2026-12-02，`b9108d4`）：Sources 240 个
+  文件、行 **86.87%（28019/32254）**、函数 **81.08%（3592/4430）**、0 个零覆盖文件。
+  四个缺口文件：`InputBubbleController` 245→24、`+Submission` 71→13、
+  `MoveWindow` 141→141、`+Toggle+Routes` 68→68。最终头 `04b7f41` 只把提交/归位臂
+  的固定泵改成事件等待（全量单进程 Runner 的 yabai 定时器主线程阻塞实测 ~1.5s，
+  曾让 case 7 以 2ms 之差误判超时），生产源码零差异。B-env 真机通道本轮仍未重跑
+  （无自托管 Mac，GitHub 托管 runner 无 yabai/AX/iTerm2），如实记为「未跑」。

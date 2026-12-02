@@ -930,5 +930,120 @@ suppressMoveTracking/keyEventPoster/提交 provider` 与三项 UserDefaults 原�
   `WindowManager+MoveWindow.swift` 141→141、
   `WindowManager+Toggle+Routes.swift` 84→68。
 
+## 2026-12-02 覆盖率收口第九轮（气泡生命周期收尾臂 + 独立域 `runBubbleLifecycleArmTests`）
+
+> 第八轮后 `InputBubbleController.swift` 仍有 245 行未覆盖，其中大半不是「没入口」，
+> 而是只存在于真机 E2E 场景（真面板、真前台、真归位、真提示音）。本轮新开独立域
+> `runBubbleLifecycleArmTests`（B331，42 条断言），用注入缝把这些收尾臂改成 CLI
+> 直测：`showPanel` 真面板编排、`summon` 捕获链（含 4 条 beep 拒绝臂）、AX 验证
+> 上屏后立即 Return、归位在途去重与执行、提交中止两臂、语音让位降层、历史回填
+> 防蒸发。全程零真实键击、零真实提示音、零生产 DB 写、零生产偏好源写入。
+
+### 本轮新增注入缝（nil = 生产实现，Runner 逐项还原）
+
+| 缝 | 生产默认 | 直测臂 |
+|---|---|---|
+| `submitScreenTextProvider` | AX 屏文本读取（后台串行队列） | AX 验证通过 / 未上屏重试 |
+| `submitWindowOnMainScreenProvider` | CGWindowList 主屏判定 | 归位判定两臂 |
+| `summonFrontmostProvider` / `summonFocusedWindowProvider` / `summonWindowHandleProvider` / `summonCGBoundsProvider` | NSWorkspace / AX / CGWindowList | 唤起捕获链 4 条拒绝臂 + 成功开面板 |
+| `beepProvider` | `NSSound.beep()` | 拒绝臂零真实提示音 |
+| `voiceBubblePresentProvider` | CGWindowList 全表扫描 | 语音让位 yield / restore 两臂 |
+
+### 本轮断言清单（`runBubbleLifecycleArmTests`，42 条）
+
+| 组 | 断言要点 |
+|---|---|
+| 编辑/命令 | `textDidChange` 实时落草稿；`insertNewline` 放行、Esc 关闭、其他命令放行 |
+| 拖动/语音/监视 | 拖动落账 + 跟随基线；voice yield 降层、restore/none；点击监视器安装/移除幂等 |
+| 激活 | 预算耗尽 giveUp 不改状态；前台逐拍重试第二拍命中后注入收尾 |
+| 跟随 | 目标进程消失关闭气泡；注入目标窗帧的保偏移平移 / 基线推进 / 静止不移动 |
+| 关闭/终止 | 脏文本 dismiss 落草稿+历史；SIGTERM 落草稿不动状态机 |
+| 偏好/形态 | 尺寸偏好广播 relayout；编辑器形态热重建保留文本/选区/屏外位置 |
+| 改绑 | 脏输入不改绑；干净改绑关旧开新，非终端目标拒绝重弹 |
+| 真面板（CI 无输入时执行） | `showPanel` 开面板+跟随；`refocusPanel`；开态 toggle 关闭；注入终端前台成功开面板+二次关闭 |
+| 提交链 | blindDelay 闭环；AX 验证降级兜底 Return；AX 上屏立即 Return（`axVerified`） |
+| 归位 | 在途标记跳过执行；无在途标记执行且闭环（无记录落 aborted，零生产 DB 写） |
+| 唤起拒绝 | 无前台 / 自 app 静默 / 非终端 / 无聚焦窗 / 无窗柄 / 无 CG 帧（beep 计数 1–5） |
+| 提交中止 | 前台超时 / 目标窗柄失配（beep 计数递增并收尾） |
+| 历史 | `fillFromHistory` 脏现场落草稿历史 + 回填推进基线/草稿存储 |
+
+### 逐文件终值（全量 coverage `46785096377`）
+
+| 文件 | 第八轮 missed | 本轮 missed | 覆盖行 |
+|---|---|---|---|
+| `Sources/Bubble/InputBubbleController.swift` | 245 | **24** | 463/487 |
+| `Sources/Bubble/InputBubbleController+Submission.swift` | 71 | **13** | 234/247 |
+| `Sources/Window/WindowManager+MoveWindow.swift` | 141 | 141 | 308/449 |
+| `Sources/Window/WindowManager+Toggle+Routes.swift` | 68 | 68 | 372/440 |
+
+气泡模块整体 missed 154 → **123**（3012/3135）。
+
+### `InputBubbleController.swift` 剩余 24 行逐段归因
+
+| 行段 | 内容 | 归因 |
+|---|---|---|
+| 181-182 | 生产 `NSWorkspace` 前台回退（`front = nil` 臂） | **B-env**（真实前台 app） |
+| 226-227 | 生产 `WindowManager.focusedWindow` 回退 | **B-env**（真实 AX） |
+| 239-240 | 生产 `WindowManager.windowHandle` 回退 | **B-env**（真实 AX） |
+| 253-254 | 生产 `cgWindowBounds` 回退 | **B-env**（真实 CGWindowList） |
+| 280-289 | `summonForMovedWindow` 主体：`NSRunningApplication` 身份 + CG 读回 + `showPanel` | **B-env**（真实 app/窗口） |
+| 367 | `showPanel` 的 `autoHide == true` → `stopFollowing()` | **B-env**（真面板 + 偏好组合） |
+| 544-548 | 点击监视器回调闭包（真实本地鼠标事件命中本面板） | **B-env** / C5 |
+
+### `InputBubbleController+Submission.swift` 剩余 13 行逐段归因
+
+| 行段 | 内容 | 归因 |
+|---|---|---|
+| 10-14 | `CGKeyEventPoster` 真实 CGEvent HID 投递 | C5（测试只走 mock 缝） |
+| 81 | `.abortFrontmostMismatch`（源码标注 unreachable 的防御臂） | C5 |
+| 274-277 | 归位成功落账（真实 `ToggleEngine.restore` 返回 `.restored`） | **B-env** + C7（生产 DB 写） |
+| 318-320 | `restoreSettingsWindowIfNeeded` 主体（设置窗真实 `orderFront`） | **B-env** / C2 |
+
+`WindowManager+MoveWindow.swift`（141）与 `+Toggle+Routes.swift`（68）的剩余行与
+第八轮逐段归因一致，全部是 `environment == nil` 生产分支或系统授权弹窗路径，
+本轮无变化。
+
+### 实测取证（本轮）
+
+- **定向 verify**：`46785051181`（`b9108d4`）success——build 零警告、Standalone
+  PASS、Runner `42 checks, 42 passed, 0 failed`；`46787339730`（`04b7f41`）
+  同口径 42/42 复验通过。
+- **全量 verify（首次）**：`46785101603`（`b9108d4`）失败于 1 条 flake——
+  `bubbleArm: 前台重试命中后注入收尾（Return 恰一次）`。根因：全量单进程
+  Runner 里前一域遗留的 yabai 刷新定时器在主线程 fork 阻塞（日志
+  `queryFocusedSpaceIndexAsync: yabai query failed` 连续三拍，实测 ~1.5s），
+  case 7 的 2.5s 固定泵在 blindDelay Return 落地前 2ms 到期。`04b7f41` 把
+  全部提交/归位臂改为「等 idle + 预期 Return 已投递」的事件等待（8s 兜底），
+  不再依赖固定窗口。
+- **全量 verify（复跑）**：`46787347107`（`04b7f41`）success——build 零警告、
+  Standalone 11/11 PASS、Runner `4895 checks, 4895 passed, 0 failed`
+  （16 domains 环境受限跳过），0 条 FAIL。
+- **全量 coverage**：`46785096377`（`b9108d4`）success——Sources 240 个文件、
+  行 **86.87%（28019/32254）**、函数 **81.08%（3592/4430）**、0 个零覆盖文件。
+  该 artifact 对应 `b9108d4`；最终头 `04b7f41` 只改测试等待逻辑（生产源码零
+  差异），行/函数口径可直接沿用。
+- **确定性对账**：`InputBubbleController.swift` 32→24（本轮新增 8 行：
+  voice yield 3 行 + 无窗柄拒绝臂 5 行）；`+Submission` 13→13；
+  `MoveWindow` 141→141；`Toggle+Routes` 68→68。
+- **函数总数口径**：4482→4430 是两次 run 之间的工具链/内联口径差异（同一代码
+  的 `b17c387` artifact 已是 4430），不是本轮变化；棘轮对比按文件/模块 delta
+  判读，不要用两次全量的函数总数直接相减。
+
+### B-env 通道状态（诚实声明）
+
+本轮**没有**重跑 B-env 真机通道：`gh api repos/.../actions/runners` 为空
+（无自托管 Mac），GitHub 托管 `macos-latest` 无 yabai/AX/iTerm2，本 Linux
+主机无法连到任何 Mac。coverage 通道里 B-env 域照常启动，但按环境守卫诚实
+跳过；其生产分支（MoveWindow/Toggle+Routes 的 `environment == nil` 路径、
+真机 AX/GRID/AXWRITE/SESSION_RESTORE 等）仍只能由真机 E2E 覆盖。台账如实
+记录「未跑」，不把跳过当通过。
+
+### 验收口径不变
+
+CLI 可测已测 + B-env 真机通道 + C1–C7 豁免；B-env 不是豁免类别。本轮把
+气泡生命周期里此前只能靠真机 E2E 才走得到的收尾臂转成 CLI 直测，剩余行
+全部逐段归因到 B-env/C5/C7，未新增豁免类别。
+
+
 
 
