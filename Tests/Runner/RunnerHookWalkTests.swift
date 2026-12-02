@@ -2158,6 +2158,39 @@ extension RunnerHarness {
         let afterDoc = (try? JSONSerialization.jsonObject(with: fm.contents(atPath: codexPath) ?? Data())) as? [String: Any]
         check("hookHome: 卸载摘除 VibeFocus 条目且文件保留",
               uninstallOK && afterDoc != nil)
+
+        // E. 安装错误面（B361）：三条此前零覆盖的 IO 失败臂，全部落临时 home。
+        let savedTokenE = ClaudeHookPreferences.authToken
+        defer { ClaudeHookPreferences.authToken = savedTokenE }
+
+        // E1. home 本身是普通文件 → 辅助脚本目录建不出来 → 提前失败（不写任何配置）
+        let fileHome = (NSTemporaryDirectory() as NSString)
+            .appendingPathComponent("vf-homin-file-\(UUID().uuidString)")
+        fm.createFile(atPath: fileHome, contents: Data("occupied".utf8))
+        defer { try? fm.removeItem(atPath: fileHome) }
+        let (fileOK, fileMsg) = CodexHookPreferences.installHookToCodexSettings(home: fileHome)
+        check("hookHome: home 是文件 → 辅助脚本安装失败并如实返回",
+              !fileOK && fileMsg.contains("无法创建目录"))
+
+        // E2. <home>/.codex 是普通文件 → 配置目录建不出来 → 失败
+        let blockedHome = (NSTemporaryDirectory() as NSString)
+            .appendingPathComponent("vf-homin-blocked-\(UUID().uuidString)")
+        try? fm.createDirectory(atPath: blockedHome, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: blockedHome) }
+        fm.createFile(atPath: blockedHome + "/.codex", contents: Data("occupied".utf8))
+        let (blockedOK, blockedMsg) = CodexHookPreferences.installHookToCodexSettings(home: blockedHome)
+        check("hookHome: .codex 被文件占位 → 建目录失败并如实返回",
+              !blockedOK && blockedMsg.contains("无法创建目录"))
+
+        // E3. <home>/.codex/hooks.json 是目录 → 原子写失败 → 失败
+        let unwritableHome = (NSTemporaryDirectory() as NSString)
+            .appendingPathComponent("vf-homin-unwritable-\(UUID().uuidString)")
+        try? fm.createDirectory(
+            atPath: unwritableHome + "/.codex/hooks.json", withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: unwritableHome) }
+        let (unwritableOK, unwritableMsg) = CodexHookPreferences.installHookToCodexSettings(home: unwritableHome)
+        check("hookHome: hooks.json 不可写 → 写入失败并如实返回",
+              !unwritableOK && unwritableMsg.contains("写入失败"))
     }
 }
 

@@ -37,8 +37,12 @@ extension RunnerHarness {
             let journal = dir + "/journal.jsonl"
             let line1 = #"{"kind":"launch","pid":123,"at":"2026-09-20T00:00:00Z","exe":"VibeFocus","ax":true}"#
             let line2 = #"{"kind":"exit","pid":123,"at":"2026-09-20T00:01:00Z","reason":"clean"}"#
+            // B361：launch 无配对 exit 且 pid 仍存活 → 「存活实例」提示臂
+            let selfPid = ProcessInfo.processInfo.processIdentifier
+            let line3 = #"{"kind":"launch","pid":\#(selfPid),"at":"2026-09-20T00:02:00Z","exe":"VibeFocusTestRunner"}"#
             do {
-                try (line1 + "\n" + line2 + "\n").write(toFile: journal, atomically: true, encoding: .utf8)
+                try (line1 + "\n" + line2 + "\n" + line3 + "\n")
+                    .write(toFile: journal, atomically: true, encoding: .utf8)
             } catch {
                 check("docReport: journal 夹具写入失败", false)
             }
@@ -82,6 +86,8 @@ extension RunnerHarness {
                   report.contains("[安装副本盘点]"))
             check("docReport: 构建能力标记段在场",
                   report.contains("[构建能力标记]"))
+            check("docReport: launch 无配对 exit 且 pid 存活 → 存活实例提示行",
+                  report.contains("另有 1 个存活实例尚无退出记录"))
         }
     }
 }

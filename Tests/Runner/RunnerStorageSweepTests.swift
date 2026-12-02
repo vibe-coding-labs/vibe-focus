@@ -315,6 +315,9 @@ extension RunnerHarness {
         // lastExitReason 只读：文件在→可解析；不在→nil（两态皆合法）
         _ = ExitJournal.lastExitReason()
         check("journal E3: lastExitReason 只读调用安全", true)
+        // B361 路径缝：不可读路径 → nil（不碰生产 journal）
+        check("journal E3b: 注入不可读路径 → nil",
+              ExitJournal.lastExitReason(filePath: "/tmp/vibefocus-missing-\(UUID().uuidString).jsonl") == nil)
         check("journal E4: lastExitReason(journalContents:) 纯解析三态",
               ExitJournal.lastExitReason(journalContents: "{\"kind\":\"exit\",\"reason\":\"clean\"}\n") == "clean"
               && ExitJournal.lastExitReason(journalContents: "{\"kind\":\"launch\"}\n") == nil

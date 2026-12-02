@@ -114,7 +114,9 @@ enum ExitJournal {
     }
 
     /// 读盘版：journal 不可读 → nil。
-    static func lastExitReason() -> String? {
+    /// B361 测试缝：路径参数化（默认值即生产路径，调用方零改动），
+    /// 「文件不可读 → nil」臂可在临时目录直测，不碰生产 exits.jsonl。
+    static func lastExitReason(filePath: String = ExitJournal.filePath) -> String? {
         guard let contents = try? String(contentsOfFile: filePath, encoding: .utf8) else {
             return nil
         }
