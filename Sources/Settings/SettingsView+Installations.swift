@@ -72,19 +72,25 @@ extension SettingsView {
         DispatchQueue.global(qos: .userInitiated).async {
             let paths = env.findAppBundlePaths(bundleID)
             DispatchQueue.main.async {
-                self.duplicateAppPaths = paths
-                self.isCheckingInstallations = false
-                logOperationDuration(
-                    "[Settings] refresh installations finished",
-                    startedAt: startedAt,
-                    warnThresholdMs: 250,
-                    fields: [
-                        "bundleID": bundleID,
-                        "foundCount": String(paths.count)
-                    ]
-                )
+                self.applyInstallationScan(paths: paths, startedAt: startedAt, bundleID: bundleID)
             }
         }
+    }
+
+    /// 扫描结果落地（B341 拆出以便无窗环境直测：闭包捕获的是 struct 副本，
+    /// 无窗下 @State 无共享 storage，副本写入不可从外部实例观察）。
+    func applyInstallationScan(paths: [String], startedAt: Date, bundleID: String) {
+        duplicateAppPaths = paths
+        isCheckingInstallations = false
+        logOperationDuration(
+            "[Settings] refresh installations finished",
+            startedAt: startedAt,
+            warnThresholdMs: 250,
+            fields: [
+                "bundleID": bundleID,
+                "foundCount": String(paths.count)
+            ]
+        )
     }
 
     func showDuplicateInFinder(path: String, environment: InstallationsEnvironment? = nil) {
