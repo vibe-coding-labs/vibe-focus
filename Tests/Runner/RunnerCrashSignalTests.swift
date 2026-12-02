@@ -87,6 +87,36 @@ extension RunnerHarness {
         archivePreviousCrashFatalIfNeeded(fatalPath: fatal2, archiveDirectory: blocker)
         check("crash: 归档目录不可建时清空原 fatal 文件",
               !FileManager.default.fileExists(atPath: fatal2))
+
+        // 同秒归档碰撞（B360）：同一秒内两次归档落到同一时间戳文件名时，
+        // 必须先删旧归档再 move，否则 move 失败会退化成清空原 fatal 记录。
+        // 预置当前秒 ±2s 的同名文件，规避调用瞬间跨秒边界的不确定性。
+        let collisionBase = base + "/collision"
+        let collisionDir = collisionBase + "/logs"
+        try? FileManager.default.createDirectory(
+            atPath: collisionDir, withIntermediateDirectories: true)
+        let df = DateFormatter()
+        df.dateFormat = "yyyyMMdd-HHmmss"
+        df.locale = Locale(identifier: "en_US_POSIX")
+        let now = Date()
+        for offset in stride(from: -2.0, through: 2.0, by: 1.0) {
+            let name = "crash-fatal-\(df.string(from: now.addingTimeInterval(offset))).log"
+            FileManager.default.createFile(
+                atPath: collisionDir + "/" + name, contents: Data("old".utf8))
+        }
+        let fatal3 = collisionBase + "/fatal3.log"
+        FileManager.default.createFile(
+            atPath: fatal3, contents: Data("FATAL SIGNAL 5 (SIGTRAP)\n".utf8))
+        archivePreviousCrashFatalIfNeeded(fatalPath: fatal3, archiveDirectory: collisionDir)
+        let collisionFiles =
+            (try? FileManager.default.contentsOfDirectory(atPath: collisionDir)) ?? []
+        let collisionContents = collisionFiles.compactMap {
+            try? String(contentsOfFile: collisionDir + "/" + $0, encoding: .utf8)
+        }
+        check("crash: 同秒归档碰撞先删旧文件再落新内容",
+              !FileManager.default.fileExists(atPath: fatal3)
+              && collisionContents.contains("FATAL SIGNAL 5 (SIGTRAP)\n")
+              && collisionContents.filter { $0 == "old" }.count == 4)
     }
 }
 

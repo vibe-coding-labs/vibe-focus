@@ -56,6 +56,15 @@ extension RunnerHarness {
             let output2 = URL(fileURLWithPath: dir + "/tail2.log")
             inst.captureTail(sourceURL: missing, outputURL: output2, lineLimit: 3, context: "test", label: "t")
             check("crashCtx: 源缺失 → 跳过不产出", !FileManager.default.fileExists(atPath: output2.path))
+
+            // B360：输出路径不可写（父目录不存在）→ 写失败走 catch，调用不崩、不产出
+            let unwritable = URL(fileURLWithPath: dir + "/no-such-dir/tail.log")
+            inst.captureTail(
+                sourceURL: source, outputURL: unwritable, lineLimit: 3,
+                context: "test", label: "t")
+            check("crashCtx: 输出不可写 → 静默失败不产出",
+                  !FileManager.default.fileExists(atPath: unwritable.path)
+                  && !FileManager.default.fileExists(atPath: dir + "/no-such-dir"))
         }
 
         // ===== 崩溃循环窗口判定三分支（previousCrashFatalAt 快照-还原） =====
@@ -357,5 +366,31 @@ extension RunnerHarness {
             check("crashFatal: 无致命记录时保持不变",
                   inst.previousCrashFatalAt == saved)
         }
+
+        // B360 路径缝：临时 fatal 文件直测成功分支（含 nowString 时间戳格式化），
+        // 空文件视为无记录、缺失文件零副作用——全部不碰生产 fatal 路径。
+        let dir = "/tmp/vibefocus-fatal-\(UUID().uuidString)"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+
+        let tempFatal = dir + "/fatal.log"
+        let payload = Data("FATAL SIGNAL 11 (SIGSEGV)\n".utf8)
+        FileManager.default.createFile(atPath: tempFatal, contents: payload)
+        let tempAttrs = try? FileManager.default.attributesOfItem(atPath: tempFatal)
+        let tempMtime = tempAttrs?[.modificationDate] as? Date
+        inst.previousCrashFatalAt = nil
+        inst.capturePreviousCrashFatalDate(fatalPath: tempFatal)
+        check("crashFatal: 注入路径非空文件 → 捕获 mtime",
+              tempMtime != nil && inst.previousCrashFatalAt == tempMtime)
+
+        let emptyFatal = dir + "/empty.log"
+        FileManager.default.createFile(atPath: emptyFatal, contents: Data())
+        inst.previousCrashFatalAt = nil
+        inst.capturePreviousCrashFatalDate(fatalPath: emptyFatal)
+        check("crashFatal: 注入路径空文件 → 不记录", inst.previousCrashFatalAt == nil)
+
+        inst.previousCrashFatalAt = nil
+        inst.capturePreviousCrashFatalDate(fatalPath: dir + "/missing.log")
+        check("crashFatal: 注入路径缺失 → 不记录", inst.previousCrashFatalAt == nil)
     }
 }

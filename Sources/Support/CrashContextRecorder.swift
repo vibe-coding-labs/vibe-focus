@@ -52,8 +52,10 @@ final class CrashContextRecorder: @unchecked Sendable {
     /// - AppDelegate.applicationDidFinishLaunching 第一行调用，先于
     ///   installCrashSignalHandlers()（其 archive 逻辑会把 fatal 文件 move 归档）；
     /// - 空文件视为无崩溃记录（O_APPEND 创建的空文件是正常启动痕迹）。
-    func capturePreviousCrashFatalDate() {
-        let fatalPath = diagnosticFatalLogPath()
+    ///
+    /// B360 测试缝：路径参数化（默认值即生产路径，调用方零改动），成功分支可在
+    /// 临时文件上直测，不碰生产 fatal 记录。
+    func capturePreviousCrashFatalDate(fatalPath: String = diagnosticFatalLogPath()) {
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: fatalPath),
               let size = attrs[.size] as? Int, size > 0,
               let mtime = attrs[.modificationDate] as? Date else {
