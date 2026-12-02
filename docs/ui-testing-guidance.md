@@ -183,3 +183,17 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   的固定泵改成事件等待（全量单进程 Runner 的 yabai 定时器主线程阻塞实测 ~1.5s，
   曾让 case 7 以 2ms 之差误判超时），生产源码零差异。B-env 真机通道本轮仍未重跑
   （无自托管 Mac，GitHub 托管 runner 无 yabai/AX/iTerm2），如实记为「未跑」。
+- 2026-12-02 第十轮把气泡生命周期剩余的 moved-summon 身份探测、真实点击监视器、
+  autoHide `stopFollowing`、设置窗可见性恢复与生产前台探测纳入 CLI 直测
+  （`movedSummonAppProvider` 新缝，断言 42→52）；`InputBubbleController` 24→8、
+  `+Submission` 13→10，`restoreSettingsWindowIfNeeded` 3 行被生命周期域覆盖。
+  同时记录一次测量副作用并修复：真实 F19 HID 投递会清零系统空闲计时，导致其后的
+  UI 门控域诚实跳过；真实投递只保留在最后执行的 finale 域。
+- **第十轮终测水位**（run `46795816034`，2026-12-02，`441878c`）：Sources 240 个
+  文件、行 **86.69%（27974/32269）**、函数 **81.17%（3596/4430）**、0 个零覆盖
+  文件。总行数较第九轮 28019/32254 低 45 行，但气泡两文件确定性净增 19 行
+  （24→8、13→10）；差值来自 WindowManager AX/Toggle 环境条件臂的抖动
+  （`+Finding`/`+Toggle+FocusResolution`/`+Toggle`/`+Toggle+Routes` 本轮合计多
+  79 行未覆盖，CI runner 的 AX 授信/前台窗身份守卫所致），不是业务回归。做棘轮
+  对比请按文件 delta 判读。`CGKeyEventPoster` 5 行因 finale 域本轮「无 iTerm2
+  真实身份」诚实跳过仍计入剩余；B-env 真机通道本轮仍未重跑，如实记为「未跑」。

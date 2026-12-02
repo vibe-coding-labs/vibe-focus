@@ -1044,6 +1044,121 @@ CLI 可测已测 + B-env 真机通道 + C1–C7 豁免；B-env 不是豁免类�
 气泡生命周期里此前只能靠真机 E2E 才走得到的收尾臂转成 CLI 直测，剩余行
 全部逐段归因到 B-env/C5/C7，未新增豁免类别。
 
+## 2026-12-02 覆盖率收口第十轮（moved-summon / 点击监视器 / 设置窗恢复）
+
+> 第九轮后 `InputBubbleController.swift` 仍剩 24 行、`+Submission.swift` 剩 13 行，
+> 集中在「真实前台/真实窗口身份/真实面板点击/真实设置窗」四类 B-env 臂。本轮
+> 新开 `movedSummonAppProvider` 注入缝，把 moved-summon 的 app 身份探测与 CG 帧
+> 读取拆开，使「无身份/非终端/无 CG 帧拒绝」与「终端前台成功开面板」四臂全部
+> 变成 CLI 直测；同时补上点击监视器（真实事件队列路径）、autoHide 的
+> `stopFollowing` 臂、设置窗可见性恢复臂与生产前台探测臂。断言数 42 → **52**。
+
+### 本轮新增注入缝（nil = 生产实现，Runner 逐项还原）
+
+| 缝 | 生产默认 | 直测臂 |
+|---|---|---|
+| `movedSummonAppProvider` | `NSRunningApplication(processIdentifier:)` | 无 app 身份 / 非终端 / 终端成功开面板 |
+
+`summonCGBoundsProvider` 复用：moved-summon 的 CG 帧读取走同一缝，测试注入
+`nil` 帧覆盖「窗口已不在屏」拒绝臂。
+
+### 本轮新增断言（`runBubbleLifecycleArmTests`，42 → 52）
+
+| 组 | 断言要点 |
+|---|---|
+| 点击监视器 | 本地鼠标事件经 `postEvent` → `nextEvent(dequeue:)` → `sendEvent` 真实事件队列路径命中本面板，重收键盘焦点（`firstResponder === textView`） |
+| autoHide | `autoHide=true` 时 `showPanel` 走 `stopFollowing()`（不启动跟随），二次按下关闭 |
+| moved-summon 成功 | 注入终端身份 + CG 帧 → `showPanel` 开面板；随后 dismiss 清场 |
+| 设置窗恢复 | 收尾时此前可见的设置窗被重新 orderFront（`settingsWasVisible` 复位） |
+| 生产前台探测 | 不注入 provider，走 `NSWorkspace` 真实前台；CI 下多为 Finder → beep 拒绝，真机恰为终端则捕获后立即关闭（断言状态闭环 + beep ≤ 1） |
+| moved-summon 拒绝族 | 无 app 身份 / 非终端 bundle / 无 CG 帧 / 生产探测命中但非终端 / 进程不存在 / 生产 CG 探测无帧，六臂均静默且 `phase == .idle` |
+
+### 本轮发现并修复的测量副作用（F19 真实投递）
+
+第十轮一度在 `runBubbleLifecycleArmTests` 内做了一次 F19 真实 HID 投递，用来覆盖
+`CGKeyEventPoster` 的 5 行。全量 coverage run `46792670463` 暴露了副作用：
+
+- HID 事件把系统「最近用户输入」时间清零；
+- 其后执行的 UI 门控域（`BubbleLifecyclePanel`、`BubbleHistoryPanelController`）
+  全部命中「用户活跃期诚实跳过」分支；
+- `BubbleHistoryPanelController` 断言 26 → 2，`InputBubbleHistoryPanel.swift`
+  未覆盖行 20 → 50（确定性的 30 行假倒退）。
+
+修复：从生命周期域移除 F19 投递（commit `441878c`）；真实投递只保留在**最后执行**
+的 `BubbleCoverageFinale` 域，`CGKeyEventPoster` 覆盖不受影响。该副作用与业务代码
+无关，但会污染后续域的覆盖率，台账如实记录。
+
+### 逐文件终值（全量 coverage `46795816034`，commit `441878c`）
+
+| 文件 | 第九轮 missed | 本轮 missed | 覆盖行 |
+|---|---|---|---|
+| `Sources/Bubble/InputBubbleController.swift` | 24 | **8** | 494/502 |
+| `Sources/Bubble/InputBubbleController+Submission.swift` | 13 | **10** | 237/247 |
+| `Sources/Window/WindowManager+MoveWindow.swift` | 141 | 141 | 308/449 |
+| `Sources/Window/WindowManager+Toggle+Routes.swift` | 68 | 84（本轮环境抖动） | 356/440 |
+
+### `InputBubbleController.swift` 剩余 8 行逐段归因
+
+| 行段 | 内容 | 归因 |
+|---|---|---|
+| 185-186 | 生产 `NSWorkspace` 前台回退（`front = nil` 臂） | **B-env**（真实前台 app） |
+| 230-231 | 生产 `WindowManager.focusedWindow` 回退 | **B-env**（真实 AX） |
+| 243-244 | 生产 `WindowManager.windowHandle` 回退 | **B-env**（真实 AX） |
+| 257-258 | 生产 `cgWindowBounds` 回退 | **B-env**（真实 CGWindowList） |
+
+### `InputBubbleController+Submission.swift` 剩余 10 行逐段归因
+
+| 行段 | 内容 | 归因 |
+|---|---|---|
+| 10-14 | `CGKeyEventPoster` 真实 HID 投递（CGEvent 构造 + `post(.cghidEventTap)`） | **B-env**（finale 域需真实 iTerm2 身份；本轮 CI 诚实跳过） |
+| 81 | `.abortFrontmostMismatch`（源码标注 unreachable 的防御臂） | C5 |
+| 274-277 | 归位成功落账（真实 `ToggleEngine.restore` 返回 `.restored`） | **B-env** + C7（生产 DB 写） |
+
+`restoreSettingsWindowIfNeeded`（原 318-320 行）本轮已由生命周期域设置窗恢复臂覆盖
+（13→10 的 3 行增量即此）。`CGKeyEventPoster` 的 5 行只在 finale 域真实投递时覆盖；
+本轮 coverage run 的 finale 域因「无 iTerm2 真实身份」诚实跳过，故仍计入剩余——
+真机通道跑 finale 时才会归零。
+
+### 实测取证（本轮）
+
+- **定向 verify**：`46791139029`（`41a0a40`）success——53 checks 全 PASS（含 F19 臂）。
+- **全量 verify**：`46792665130`（`41a0a40`）success——`4907 checks, 4907 passed,
+  0 failed`，16 domains 环境受限跳过。
+- **全量 coverage（含 F19 副作用）**：`46792670463`（`41a0a40`）——Sources 240 个
+  文件、行 86.79%（28005/32269）。数字被上述跳过分支拉低，不作为本轮水位。
+- **定向 verify（修复后）**：`46795759069`（`441878c`）success——52 条
+  `bubbleArm` 断言全 PASS，UI 门控域在 verify 通道按约定跳过。
+- **全量 coverage（修复后）**：`46795816034`（`441878c`）success——Sources 240 个
+  文件、行 **86.69%（27974/32269）**、函数 **81.17%（3596/4430）**、0 个零覆盖
+  文件。`BubbleHistoryPanelController` 恢复完整断言，`InputBubbleHistoryPanel`
+  回到 20 行未覆盖口径。
+- **水位口径说明**：本轮两版全量（含/不含 F19）分别为 28005 与 27974 行，均略低于
+  第九轮 28019/32254，但**不是气泡回归**——气泡两文件确定性净增 19 行覆盖
+  （`InputBubbleController` 24→8、`+Submission` 13→10）。差值来自 WindowManager
+  的 AX/Toggle 环境条件臂：同一源码在两次运行间 `+Finding` 14→34、
+  `+Toggle+FocusResolution` 31→63、`+Toggle` 67→74、`+Toggle+Routes` 68→84，
+  合计多 79 行未覆盖（CI runner 的 AX 授信/前台窗身份守卫抖动，与第八轮记录同源）。
+  棘轮对比请按文件 delta 判读，不要用两次全量的总行数直接相减。
+- **确定性对账**：`InputBubbleController` 24→8（新增 moved-summon 四臂 + 点击
+  监视器 + 设置窗恢复 + 生产前台探测）；`+Submission` 13→10（生命周期域覆盖
+  `restoreSettingsWindowIfNeeded` 3 行；`CGKeyEventPoster` 5 行因 finale 域本轮
+  诚实跳过未覆盖）。`MoveWindow` 141→141、`Toggle+Routes` 68→84（环境抖动，
+  剩余行与第八/九轮归因一致）。
+
+### B-env 通道状态（诚实声明）
+
+本轮**没有**重跑 B-env 真机通道（无自托管 Mac；GitHub 托管 runner 无
+yabai/AX/iTerm2）。coverage 通道里 B-env 域照常启动并按环境守卫诚实跳过；
+`InputBubbleController` 剩余 8 行与 `+Submission` 剩余 10 行全部是生产
+`NSWorkspace`/AX/CGWindowList/真实 HID 投递/真实归位落账路径，仍只能由真机 E2E 覆盖。
+台账如实记录「未跑」，不把跳过当通过。
+
+### 验收口径不变
+
+CLI 可测已测 + B-env 真机通道 + C1–C7 豁免；B-env 不是豁免类别。本轮新增的
+`movedSummonAppProvider` 只拆身份探测，不改变生产行为；剩余行逐段归因到
+B-env/C5/C7，未新增豁免类别。
+
 
 
 
