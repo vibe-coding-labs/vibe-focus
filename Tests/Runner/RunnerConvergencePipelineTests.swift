@@ -279,6 +279,23 @@ extension RunnerHarness {
             check("executor J5: 尺寸补发优先 AX 通道（不靠 yabai --resize）",
                   calls3.contains("axResize"))
         }
+
+        // K. 省略 pollSleep → 默认 usleep 实现可跑（B364；读恒 nil → 非收敛，段间实睡）
+        do {
+            var calls: [String] = []
+            let executor = FrameWriteExecutor(
+                deps: .init(
+                    read: { nil },
+                    applyMove: { calls.append("move") },
+                    applyResizeAdaptive: { calls.append("resizeAdaptive") },
+                    applyResizeRobust: { calls.append("resizeRobust") }
+                ),
+                tolerance: tol, op: "runner", stage: "default-sleep", windowID: 1
+            )
+            let run = executor.run(target: target, order: .resizeThenMove)
+            check("executor K: 默认 pollSleep 路径可跑（读恒 nil → 非收敛，段一 resize 先行）",
+                  !run.outcome.isConverged && calls.first == "resizeAdaptive")
+        }
     }
 
     // MARK: WindowManager.route（真实实现——toggle 执行路由唯一映射，Batch 5）

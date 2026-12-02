@@ -397,6 +397,21 @@ extension RunnerHarness {
               outcome == .converged(attempt: 1, frame: CGRect(x: 0, y: 0, width: 10, height: 10)))
     }
     do {
+        // 省略 sleep + 非收敛输入 → 默认 usleep 闭包体真实执行（B364，1ms × 2）
+        var outcome: FrameWriteOutcome? = nil
+        outcome = FrameConvergence.convergeFramePolling(
+            attempts: 1, intervalMs: 1, budgetMs: 2,
+            write: { true },
+            read: { nil },
+            isConverged: { _ in false })
+        if case .mismatched(let attempts, let frame) = outcome ?? .writeFailed(attempt: 0) {
+            check("轮询收敛: 省略 sleep + 非收敛 → 默认 usleep 闭包体执行",
+                  attempts == 1 && frame == nil)
+        } else {
+            check("轮询收敛: 省略 sleep + 非收敛 → 默认 usleep 闭包体执行", false)
+        }
+    }
+    do {
         var writes = 0
         var reads = 0
         var sleeps = 0

@@ -345,6 +345,15 @@ extension RunnerHarness {
                     fileExists: { _ in true })
                 return p.usableAsEnhancer && p.versionString == "yabai-v7.1.18"
                     && p.spaces.first?.layout == "bsp" && p.spaceMoveTrusted }())
+
+        // 省略 fileExists → 默认真实文件系统检查闭包（B364；装没装 yabai 都自洽）
+        check("probe编排: 省略 fileExists → 默认闭包路径可跑",
+              { let p = YabaiEnvironmentProbe.probe(runner: { _, _ in nil })
+                return p.binaryPresent == (p.binaryPath != nil) && !p.usableAsEnhancer }())
+
+        // frontmostAppDescriptor：真实 NSWorkspace 读（无前台进程时诚实返回 "nil"）
+        check("support: frontmostAppDescriptor 返回非空 descriptor",
+              !frontmostAppDescriptor().isEmpty)
     }
 
     // MARK: TitleEditor 脚本决策表（真实实现——AppleScript 模板/verdict/诊断纯决策，Batch 29）

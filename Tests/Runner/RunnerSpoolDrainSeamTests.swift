@@ -111,5 +111,12 @@ extension RunnerHarness {
         let callsBefore = recorder.snapshot().count
         drainer.tick()
         check("spoolSeam: 空主机清单零调用", recorder.snapshot().count == callsBefore)
+
+        // 8) replayDeferred：hook 关闭 → 积压诚实丢弃（B364，覆盖 disabled 早退臂）
+        ClaudeHookPreferences.isEnabled = false
+        let beforeReplay = recorder.snapshot().count
+        runDrainAsync { await drainer.replayDeferred(["{bad json}"]) }
+        check("spoolSeam: hook 关时 replayDeferred 直接丢弃积压",
+              recorder.snapshot().count == beforeReplay)
     }
 }
