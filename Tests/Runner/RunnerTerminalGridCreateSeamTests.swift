@@ -168,6 +168,15 @@ extension RunnerHarness {
             return
         }
 
+        // 0. 生产环境工厂：可组装、纯读取闭包可用（不执行任何 fork/写）。
+        do {
+            let (controller, _, cleanup) = makeGridCreateFixture()
+            defer { cleanup() }
+            let prod = TerminalGridController.productionEnvironment(for: controller)
+            check("gridCreate: 生产环境工厂可组装且 now 闭包可用",
+                  prod.now() > Date(timeIntervalSince1970: 0))
+        }
+
         // 1. 成功路径：2×2、无纠偏、一轮收敛 → 快照/消息/调用序。
         do {
             let (controller, store, cleanup) = makeGridCreateFixture()
