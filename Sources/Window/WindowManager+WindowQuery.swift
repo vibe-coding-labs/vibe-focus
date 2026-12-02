@@ -11,15 +11,38 @@ struct WindowLookupEnvironment {
     var windowsList: (pid_t) -> (status: AXError, windows: [AXUIElement]?)
 }
 
+/// B355 测试缝：focusWindowByCGWindowID 的 CG 列表读取、AX 查找与
+/// raise/focus 写原语可注入。默认 nil → 生产真实实现；Runner 注入假列表/假元素
+/// 即可离线穷尽「CG 未命中 / AX 未找到 / focus 成功 / focus 失败」四臂，
+/// 零真实 CG 枚举、零 AX 写入。
+struct FocusWindowEnvironment {
+    var cgWindowList: () -> [[String: Any]]
+    var findWindow: (pid_t, UInt32) -> AXUIElement?
+    var raise: (AXUIElement) -> Void
+    var setFocused: (AXUIElement) -> Bool
+}
+
 extension WindowManager {
 
     /// 通过 CGWindowID focus 窗口 — yabai focus 失败时的 fallback。
     /// 使用 AXUIElement raise + focus，不依赖 Carbon 私有 API。
-    func focusWindowByCGWindowID(_ windowID: UInt32) -> Bool {
+    func focusWindowByCGWindowID(
+        _ windowID: UInt32,
+        environment: FocusWindowEnvironment? = nil
+    ) -> Bool {
+        let env = environment ?? FocusWindowEnvironment(
+            cgWindowList: { CGWindowListCopyWindowInfo(.optionAll, 0) as? [[String: Any]] ?? [] },
+            findWindow: { pid, id in self.findWindowByPID(pid, windowID: id) },
+            raise: { _ = AXUIElementPerformAction($0, kAXRaiseAction as CFString) },
+            setFocused: { window in
+                AXUIElementSetAttributeValue(
+                    window, kAXFocusedAttribute as CFString, true as CFTypeRef) == .success
+            }
+        )
         // P-INST-22: focusWindowByCGWindowID 内部细分（cgListMs 非阻塞 ~5ms，axLookupMs findWindowByPID，axFocusMs AX raise+focus 可能阻塞）。
         let cgListStart = Date()
         // 从 CGWindowList 获取窗口的 PID
-        let cgWindows = CGWindowListCopyWindowInfo(.optionAll, 0) as? [[String: Any]] ?? []
+        let cgWindows = env.cgWindowList()
         guard let match = cgWindows.first(where: {
             ($0[kCGWindowNumber as String] as? Int) == Int(windowID)
         }), let pid = match[kCGWindowOwnerPID as String] as? pid_t else {
@@ -32,7 +55,7 @@ extension WindowManager {
 
         // 找到 AX element
         let axLookupStart = Date()
-        guard let axWindow = findWindowByPID(pid, windowID: windowID) else {
+        guard let axWindow = env.findWindow(pid, windowID) else {
             log("[WindowManager] focusWindowByCGWindowID: AX element not found", level: .warn, fields: [
                 "windowID": String(windowID), "pid": String(pid),
                 "cgListMs": String(cgListMs), "axLookupMs": String(elapsedMilliseconds(since: axLookupStart))
@@ -43,10 +66,9 @@ extension WindowManager {
 
         // raise + focus
         let axFocusStart = Date()
-        _ = AXUIElementPerformAction(axWindow, kAXRaiseAction as CFString)
-        let focusResult = AXUIElementSetAttributeValue(axWindow, kAXFocusedAttribute as CFString, true as CFTypeRef)
+        env.raise(axWindow)
+        let success = env.setFocused(axWindow)
         let axFocusMs = elapsedMilliseconds(since: axFocusStart)
-        let success = focusResult == .success
         log("[WindowManager] focusWindowByCGWindowID result", level: success ? .debug : .warn, fields: [
             "windowID": String(windowID), "pid": String(pid),
             "cgListMs": String(cgListMs), "axLookupMs": String(axLookupMs), "axFocusMs": String(axFocusMs),
