@@ -65,7 +65,10 @@ final class SessionWindowRegistry: ObservableObject {
 
     // MARK: - Bind
 
-    func bind(sessionID: String, windowIdentity: WindowIdentity, terminalTTY: String? = nil, terminalSessionID: String? = nil, itermSessionID: String? = nil, cwd: String? = nil, model: String? = nil, bindingType: WindowState.BindingType = .local) {
+    /// - Parameter isTerminalPID: B345 测试缝：终端 PID 判定注入（默认生产
+    ///   `TerminalRegistry.isTerminalPID`）。CI runner 上测试进程自身不是终端，
+    ///   注入恒真谓词即可让绑定编排（alias/merge/create + 落库）离线直测。
+    func bind(sessionID: String, windowIdentity: WindowIdentity, terminalTTY: String? = nil, terminalSessionID: String? = nil, itermSessionID: String? = nil, cwd: String? = nil, model: String? = nil, bindingType: WindowState.BindingType = .local, isTerminalPID: (Int32) -> Bool = TerminalRegistry.isTerminalPID) {
         // P-INST-149: session 绑定编排耗时（TerminalRegistry.isTerminalPID 查 + WindowManager.resolveWindow AX 解析 + windowNumber AX 读取 + pruneExpiredBindings P-INST-150 + persistToDB P-INST-151 SQLite 写；hook SessionStart 热路径，AX 解析在副屏 space 可阻塞）。
         #if PERF_INSTRUMENT
         let bindStart = Date()
@@ -89,7 +92,7 @@ final class SessionWindowRegistry: ObservableObject {
             "cwd": cwd ?? "nil"
         ])
 
-        guard TerminalRegistry.isTerminalPID(windowIdentity.pid) else {
+        guard isTerminalPID(windowIdentity.pid) else {
             log("[SessionWindowRegistry] bind rejected: PID is not a terminal app", level: .warn, fields: [
                 "windowID": String(wid),
                 "pid": String(windowIdentity.pid),
