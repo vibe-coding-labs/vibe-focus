@@ -373,3 +373,13 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   相对第二十七轮净 +5 行 = 确定性 +27 行 − 环境抖动 22 行；B367 五条断言
   在全量 run 中逐条 PASS，27 条 FAIL 均为已归因环境性断言。
   剩余均为 C1–C7/B-env；B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-03 第二十九轮（B368）补浮层不建窗守卫与绑定 DB 兜底：
+  输入气泡抑制/崩溃循环熔断在 `showOverlays` 与 `updateOverlaysInPlace` 的四个
+  no-op 早退臂、`setEnabled(false)` 隐藏、自定义 yabai 路径命中、信号刷新取消；
+  `binding(for:)` 加 `isTerminalPID` 缝后直查有效臂与 DB 兜底有效回填。
+  新增 8 条断言（新域 `runOverlayGuardTests`、`runRegistryBindingFallbackTests`）。
+- **第二十九轮终测水位**（run `46933058340`，2026-12-03，`e2d4509`）：行
+  **91.14%（29655/32539）**、函数 **81.28%（3811/4689）**、0 个零覆盖文件。
+  相对第二十八轮净 +47 行 = 确定性 +15 行 + 环境抖动 32 行；函数净 −3
+  （确定性 +1 − 抖动 4）；B368 八条断言在全量 run 中逐条 PASS，27 条 FAIL
+  与上轮逐条同集。剩余均为 C1–C7/B-env；B-env 真机通道本轮未跑，如实记为「未跑」。

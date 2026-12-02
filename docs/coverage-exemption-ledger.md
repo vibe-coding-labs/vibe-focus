@@ -1866,3 +1866,52 @@ B-env/C5/C7，未新增豁免类别。
 
 本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
 如实记为「未跑」。
+
+## 2026-12-03 覆盖率收口第二十九轮（B368：浮层不建窗守卫与绑定 DB 兜底）
+
+> 第二十八轮后复核，确定性前沿再清出 13 个目标行（新缝另连带 2 行）：
+> - `ScreenOverlayManager+Display`：输入气泡抑制与崩溃循环熔断在 `showOverlays` /
+>   `updateOverlaysInPlace` 的四个 no-op 早退臂（10-11 / 16-17 / 94-95 / 100-101）。
+> - `ScreenOverlayManager.setEnabled(false)` 隐藏分支（254-255）。
+> - `ScreenOverlayManager+SpaceQuery.getYabaiPath` 自定义路径命中臂（29）。
+> - `ScreenOverlayManager+Signal.cancelPendingSignalRefreshes` 取消体（50）。
+> - `SessionWindowRegistry.binding(for:)` 新增 `isTerminalPID` 注入缝后，直查
+>   「有效候选直接返回」臂（34）与 DB 兜底「有效回填」两行（62-63）首次执行。
+
+### 本轮新增断言
+
+| 域 | 覆盖分支 |
+|---|---|
+| `runOverlayGuardTests`（新域） | 自定义 yabai 路径返回、气泡抑制/崩溃熔断四臂 no-op、`setEnabled(false)` 隐藏、信号刷新取消清空（5 条） |
+| `runRegistryBindingFallbackTests`（新域） | DB 兜底有效绑定回填内存、损坏绑定删库返回 nil（3 条） |
+
+构造约束：浮层域用 `startTimerAutomatically:false` 不启 Timer/不注册 observer，
+偏好赋值触发的异步保存/刷新在同步段内立即取消，且先关 `isEnabled` 再解除气泡
+抑制，全程零窗口创建；偏好落 pid 隔离 `/tmp` 沙箱。绑定域注入 pid 隔离临时 DB，
+零生产库读写。
+
+### 第二十九轮终测水位（run `46933058340`，`e2d4509`）
+
+- Sources 241 个文件、行 **91.14%（29655/32539）**、函数 **81.28%（3811/4689）**、
+  0 个零覆盖文件。
+- 相对第二十八轮（29608/32538，91.00%）净 **+47 行**：确定性 **+15**
+  （`ScreenOverlayManager+Display` 199→**207**、`ScreenOverlayManager` 153→**155**、
+  `ScreenOverlayManager+SpaceQuery` 92→**93**、`ScreenOverlayManager+Signal`
+  91→**92**、`SessionWindowRegistry+Lookup` 90→**93**），环境抖动 **+32**
+  （`WindowManager+Finding` 181→**201**、`WindowManager+Toggle` 237→**244**、
+  `WindowManager+AXRead` 84→**86**、`WindowManager+Toggle+Routes` 303→**305**、
+  `RemoteSpoolDrain` 357→**358**）。
+- 分母 32538→32539：`binding(for:)` 多行签名与默认参数新增一条可计数行。
+- 函数净 **−3**：确定性 **+1**（`binding(for:)` 新签名 + 默认参数闭包替换旧签名，
+  −3/+4），环境抖动 **−4**（`TerminalGridController+TargetResolve` −3、
+  `WindowManager+Toggle` −4、`Toggle+Routes` −1，另 `AXRead` +1、`Routes` +3）。
+- 全量 run 共 27 条 FAIL，与第二十八轮逐条同集（yabai 探测/space 查询/overlay
+  三态/真实终端 comm 的 bind149 与 registry 组/pipeline blind/hookDispatch/
+  perf A7 等环境性断言）；B368 八条断言在日志中逐条 PASS。
+- 剩余行归因不变：C1–C7 与真实 AX/yabai/iTerm2 通道（B-env）；确定性可测前沿
+  再次清空，后续轮次以归因复核与抖动监控为主。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
+如实记为「未跑」。
