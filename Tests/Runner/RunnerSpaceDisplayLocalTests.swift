@@ -32,6 +32,16 @@ extension RunnerHarness {
               controller.displayLocalSpaceIndex(forGlobalSpaceIndex: nil, displayIndex: 1, spaces: spaces) == nil
               && controller.displayLocalSpaceIndex(forGlobalSpaceIndex: 5, displayIndex: nil, spaces: spaces) == nil)
 
+        // ===== B366：查询路径的 isEnabled 关闭门（spaces 未注入时） =====
+        // 关闭态下 displayLocalSpaceIndex 不 fork yabai，直接返回 nil；refreshAvailability
+        // 的探测在后台线程、MainActor 结果投递需主队列——同步调用期间 isEnabled 不会
+        // 被翻转，本断言在任何环境确定性成立。用后恢复原开关状态。
+        let savedEnabled = controller.isEnabled
+        defer { controller.isEnabled = savedEnabled }
+        controller.isEnabled = false
+        check("spaceLocal: isEnabled=false 时查询路径直接 nil（不 fork yabai）",
+              controller.displayLocalSpaceIndex(forGlobalSpaceIndex: 1, displayIndex: 1) == nil)
+
         // MARK: YabaiClient 查找链（只读 shell fork；断言只锁路径形态）
         if let viaShell = YabaiClient.findViaUserShell() {
             check("yabaiFind: 用户 shell 查找返回绝对路径",

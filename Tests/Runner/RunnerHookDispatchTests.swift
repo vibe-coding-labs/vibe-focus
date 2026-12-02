@@ -69,6 +69,13 @@ extension RunnerHarness {
             check("hookDispatch: PermissionRequest 同管线同门控（B206）",
                   rPerm.statusCode == 200 && rPerm.code == "notification_disabled")
 
+            // ===== .sessionStart 分发 case（B366）：无 terminal_ctx → 409 no_terminal_context =====
+            // 该分支此前零直驱（handleSessionStart 的 noContext 裁决）；不计数 unmatched
+            // （code 非 no_binding_skip）、不计数 handled——下方计数器断言仍须成立。
+            let rStart = driveHook("{\"event\":\"SessionStart\",\"session_id\":\"b366-ss\"}", peer: nil)
+            check("hookDispatch: SessionStart 无终端上下文 → 409 no_terminal_context",
+                  rStart.statusCode == 409 && rStart.code == "no_terminal_context" && rStart.handled == false)
+
             // ===== 计数器：stop/UPS 两请求入 unmatched；notification_disabled 非
             // no_binding_skip 不入；handled 恒不增 =====
             check("hookDispatch: unmatched +2（仅 no_binding_skip 类）、handled 恒 0",

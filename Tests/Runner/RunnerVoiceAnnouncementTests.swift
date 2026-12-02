@@ -111,5 +111,17 @@ extension RunnerHarness {
         check("voiceAnnounce: audioFile 未选文件回退「对话完成」",
               mock.synthesizer.startedText == "对话完成")
         voice.stopAll()
+
+        // ===== B366：speakFallback 末端兜底（空消息 + 空模板 → 念「对话完成」） =====
+        // 该行此前零覆盖：LLM 失败、lastAssistantMessage 为空、模板也被用户清空时，
+        // 兜底链最后一跳保证任何路径都有声音反馈。
+        let savedTemplate = voice.preferences.templateText
+        defer { voice.updateTemplateText(savedTemplate) }
+        voice.updateTemplateText("")
+        mock.synthesizer.resetRecording()
+        voice.speakFallback(message: "", maxChars: 100)
+        check("voiceFallback: 空消息 + 空模板 → 兜底念「对话完成」",
+              mock.synthesizer.startedText == "对话完成")
+        voice.stopAll()
     }
 }
