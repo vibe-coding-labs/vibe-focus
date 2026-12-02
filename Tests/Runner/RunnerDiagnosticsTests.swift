@@ -36,6 +36,12 @@ extension RunnerHarness {
         let malformed = findAppBundlePaths(bundleIdentifier: "a\"b")
         check("diag: mdfind 非法查询 → 空数组兜底", malformed.isEmpty)
 
+        // B373 第四十轮：参数超过 ARG_MAX → posix_spawn E2BIG → Process.run 抛错 →
+        // ShellRunner.run 返回 nil → findAppBundlePaths 走 `return []` 兜底
+        // （Support+Diagnostics.swift:122）。spawn 失败即返回，子进程从未启动。
+        let oversized = findAppBundlePaths(bundleIdentifier: String(repeating: "x", count: 2_000_000))
+        check("diag: 超长参数 spawn 失败 → 空数组兜底", oversized.isEmpty)
+
         // logDiagnostics 全流程：bundle/进程/AX/前后台 app 采集 + BuildCapabilities
         // 自检 + codesign/security fork——全部只读，锁「可跑不崩溃」契约
         logDiagnostics("b215-runner")
