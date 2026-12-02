@@ -232,3 +232,23 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   `CrashSignalHandler` 113→91、`SettingsWindowController` 9→7。剩余 91 行中
   80 行是信号处理器真身（C5），其余为 lazy FD/deinit 与同秒重名防御臂。
   B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-02 第十五轮把三处「生产入口挡住测试」的缺口提缝：`performToggleCore`
+  的四路分发提取为 `dispatchToggleRoute` + `ToggleDispatchEnvironment`（动作/冷却/
+  审计全可注入，生产 environment=nil 逐行等价）；`SessionWindowRegistry.bind`
+  的终端 PID 判定提为注入参数（CI 测试进程不是终端，守卫此前恒拒）；`preview(config:)`
+  参数化偏好读取（注入配置不写生产偏好）。新增两个 Runner 域，断言 24 条。
+- **第十五轮终测水位**（run `46816803259`，2026-12-02，`0f5bada`）：行
+  **89.71%（29036/32367）**、函数 **81.57%（3754/4602）**、0 个零覆盖文件。
+  `SessionWindowRegistry` 45→6、`VoiceAnnouncementManager` 50→18、
+  `WindowManager+Toggle` 69→40。`ScreenOverlayManager+Display`/`AgentCLI`/
+  `Toggle+Routes` 的小幅波动属 AX/前台窗守卫的环境抖动，按文件 delta 判读。
+  B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-02 第十六轮给 `announceCompletion` 补 `config:` 重载（none/template/
+  audioFile 空路径三臂直测），并覆盖 `preview()` 生产包装器在 none 偏好下的转发；
+  删除 `SessionWindowRegistry.completedBindingCount` 死属性。
+- **第十六轮终测水位**（run `46820544379`，2026-12-02，`2b3ad22`）：行
+  **89.69%（29032/32369）**、函数 **81.50%（3750/4601）**、0 个零覆盖文件。
+  `WindowManager+Toggle` 40→33、`VoiceAnnouncementManager` 18→13、
+  `SessionWindowRegistry` 6→3；同期 `WindowManager+Finding` 14→34（+20）为
+  环境条件臂抖动，总覆盖行净 -4，非业务回归。B-env 真机通道本轮未跑，
+  如实记为「未跑」。

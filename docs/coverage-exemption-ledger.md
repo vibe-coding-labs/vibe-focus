@@ -1302,3 +1302,66 @@ B-env/C5/C7，未新增豁免类别。
 本轮仍未重跑 B-env 真机通道。剩余行全部是真实信号终止路径（C5）、模态弹窗（C2）、
 真实 Spotlight/废纸篓/Finder、AX/yabai 写与生产库写入（C7），只能在真机 E2E
 覆盖，如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第十五轮（Toggle 四路分发缝 / bind 终端判定缝 / preview 配置缝）
+
+> 本轮三处缺口都不是「分支没测」，而是「生产入口把测试挡在门外」：
+> ①`performToggleCore` 的四路 switch 直接调真实动作，注入无从下手；
+> ②`SessionWindowRegistry.bind` 的终端守卫在 CI 恒拒（测试进程不是终端），
+> created/merged/alias 编排永远走不到；③`preview()` 直接读生产偏好，
+> 注入配置就会写偏好。三处均按既有「struct 闭包 + 生产工厂 + 默认参数」模式提缝，
+> 生产调用零改动。
+
+### 本轮新增缝与直测域
+
+| 缝/域 | 覆盖分支 |
+|---|---|
+| `ToggleDispatchEnvironment` + `dispatchToggleRoute`（`RunnerToggleDispatchSeamTests`） | 四路动作唯一性与参数透传 / windowID 非空才登记冷却与审计 / 审计 eventType+mode 同源 / 生产工厂构造 smoke |
+| `bind(isTerminalPID:)`（`RunnerRegistryBindSeamTests`） | created/merged/alias 三态结局、内存+临时库持久化、事件描述、非终端拒绝臂 |
+| `preview(config:)`（`RunnerVoiceAnnouncementTests` 增补） | none 早退 / template 插值 / audioFile 未选 / audioFile 缺失回退（mock 合成器零发声） |
+
+### 第十五轮终测水位（run `46816803259`，`0f5bada`）
+
+- Sources 240 个文件、行 **89.71%（29036/32367）**、函数 **81.57%（3754/4602）**、
+  0 个零覆盖文件。
+- 确定性增量：`SessionWindowRegistry` 45→**6**、`VoiceAnnouncementManager` 50→**18**、
+  `WindowManager+Toggle` 69→**40**。`ScreenOverlayManager+Display` 47→35、
+  `AgentCLI` 10→19、`Toggle+Routes` 19→21 属环境条件臂抖动，不做回归判读。
+- 剩余行归因：Toggle 40 行 = executor 预算熔断 / 前台窗变化 / 慢 toggle 记账 /
+  toggle record 决策日志（生产 ToggleEngine 库）/ 生产工厂闭包体；
+  Registry 6 行 = init 终端分支（需真实终端 PID）/ windowNumber 缺失时的 AX 解析；
+  Voice 18 行 = llmSummary 网络请求 / audioFile 真实路径播放 / 队列完成回调。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2）。
+生产工厂闭包体与真实移动/播放只能在真机执行，如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第十六轮（announceCompletion 配置缝 / 死代码清理）
+
+> `announceCompletion` 与 preview 同源问题：直接读生产偏好导致分发臂无法注入。
+> 本轮提 `announceCompletion(payload:config:)` 重载（默认即生产偏好），并补
+> `preview()` 生产包装器的 none 早退转发；同时删除 `SessionWindowRegistry`
+> 未使用的 `completedBindingCount` 死属性。
+
+### 本轮改动
+
+- `VoiceAnnouncementManager.announceCompletion(payload:config:)`：none 早退 /
+  template 插值入队 / audioFile 空路径回退「对话完成」三臂直测（mock 合成器）。
+- `preview()` 包装器在 CI 默认 none 偏好下安全覆盖转发层（非 none 则跳过，
+  避免真实发声）。
+- 删除 `SessionWindowRegistry.completedBindingCount`（全仓零引用）。
+
+### 第十六轮终测水位（run `46820544379`，`2b3ad22`）
+
+- Sources 240 个文件、行 **89.69%（29032/32369）**、函数 **81.50%（3750/4601）**、
+  0 个零覆盖文件。
+- 确定性增量：`WindowManager+Toggle` 40→**33**、`VoiceAnnouncementManager` 18→**13**、
+  `SessionWindowRegistry` 6→**3**（死属性删除）、`Toggle+Routes` 21→19。
+  同期 `WindowManager+Finding` 14→**34**（+20）为 AX/前台窗守卫的环境条件臂抖动，
+  总覆盖行数因此净 -4，不做业务回归判读；棘轮对比按文件 delta 判读。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道。剩余行与上一轮同源：生产闭包体、真实 TTS/音频、
+真实 AX/yabai 写与生产库写入（C7），只能在真机 E2E 覆盖，如实记为「未跑」。
