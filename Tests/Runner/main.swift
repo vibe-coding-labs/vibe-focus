@@ -586,6 +586,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runCodexTestEventTests") { runCodexTestEventTests() }
         runDomain("runScriptExecutorTests") { runScriptExecutorTests() }
         runDomain("runAppDelegateInstanceTests") { runAppDelegateInstanceTests() }
+        runDomain("runAppDelegateInstanceSeamTests") { runAppDelegateInstanceSeamTests() }
         runDomain("runAppDelegateTerminateTests") { runAppDelegateTerminateTests() }
         runDomain("runAppDelegateLaunchStepTests") { runAppDelegateLaunchStepTests() }
         runDomain("runInstalledVersionTests") { runInstalledVersionTests() }

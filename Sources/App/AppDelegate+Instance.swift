@@ -4,6 +4,30 @@ import Darwin
 // Sources/App/AppDelegate+Instance.swift — B158 自 AppDelegate+MenuAndInstance.swift 按域拆出
 //（逐字搬移零行为变更）：单实例排他锁/既有实例发现/应用图标/安装位置校验/AX 授权引导。
 
+// MARK: - B348 测试缝：单实例发现 / 安装位置校验 / AX 授权提示
+
+/// 安装位置校验的决策输入与副作用集合。生产工厂逐项填入真实 Bundle/NSWorkspace/
+/// NSAlert/terminate；测试注入假闭包逐分支直测判定链，零弹窗、零重定位、零退出。
+struct InstallLocationEnvironment {
+    var bundleURL: URL
+    var expectedPaths: [String]
+    var isAllowedDevelopmentPath: (String) -> Bool
+    var fileExists: (String) -> Bool
+    var open: (URL) -> Void
+    var showAlert: (String, [String]) -> Void
+    var diagnostics: (String) -> Void
+    var terminate: () -> Void
+    var scheduleTerminate: (() -> Void) -> Void
+}
+
+/// AX 授权提示的输入与调度缝：granted 为真早退；否则按延迟调度打开系统设置。
+/// 生产工厂接 HotKeyManager 实况 + 真实主队列调度，测试注入记录假实现。
+struct AccessibilityPromptEnvironment {
+    var isGranted: Bool
+    var schedule: (Double, () -> Void) -> Void
+    var openSettings: () -> Void
+}
+
 extension AppDelegate {
 
     func acquireExclusiveLock() -> Bool {
@@ -41,11 +65,21 @@ extension AppDelegate {
             if durMs >= 50 { log("[AppDelegate] findExistingInstance slow", level: .warn, fields: ["durationMs": String(durMs)]) }
         }
         #endif
-        let currentPID = ProcessInfo.processInfo.processIdentifier
-        let bundleID = Bundle.main.bundleIdentifier
+        // B348 测试缝：输入参数化（默认即生产实况），使单实例匹配/自排除/
+        // 版本读取链可在 Runner 用真实 NSRunningApplication 直测。
+        return findExistingInstance(
+            bundleID: Bundle.main.bundleIdentifier,
+            runningApps: NSWorkspace.shared.runningApplications,
+            currentPID: ProcessInfo.processInfo.processIdentifier
+        )
+    }
 
+    func findExistingInstance(
+        bundleID: String?,
+        runningApps: [NSRunningApplication],
+        currentPID: pid_t
+    ) -> ExistingInstanceInfo? {
         if let bundleID {
-            let runningApps = NSWorkspace.shared.runningApplications
             for app in runningApps {
                 if app.bundleIdentifier == bundleID && app.processIdentifier != currentPID {
                     return ExistingInstanceInfo(
@@ -70,10 +104,19 @@ extension AppDelegate {
             ])
         }
         #endif
-        guard let icon = bundledAppIconImage() else {
+        // B348 测试缝：图标来源与落地动作参数化（默认即生产实况），
+        // 使「有图标→设置 / 无图标→早退」两臂可离线直测。
+        applyApplicationIcon(
+            icon: bundledAppIconImage(),
+            apply: { NSApp.applicationIconImage = $0 }
+        )
+    }
+
+    func applyApplicationIcon(icon: NSImage?, apply: (NSImage) -> Void) {
+        guard let icon else {
             return
         }
-        NSApp.applicationIconImage = icon
+        apply(icon)
     }
 
     func enforceExpectedInstallLocation() -> Bool {
@@ -86,34 +129,54 @@ extension AppDelegate {
             ])
         }
         #endif
-        let actualURL = Bundle.main.bundleURL
+        // B348 测试缝：Bundle 实况/预期路径/文件探测/重定位/弹框/退出全部参数化
+        //（生产默认逐项等价），判定链可在 Runner 注入假副作用逐分支直测。
+        return enforceExpectedInstallLocation(environment: InstallLocationEnvironment(
+            bundleURL: Bundle.main.bundleURL,
+            expectedPaths: expectedAppBundlePaths(),
+            isAllowedDevelopmentPath: { [self] path in isAllowedDevelopmentBundlePath(path) },
+            fileExists: { FileManager.default.fileExists(atPath: $0) },
+            open: { NSWorkspace.shared.open($0) },
+            showAlert: { [self] actual, expected in
+                showWrongLocationAlert(actual: actual, expectedPaths: expected)
+            },
+            diagnostics: { logDiagnostics($0) },
+            terminate: { NSApp.terminate(nil) },
+            scheduleTerminate: { action in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: action)
+            }
+        ))
+    }
+
+    func enforceExpectedInstallLocation(environment env: InstallLocationEnvironment) -> Bool {
+        let actualURL = env.bundleURL
         let actual = actualURL.path
         if actualURL.pathExtension != "app" {
             return true
         }
 
-        if isAllowedDevelopmentBundlePath(actual) {
+        if env.isAllowedDevelopmentPath(actual) {
             return true
         }
 
-        let expectedPaths = expectedAppBundlePaths()
+        let expectedPaths = env.expectedPaths
         guard !expectedPaths.contains(actual) else {
             return true
         }
 
         log("Unexpected app location. actual=\(actual) expected=\(expectedPaths)")
-        logDiagnostics("unexpected_location")
+        env.diagnostics("unexpected_location")
 
         for expected in expectedPaths {
-            if FileManager.default.fileExists(atPath: expected) {
-                NSWorkspace.shared.open(URL(fileURLWithPath: expected))
+            if env.fileExists(expected) {
+                env.open(URL(fileURLWithPath: expected))
                 break
             }
         }
 
-        showWrongLocationAlert(actual: actual, expectedPaths: expectedPaths)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            NSApp.terminate(nil)
+        env.showAlert(actual, expectedPaths)
+        env.scheduleTerminate {
+            env.terminate()
         }
         return false
     }
@@ -127,12 +190,24 @@ extension AppDelegate {
             if durMs >= 50 { log("[App] promptAccessibilityIfNeeded slow", level: .warn, fields: ["durationMs": String(durMs)]) }
         }
         #endif
-        guard HotKeyManager.shared.accessibilityGranted == false else {
+        // B348 测试缝：授权实况/延迟调度/设置入口参数化（默认即生产实况），
+        // 两臂（已授权早退 / 未授权调度）可离线直测，不打开真实系统设置。
+        promptAccessibilityIfNeeded(environment: AccessibilityPromptEnvironment(
+            isGranted: HotKeyManager.shared.accessibilityGranted,
+            schedule: { delay, action in
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: action)
+            },
+            openSettings: { HotKeyManager.shared.openAccessibilitySettings() }
+        ))
+    }
+
+    func promptAccessibilityIfNeeded(environment env: AccessibilityPromptEnvironment) {
+        guard env.isGranted == false else {
             return
         }
         log("Accessibility not granted; opening System Settings.")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            HotKeyManager.shared.openAccessibilitySettings()
+        env.schedule(0.4) {
+            env.openSettings()
         }
     }
 
