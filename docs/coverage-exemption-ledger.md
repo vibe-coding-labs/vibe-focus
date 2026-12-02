@@ -2064,25 +2064,26 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 ## 2026-12-03 剩余未覆盖行全量归因（第三十三轮：可测前沿清零复核）
 
 > 第三十二轮后，对全仓 122 个仍有未覆盖行的 `Sources/` 文件逐文件复核「是否存在
-> 可注入缝的纯分支」。结论：**CLI 可驱动的确定性前沿已清零**——剩余 **2807 行**
-> 全部落在 C1–C7 豁免类或真实机器通道（B-env / E2E）。本节的分类表即发布验收口径
+> 可注入缝的纯分支」。结论：**CLI 可驱动的确定性前沿已清零**——剩余行全部落在
+> C1–C7 豁免类或真实机器通道（B-env / E2E）。本节的分类表即发布验收口径
 > ③（物理不可达行逐项归因）的当前全量快照；以后每轮只更新数字，不再重复逐文件论证。
-> 文末附 122 个文件的逐文件行区间清单，可对照最新 `coverage.lcov` 直接核验。
+> 文末附逐文件行区间清单，可对照最新 `coverage.lcov` 直接核验。第三十四轮（B373）
+> 把 HotKey 真机 E2E 接入 CI 后，数字已刷新为 **121 文件 / 2728 行**（B-env 917→840）。
 
 ### 分类汇总（按未覆盖行数降序）
 
 | 类别 | 文件数 | 未覆盖行 | 代表文件（未覆盖行） | 不可测原因 / 替代验证 |
 |---|---:|---:|---|---|
-| B-env 真实通道 | 37 | 917 | `HotKeyManager+EventTap` 107、`HotKeyManager` 86、`WindowManager+MoveWindow` 60、`WindowManager+Layout` 49、`TitleEditorService+Channels` 47、`ClaudeHookServer+API` 46 | 托管 runner 无 yabai / AX / iTerm2 / 双屏；真机 E2E 需证书签名 + TCC 授权。替代：`Tests/e2e/README.md` 登记的环境变量开关用例 |
+| B-env 真实通道 | 36 | 840 | `HotKeyManager` 63、`WindowManager+MoveWindow` 60、`WindowManager+Layout` 49、`TitleEditorService+Channels` 47、`HotKeyManager+EventTap` 47、`ClaudeHookServer+API` 46 | 托管 runner 无 yabai / iTerm2 / 双屏；HotKey E2E 已接入 CI 并真实执行（AX=true）。其余真机 E2E 需证书签名 + TCC 授权。替代：`Tests/e2e/README.md` 登记的环境变量开关用例 |
 | C6 SwiftUI 渲染 | 30 | 763 | `SettingsView+ClaudeHookSection` 81、`LANSettingsView` 73、`SettingsView+AgentAccessSection` 67、`SettingsView+TerminalGridSection` 65、`SettingsView+TerminalGridActions` 47、`SettingsView+InputBubbleSection` 46 | 视图 `body` 闭包脱离渲染树求值即崩（SIGTRAP 实证）；纯决策已抽到可测类型并在 Runner 覆盖 |
 | C1 启动/菜单/单实例 | 8 | 410 | `AppDelegate` 133、`CrashSignalHandler` 89、`AppDelegate+Menu` 67、`AppDelegate+LaunchPreflight` 49、`AppDelegate+Instance` 44、`DockBadgeManager` 14 | 进程启动/菜单动作/信号安装只能真实启动执行；重入即重复起 hook server/定时器。替代：生产日常启动 + `--diagnose` 冒烟 |
 | C3 系统授权/管理 | 5 | 248 | `SpaceController+SARecoveryAdmin` 68、`WindowManager` 61、`SettingsView+PermissionsSection` 47、`SpaceController+Recovery` 38、`LoginItemManager` 34 | 会拉起系统授权弹窗/提权框；测试规范禁止触发。替代：状态机与判定纯函数已单测，真机授权流人工验收 |
-| C7 生产默认闭包/状态写入 | 13 | 193 | `ScreenIndexPreferences` 49、`InputBubbleAutoShow` 29、`WindowManager+Toggle+Routes` 21、`HookEventHandler+WindowMove+Execute` 14、`HookEventHandler+WindowResolution` 13、`HookEventHandler+WindowMove` 13 | 注入缝的 nil 分支只在生产走（真实 singleton / yabai / DB）；测试只走注入分支。替代：注入分支等价行为已锁定 |
+| C7 生产默认闭包/状态写入 | 13 | 191 | `ScreenIndexPreferences` 49、`InputBubbleAutoShow` 29、`WindowManager+Toggle+Routes` 19、`HookEventHandler+WindowMove+Execute` 14、`HookEventHandler+WindowResolution` 13、`HookEventHandler+WindowMove` 13 | 注入缝的 nil 分支只在生产走（真实 singleton / yabai / DB）；测试只走注入分支。替代：注入分支等价行为已锁定 |
 | C5 物理不可达防御臂 | 21 | 119 | `HookEventHandler+SessionStart` 52、`Support+Diagnostics` 15、`AgentCLI` 8、`HookInstaller` 5、`PerfMonitor` 4、`Doctor+InstallInventory` 4 | JSON 序列化/编码失败在合法输入下不可达；决策契约违反分支按设计不可触发。替代：纯函数真值表 + 契约断言 |
 | C2 真实模态弹窗 | 1 | 76 | `TitleEditorService` 76 | `NSAlert.runModal` 在 CLI 挂死；测试规范禁止。替代：弹窗判定分支已单测，文案真机人工核对 |
 | C4 音频 | 5 | 52 | `SettingsComponents+Audio` 28、`SoundManager` 11、`VoiceAnnouncementManager` 10、`VoiceAnnouncementManager+Queue` 2、`VoiceAnnouncementManager+LLMSummary` 1 | NSSound / AVSpeech 真实出声打扰用户。替代：选音/静默门/队列纯函数已单测，真机人工试听 |
 | E2E 真实窗口生命周期 | 2 | 29 | `ScreenOverlayManager+Rebuild` 25、`ScreenOverlayManager+Display` 4 | 需真实建窗/关窗；overlay 测试要求零窗口创建。替代：`VIBEFOCUS_OVERLAY_E2E=1` 等真机用例 |
-| **合计** | **122** | **2807** | — | — |
+| **合计** | **121** | **2728** | — | — |
 
 ### 复核方法与边界
 
@@ -2103,133 +2104,194 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
   与 `+Rebuild` 的唤醒重建/补射/可见性自审计臂。
 
 <details>
-<summary>附录：逐文件未覆盖行区间（122 文件 / 2807 行，按行数降序）</summary>
+<summary>附录：逐文件未覆盖行区间（121 文件 / 2728 行，按行数降序）</summary>
 
 | 文件 | 类别 | 未覆盖行 | 行区间 |
 |---|---|---:|---|
 | `App/AppDelegate.swift` | C1 | 133 | 21-22,31-123,125-129,138-144,146-147,154-163,165-166,173-177,179-185 |
-| `HotKey/HotKeyManager+EventTap.swift` | B-env | 107 | 10-11,20-88,110,141-142,160-168,170-178,205-219 |
 | `Support/CrashSignalHandler.swift` | C1 | 89 | 26-30,86-89,128-207 |
-| `HotKey/HotKeyManager.swift` | B-env | 86 | 92-93,105-106,113-137,161-162,188-189,202-203,210-211,218-219,226-227,230-232,234-235,243-246,333-334,342-346,358-362,397-398,406-413,416-421,451-452,460-465 |
 | `Settings/SettingsView+ClaudeHookSection.swift` | C6 | 81 | 32-39,62-65,70-81,85-87,92-98,113-116,123-126,145-148,167-170,189-193,214-217,246-258,261-262,267-268,274-278 |
 | `TitleEditor/TitleEditorService.swift` | C2 | 76 | 179-254 |
 | `Settings/LANSettingsView.swift` | C6 | 73 | 28-33,59-60,97-100,113-118,171-172,222-223,228-232,248-257,306-317,322-335,355-356,366-373 |
 | `Space/SpaceController+SARecoveryAdmin.swift` | C3 | 68 | 20-21,31-70,78-103 |
-| `App/AppDelegate+Menu.swift` | C1 | 67 | 19-26,95-96,121-123,131,164-167,169-174,176-181,183-188,191-198,200-213,215-216,223-226,228-230 |
 | `Settings/SettingsView+AgentAccessSection.swift` | C6 | 67 | 92-95,99-114,118-121,125-140,164-172,178-184,190-200 |
+| `App/AppDelegate+Menu.swift` | C1 | 67 | 19-26,95-96,121-123,131,164-167,169-174,176-181,183-188,191-198,200-213,215-216,223-226,228-230 |
 | `Settings/SettingsView+TerminalGridSection.swift` | C6 | 65 | 20-22,27-29,33-38,48-52,83,117-157,173-175,265-267 |
+| `HotKey/HotKeyManager.swift` | B-env | 63 | 92-93,133-136,161-162,188-189,202-203,210-211,218-219,226-227,230-232,234-235,243-246,333-334,342-346,358-362,397-398,406-413,416-421,451-452,460-465 |
 | `Window/WindowManager.swift` | C3 | 61 | 105-127,145-166,177-192 |
 | `Window/WindowManager+MoveWindow.swift` | B-env | 60 | 75-76,78-81,107-110,224,256-258,278,311-315,382-383,591-593,599-601,604-617,700-717 |
 | `Hook/HookEventHandler+SessionStart.swift` | C5 | 52 | 150-157,199-210,242-264,271-272,277-283 |
-| `App/AppDelegate+LaunchPreflight.swift` | C1 | 49 | 55-103 |
-| `Overlay/ScreenIndexPreferences.swift` | C7 | 49 | 107-138,164-165,174-175,266-278 |
 | `Window/WindowManager+Layout.swift` | B-env | 49 | 50-52,78-79,95-100,111-112,132-134,166-167,173-181,203-204,215-216,230-231,239,268-276,316-321 |
-| `Settings/SettingsView+PermissionsSection.swift` | C3 | 47 | 25-26,39-40,44,48-50,55,72-78,103-104,126-127,132-133,152-153,190-207,211-212,216-217,221 |
-| `Settings/SettingsView+TerminalGridActions.swift` | C6 | 47 | 30-32,35-37,52-55,69,83-84,88-89,93-96,106-113,165-166,183-189,221-231 |
+| `Overlay/ScreenIndexPreferences.swift` | C7 | 49 | 107-138,164-165,174-175,266-278 |
+| `App/AppDelegate+LaunchPreflight.swift` | C1 | 49 | 55-103 |
 | `TitleEditor/TitleEditorService+Channels.swift` | B-env | 47 | 99-100,199-212,224-225,229-256,261 |
-| `Hook/ClaudeHookServer+API.swift` | B-env | 46 | 24-30,119,123,266-277,292,301-305,313-318,332,347,349,359,364-371,377 |
+| `Settings/SettingsView+TerminalGridActions.swift` | C6 | 47 | 30-32,35-37,52-55,69,83-84,88-89,93-96,106-113,165-166,183-189,221-231 |
+| `Settings/SettingsView+PermissionsSection.swift` | C3 | 47 | 25-26,39-40,44,48-50,55,72-78,103-104,126-127,132-133,152-153,190-207,211-212,216-217,221 |
+| `HotKey/HotKeyManager+EventTap.swift` | B-env | 47 | 21-25,36-60,65-69,76-80,110,141-142,215-218 |
 | `Settings/SettingsView+InputBubbleSection.swift` | C6 | 46 | 62-63,74-81,86-96,111-112,126-127,144-145,159-160,179-182,196-197,221-222,246-247,261-262,277-278,287-289 |
+| `Hook/ClaudeHookServer+API.swift` | B-env | 46 | 24-30,119,123,266-277,292,301-305,313-318,332,347,349,359,364-371,377 |
 | `HotKey/HotKeyManager+Monitors.swift` | B-env | 45 | 29-30,36-38,142-149,175,201,217-221,237-241,257-262,280-293 |
 | `App/AppDelegate+Instance.swift` | C1 | 44 | 131-132,136-139,173-174,182-190,210,239-243,258-278 |
-| `Window/WindowManager+Toggle.swift` | B-env | 40 | 91-96,108-113,115-116,198-199,240-252,300-301,303-305,307-310,318-319 |
-| `Settings/SettingsView+CodexSection.swift` | C6 | 38 | 39-42,47-57,87-88,93-94,99-100,171-181,192-193,204-205,215-216 |
 | `Space/SpaceController+Recovery.swift` | C3 | 38 | 14-16,23-38,194-212 |
+| `Settings/SettingsView+CodexSection.swift` | C6 | 38 | 39-42,47-57,87-88,93-94,99-100,171-181,192-193,204-205,215-216 |
 | `Window/WindowManager+MoveWindow+AXDirect.swift` | B-env | 37 | 90-92,156-166,172-173,187-189,200,223-224,233-242,270-273,300 |
 | `TerminalGrid/TerminalGridController+Automation.swift` | B-env | 36 | 145-152,210,216-217,221,225,229,237-238,344-347,356-364,367-373 |
-| `App/LoginItemManager.swift` | C3 | 34 | 57,90-95,99-103,135-136,146-161,163-166 |
-| `Hook/UserNotificationPoster.swift` | B-env | 34 | 33-66 |
+| `Window/WindowManager+Finding.swift` | B-env | 34 | 73-77,80-85,95-114,161-162,181 |
 | `Settings/SettingsView+HookTest.swift` | C6 | 34 | 46-74,101-102,116-117,140 |
+| `Hook/UserNotificationPoster.swift` | B-env | 34 | 33-66 |
+| `App/LoginItemManager.swift` | C3 | 34 | 57,90-95,99-103,135-136,146-161,163-166 |
+| `Window/WindowManager+Toggle.swift` | B-env | 33 | 91-96,108-113,115-116,241-248,300-301,303-305,307-310,318-319 |
 | `Window/WindowManager+AXWrite.swift` | B-env | 33 | 112-113,178-181,190-191,215-226,246,261-271,289 |
 | `TerminalGrid/TerminalGridController+SpaceDelivery.swift` | B-env | 31 | 82-85,91-92,100-103,120-121,127-130,136,143-146,152-155,161-166 |
 | `Window/WindowManager+Restore.swift` | B-env | 30 | 51,85-90,105-127 |
+| `TerminalGrid/TerminalGridController+TargetResolve.swift` | B-env | 29 | 19,42-47,63,71-90,106 |
 | `Bubble/InputBubbleAutoShow.swift` | C7 | 29 | 183-187,189-194,199-201,234,238,242,250,259-260,266-267,271,311-313,322,324-325 |
-| `TerminalGrid/TerminalGridController+TargetResolve.swift` | B-env | 29 | 21-22,42-47,63,71-90 |
 | `Settings/SettingsComponents+Audio.swift` | C4 | 28 | 59-69,91,97-98,103-104,116-127 |
 | `Settings/SettingsView+LayoutSection.swift` | C6 | 26 | 31-38,62-64,86-91,95-103 |
 | `Overlay/ScreenOverlayManager+Rebuild.swift` | E2E | 25 | 41-42,54-55,72-86,134-139 |
-| `Settings/SettingsView+OverlaySection.swift` | C6 | 24 | 112-115,141-144,170-173,199-202,227-230,247-250 |
 | `Settings/SettingsView+WorkspaceSection.swift` | C6 | 24 | 23-24,47-55,59-60,83-91,105-106 |
-| `Hook/ClaudeHookServer.swift` | B-env | 23 | 34-40,93-97,101-111 |
+| `Settings/SettingsView+OverlaySection.swift` | C6 | 24 | 112-115,141-144,170-173,199-202,227-230,247-250 |
 | `Settings/SettingsUI.swift` | C6 | 23 | 330-337,339-346,348-354 |
-| `Settings/SettingsView+Installations.swift` | C6 | 22 | 31-38,40-46,48-54 |
+| `Hook/ClaudeHookServer.swift` | B-env | 23 | 34-40,93-97,101-111 |
 | `Settings/SettingsView+TerminalGridSnapshots.swift` | C6 | 22 | 15-22,63-65,70-76,81-82,86-87 |
-| `Window/WindowManager+Toggle+Routes.swift` | C7 | 21 | 58-60,62-65,72-75,78-79,81-88 |
-| `Bubble/InputBubbleHistoryPanel.swift` | C6 | 20 | 97-99,101-110,112,299-300,375-378 |
-| `Overlay/ScreenOverlayManager+Signal.swift` | B-env | 20 | 31-37,64-76 |
+| `Settings/SettingsView+Installations.swift` | C6 | 22 | 31-38,40-46,48-54 |
 | `TitleEditor/TitleEditorService+TTYWriter.swift` | B-env | 20 | 29-38,64,76-78,113-118 |
-| `Settings/ScreenMinimapView.swift` | C6 | 19 | 19,106-111,176-181,185-190 |
+| `Overlay/ScreenOverlayManager+Signal.swift` | B-env | 20 | 31-37,64-76 |
+| `Bubble/InputBubbleHistoryPanel.swift` | C6 | 20 | 97-99,101-110,112,299-300,375-378 |
+| `Window/WindowManager+Toggle+Routes.swift` | C7 | 19 | 58-60,62-65,72-75,81-88 |
 | `Settings/SettingsView+SessionLists.swift` | C6 | 19 | 54-56,63-74,110-113 |
-| `Bubble/InputBubbleController+Panel.swift` | C6 | 18 | 62-63,65-66,68-69,77-78,87-88,111-112,115-116,118-119,122-123 |
+| `Settings/ScreenMinimapView.swift` | C6 | 19 | 19,106-111,176-181,185-190 |
 | `Settings/SettingsView+SoundAntiDisturb.swift` | C6 | 18 | 56-61,74-79,99-104 |
+| `Bubble/InputBubbleController+Panel.swift` | C6 | 18 | 62-63,65-66,68-69,77-78,87-88,111-112,115-116,118-119,122-123 |
 | `Space/NativeSpaceBridge.swift` | B-env | 17 | 25-39,53-54 |
+| `Window/WindowManager+AXRead.swift` | B-env | 16 | 40,60,80,108-114,178-182,188 |
 | `TerminalGrid/TerminalGridController.swift` | B-env | 16 | 78-79,82-85,88-92,95-97,106-107 |
 | `Support/Support+Diagnostics.swift` | C5 | 15 | 65-66,68-69,90-91,97-98,122,138-139,145-146,148-149 |
-| `App/DockBadgeManager.swift` | C1 | 14 | 11,51-53,67-71,79-83 |
 | `Hook/HookEventHandler+WindowMove+Execute.swift` | C7 | 14 | 107-112,126-133 |
-| `Window/WindowManager+AXRead.swift` | B-env | 14 | 60,108-114,178-182,188 |
-| `Window/WindowManager+Finding.swift` | B-env | 14 | 73-77,80-85,161-162,181 |
-| `Hook/HookEventHandler+WindowMove.swift` | C7 | 13 | 193-203,262-263 |
-| `Hook/HookEventHandler+WindowResolution.swift` | C7 | 13 | 92-102,105,109 |
-| `Overlay/ScreenOverlayManager+Refresh.swift` | B-env | 13 | 83,152-156,190-191,212-214,225-226 |
-| `Settings/SettingsComponents+Shortcuts.swift` | C6 | 13 | 25-28,62-64,143-148 |
-| `Space/CoordinateKit+Screen.swift` | B-env | 13 | 24,41,78,173-176,186-191 |
+| `App/DockBadgeManager.swift` | C1 | 14 | 11,51-53,67-71,79-83 |
 | `Window/WindowManager+TerminalContext.swift` | B-env | 13 | 86-89,130,136-137,161-162,184-185,205-206 |
-| `Hook/HookEventHandler.swift` | C7 | 12 | 139-140,148-149,160-161,182-186,205 |
-| `Hook/SessionActivityTracker.swift` | C7 | 12 | 75-80,123-127,168 |
-| `Settings/SettingsComponents.swift` | C6 | 12 | 18,53-54,97-98,102-103,108-112 |
+| `Space/CoordinateKit+Screen.swift` | B-env | 13 | 24,41,78,173-176,186-191 |
+| `Settings/SettingsComponents+Shortcuts.swift` | C6 | 13 | 25-28,62-64,143-148 |
+| `Overlay/ScreenOverlayManager+Refresh.swift` | B-env | 13 | 83,152-156,190-191,212-214,225-226 |
+| `Hook/HookEventHandler+WindowResolution.swift` | C7 | 13 | 92-102,105,109 |
+| `Hook/HookEventHandler+WindowMove.swift` | C7 | 13 | 193-203,262-263 |
 | `Settings/SettingsView+SoundProjectRules.swift` | C6 | 12 | 15-17,42-43,79-84,93 |
+| `Settings/SettingsComponents.swift` | C6 | 12 | 18,53-54,97-98,102-103,108-112 |
+| `Hook/SessionActivityTracker.swift` | C7 | 12 | 75-80,123-127,168 |
+| `Hook/HookEventHandler.swift` | C7 | 12 | 139-140,148-149,160-161,182-186,205 |
 | `App/SoundManager.swift` | C4 | 11 | 19-22,165-166,396,401,421-423 |
-| `App/VoiceAnnouncementManager.swift` | C4 | 10 | 153,173-179,227,238 |
-| `Bubble/InputBubbleController+History.swift` | C6 | 10 | 14-21,28-29 |
 | `Bubble/InputBubbleController+Submission.swift` | C7 | 10 | 10-14,81,274-277 |
-| `HotKey/HotKeyManager+CarbonHotKey.swift` | B-env | 9 | 50-58 |
-| `Bubble/InputBubbleController.swift` | C7 | 8 | 185-186,230-231,243-244,257-258 |
-| `Settings/SettingsComponents+Navigation.swift` | C6 | 8 | 22,26,38-42,116 |
-| `Support/AgentCLI.swift` | C5 | 8 | 151,301,385-386,405-406,424-425 |
+| `Bubble/InputBubbleController+History.swift` | C6 | 10 | 14-21,28-29 |
+| `App/VoiceAnnouncementManager.swift` | C4 | 10 | 153,173-179,227,238 |
 | `Window/WindowManager+MoveWindow+PostMove.swift` | B-env | 8 | 52,94-98,119-120 |
-| `App/AppDelegate+Sigterm.swift` | C1 | 7 | 17-23 |
+| `Support/AgentCLI.swift` | C5 | 8 | 151,301,385-386,405-406,424-425 |
+| `Settings/SettingsComponents+Navigation.swift` | C6 | 8 | 22,26,38-42,116 |
+| `Bubble/InputBubbleController.swift` | C7 | 8 | 185-186,230-231,243-244,257-258 |
 | `Settings/SettingsWindowController.swift` | C1 | 7 | 60-62,141-142,146-147 |
-| `Settings/SettingsView+SoundSection.swift` | C6 | 6 | 46-51 |
-| `Window/WindowManager+Toggle+Decision.swift` | B-env | 6 | 145-149,169 |
+| `App/AppDelegate+Sigterm.swift` | C1 | 7 | 17-23 |
 | `Window/WindowStateStore+Database.swift` | C7 | 6 | 264-266,275-277 |
+| `Window/WindowManager+Toggle+Decision.swift` | B-env | 6 | 145-149,169 |
+| `Settings/SettingsView+SoundSection.swift` | C6 | 6 | 46-51 |
 | `Hook/HookInstaller.swift` | C5 | 5 | 50-51,88,253,322 |
-| `Bubble/InputBubbleHistoryPanelViews.swift` | C6 | 4 | 17,52,176,223 |
-| `Hook/HookScriptGenerator.swift` | C5 | 4 | 338-339,352,367 |
-| `Overlay/ScreenOverlayManager+Display.swift` | E2E | 4 | 132-134,273 |
-| `Settings/SettingsView+HotKeySection.swift` | C6 | 4 | 36-37,41-42 |
-| `Space/YabaiClient.swift` | B-env | 4 | 69-70,82-83 |
-| `Support/Doctor+InstallInventory.swift` | C5 | 4 | 83,123,129-130 |
-| `Support/PerfMonitor.swift` | C5 | 4 | 197,223-225 |
 | `Window/WindowManager+ScreenPosition.swift` | B-env | 4 | 33,52,56-57 |
-| `App/VoiceAnnouncementManager+Persistence.swift` | C5 | 3 | 24-26 |
-| `Hook/RemoteSpoolDrain.swift` | C7 | 3 | 225-226,477 |
-| `Settings/GridSnapshotWidgets.swift` | C6 | 3 | 73,77-78 |
-| `Settings/SettingsView+VoiceAnnouncementSection.swift` | C6 | 3 | 126-128 |
-| `Space/SpaceController.swift` | B-env | 3 | 128-129,132 |
-| `Support/CrashContextRecorder+IO.swift` | C5 | 3 | 116-117,202 |
-| `Support/Support.swift` | C5 | 3 | 115,177,231 |
+| `Support/PerfMonitor.swift` | C5 | 4 | 197,223-225 |
+| `Support/Doctor+InstallInventory.swift` | C5 | 4 | 83,123,129-130 |
+| `Space/YabaiClient.swift` | B-env | 4 | 69-70,82-83 |
+| `Settings/SettingsView+HotKeySection.swift` | C6 | 4 | 36-37,41-42 |
+| `Overlay/ScreenOverlayManager+Display.swift` | E2E | 4 | 132-134,273 |
+| `Hook/HookScriptGenerator.swift` | C5 | 4 | 338-339,352,367 |
+| `Bubble/InputBubbleHistoryPanelViews.swift` | C6 | 4 | 17,52,176,223 |
 | `Window/WindowManager+WindowQuery.swift` | C7 | 3 | 38-40 |
-| `Api/MCPRegistration.swift` | C5 | 2 | 185,210 |
-| `App/VoiceAnnouncementManager+Queue.swift` | C4 | 2 | 92-93 |
-| `Bubble/InputBubbleViews.swift` | C6 | 2 | 172-173 |
-| `Hook/ClaudeHookServer+Request.swift` | B-env | 2 | 156-157 |
-| `Hook/CodexHookInstaller.swift` | C5 | 2 | 177,215 |
-| `Hook/SessionWindowRegistry.swift` | B-env | 2 | 109-110 |
-| `SessionRestore/SessionRestoreController.swift` | B-env | 2 | 319,346 |
-| `SessionRestore/SessionRestoreExecutor.swift` | B-env | 2 | 218-219 |
-| `SessionRestore/SessionRestoreStore.swift` | C5 | 2 | 96-97 |
-| `Support/AXSelfHeal.swift` | C5 | 2 | 51-52 |
-| `Support/CGWindowEntry.swift` | C5 | 2 | 51,83 |
-| `Support/Doctor.swift` | C5 | 2 | 225-226 |
+| `Support/Support.swift` | C5 | 3 | 115,177,231 |
+| `Support/CrashContextRecorder+IO.swift` | C5 | 3 | 116-117,202 |
+| `Space/SpaceController.swift` | B-env | 3 | 128-129,132 |
+| `Settings/SettingsView+VoiceAnnouncementSection.swift` | C6 | 3 | 126-128 |
+| `Settings/GridSnapshotWidgets.swift` | C6 | 3 | 73,77-78 |
+| `Hook/RemoteSpoolDrain.swift` | C7 | 3 | 225-226,477 |
+| `App/VoiceAnnouncementManager+Persistence.swift` | C5 | 3 | 24-26 |
 | `TerminalGrid/TerminalGridStore.swift` | C5 | 2 | 142-143 |
-| `Api/AgentSettingsCatalog.swift` | C5 | 1 | 306 |
-| `App/VoiceAnnouncementManager+LLMSummary.swift` | C4 | 1 | 163 |
-| `Bubble/MarkdownLiveRenderPlan.swift` | C5 | 1 | 215 |
-| `Space/SpaceController+Switch.swift` | B-env | 1 | 156 |
-| `Support/FrameWriteExecutor.swift` | C5 | 1 | 211 |
-| `Toggle/ToggleEngine+Restore+Stages.swift` | C5 | 1 | 205 |
+| `Support/Doctor.swift` | C5 | 2 | 225-226 |
+| `Support/CGWindowEntry.swift` | C5 | 2 | 51,83 |
+| `Support/AXSelfHeal.swift` | C5 | 2 | 51-52 |
+| `SessionRestore/SessionRestoreStore.swift` | C5 | 2 | 96-97 |
+| `SessionRestore/SessionRestoreExecutor.swift` | B-env | 2 | 218-219 |
+| `SessionRestore/SessionRestoreController.swift` | B-env | 2 | 319,346 |
+| `Hook/SessionWindowRegistry.swift` | B-env | 2 | 109-110 |
+| `Hook/CodexHookInstaller.swift` | C5 | 2 | 177,215 |
+| `Hook/ClaudeHookServer+Request.swift` | B-env | 2 | 156-157 |
+| `Bubble/InputBubbleViews.swift` | C6 | 2 | 172-173 |
+| `App/VoiceAnnouncementManager+Queue.swift` | C4 | 2 | 92-93 |
+| `Api/MCPRegistration.swift` | C5 | 2 | 185,210 |
 | `Window/WindowManager+WindowResolution.swift` | B-env | 1 | 117 |
-
-合计 122 个文件 / 2807 行。
+| `Toggle/ToggleEngine+Restore+Stages.swift` | C5 | 1 | 205 |
+| `Support/FrameWriteExecutor.swift` | C5 | 1 | 211 |
+| `Space/SpaceController+Switch.swift` | B-env | 1 | 156 |
+| `Bubble/MarkdownLiveRenderPlan.swift` | C5 | 1 | 215 |
+| `App/VoiceAnnouncementManager+LLMSummary.swift` | C4 | 1 | 163 |
+| `Api/AgentSettingsCatalog.swift` | C5 | 1 | 306 |
+合计 121 个文件 / 2728 行。
 
 </details>
+
+## 2026-12-03 覆盖率收口第三十四轮（B373：HotKey 真机 E2E 接入 CI 逐域通道）
+
+> 第三十三轮把 `HotKeyManager(+EventTap/+CarbonHotKey/+Monitors)` 整块归入 B-env
+> 「无自托管 Mac，真机 E2E 不可跑」。本轮复核 `Tests/e2e/README.md` 的前置矩阵：
+> 10 个 `*_E2E` 开关中只有 `VIBEFOCUS_HOTKEY_E2E` **不依赖 yabai / iTerm2 / 双屏**——
+> 它只用进程内 Carbon `RegisterEventHotKey`、`NSEvent` monitor、`CGEvent.tapCreate`
+> 与合成事件路由。托管 macOS runner 实测 AX 探针 `axTrusted=true`、
+> `CGEventTap enabled successfully`，该通道在 CI 可真实执行；其余 9 个域的前置
+> （真实终端/多屏/yabai/存活 claude 会话）在托管 runner 上仍不满足，保持关闭。
+
+### 接线与断言
+
+| 变更 | 覆盖分支 |
+|---|---|
+| `scripts/coverage_test_runner.sh` | 新增 `HOTKEY_E2E_DOMAINS=runHotKeyRealMachineE2E`，逐域进程注入 `VIBEFOCUS_HOTKEY_E2E=1`；E2E 互斥锁回收条件纳入热键域。其余 9 个 E2E 域保持关闭 |
+| `RunnerHotKeyRealMachineTests` A2 | 二次 `registerHotKey()`：真实「先注销旧 ref 再注册」路径 |
+| 同文件 E 段 | 强制 `accessibilityStatus=true` 后真实 `setupCGEventTap()`（CI 上真实建成 tap）；真实 tap 在位时 `reenableEventTap()` 自愈成功臂（`tapEnable` + `tapIsEnabled` + 记录） |
+| 同文件 G 段 | 生产启动编排 `setup()`：`refreshAccessibilityStatus → setupCGEventTap → installHandlerIfNeeded → registerHotKey 全家族 → tap/monitor 二选一`，随后全量清场 |
+| `runHotKeyOfflineRouteTests` A2 | 合成 CGEvent 命中主键/摆位键：`handleCGEvent` 消费路由 + 异步闭包；in-flight 闸门拦截，泵主队列 0.5s，零搬窗、零 beep |
+
+安全边界：注册即系统级生效——全部断言同方法内同步完成、立即全家族注销，暴露窗
+<100ms；不做真实键击注入（README 红线③）。离线域合成事件被 in-flight 闸门拦截，
+主键臂同时刷新 `lastToggleTriggeredAt` 防看门狗 120s 强放。
+
+定向 run `46953057702`（domains=runHotKeyRealMachineE2E）日志实证：
+`Install hotkey handler status: 0`、`Register hotkey ⌃Q status: 0`、
+`Registered title editor Carbon hotkey Ctrl+T`、`Registered input bubble Carbon hotkey ⌃X`、
+`CGEventTap enabled successfully`、`HotKey setup start axTrusted=true`，断言全 PASS。
+
+### 第三十四轮终测水位（run `46954756048`，`19f21b4`）
+
+- Sources 241 个文件、行 **91.62%（29812/32540）**、函数 **81.66%（3829/4689）**、
+  0 个零覆盖文件。
+- 相对第三十二轮（29733/32540，91.37%）净 **+79 行**：确定性 **+92**
+  （`HotKeyManager+EventTap` 84→**144**：`setupCGEventTap` 全段、主键/摆位命中
+  路由与真实 tap reenable 成功臂；`HotKeyManager` 241→**264**：`setup()` 生产
+  启动编排；`HotKeyManager+CarbonHotKey` 236→**245**：生产
+  `RegisterEventHotKey` 闭包，文件行覆盖达 **100%**），环境抖动 **−13**
+  （`WindowManager+Finding` 201→**181**、`WindowManager+AXRead` 86→**84**，
+  另 `WindowManager+Toggle` 237→**244**、`WindowManager+Toggle+Routes`
+  303→**305**）。
+- 函数净 **+5**：确定性 **+11**（`HotKeyManager+CarbonHotKey` 26→**31**、
+  `HotKeyManager+EventTap` 6→**11**、`HotKeyManager` 40→**41**），环境抖动
+  **−6**（`TerminalGridController+TargetResolve` 27→**24**、
+  `WindowManager+Toggle` 18→**14**、`WindowManager+AXRead` 10→**9**，另
+  `WindowManager+Toggle+Routes` 23→**25**）。
+- 全量 run 共 **25** 条 FAIL（394 域、5810 过），全部为已归因环境性断言
+  （yabai 探测/space 查询/真实终端 comm 的 bind149 与 registry 组/overlay 查询/
+  perf A7/hookDispatch/pipeline verifyNoAXWindow）；第三十二轮的两条
+  `pipeline: blind` 粘贴落定计时抖动断言本轮 PASS。HotKey 真机 E2E
+  **15 checks, 15 passed, 0 failed**（含二次注册、真实 tap reenable 自愈、
+  `setup()` 编排与清场归零）。
+- 分母 32540 不变（本轮只改测试与脚本，零新增可计数行）。
+
+### B-env 通道状态（诚实声明，更新第三十一/三十二轮记录）
+
+- 已执行：`VIBEFOCUS_HOTKEY_E2E=1`（托管 runner，AX=true，真实 Carbon 注册与
+  CGEventTap 创建）。
+- 仍未执行：`SIZE/FLOATSETTLE/GRID_SPACE/GRID_TARGET/GRID/SESSION_RESTORE/AXWRITE/
+  TITLE/OVERLAY` 九个域——前置为真实 iTerm2/Terminal、双屏、yabai、存活 claude
+  会话；托管 runner 不满足，且仓库无自托管 macOS runner（`gh api .../actions/runners`
+  total_count=0，本机 ssh config 无 macOS 主机）。

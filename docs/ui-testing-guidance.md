@@ -416,3 +416,14 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
 - 2026-12-03 第三十三轮（全量归因）：可测前沿清零复核——122 个仍有未覆盖行的
   文件、2807 行全部归入 C1–C7/B-env/E2E，逐文件行区间附录见
   `docs/coverage-exemption-ledger.md` 末节。
+- 2026-12-03 第三十四轮（B373）把 HotKey 真机 E2E 接入 CI 逐域通道：
+  `VIBEFOCUS_HOTKEY_E2E` 是 10 个 E2E 开关中唯一不依赖 yabai/iTerm2/双屏的用例；
+  托管 runner 实测 AX=true、真实 `CGEvent.tapCreate` 成功。E2E 补二次注册、真实
+  tap reenable 自愈、生产 `setup()` 编排；离线域补 `handleCGEvent` 主键/摆位命中
+  （in-flight 闸门拦截，零搬窗零 beep）。其余 9 个 E2E 域前置不满足，保持关闭。
+- **第三十四轮终测水位**（run `46954756048`，2026-12-03，`19f21b4`）：行
+  **91.62%（29812/32540）**、函数 **81.66%（3829/4689）**、0 个零覆盖文件。
+  相对第三十二轮净 +79 行 = 确定性 +92 行（`HotKeyManager+EventTap` 84→144、
+  `HotKeyManager` 241→264、`HotKeyManager+CarbonHotKey` 236→245 达 100%）
+  − 环境抖动 13 行；函数净 +5（确定性 +11 − 抖动 6）；HotKey 真机 E2E
+  15 checks 全 PASS；25 条 FAIL 均为已归因环境性断言。
