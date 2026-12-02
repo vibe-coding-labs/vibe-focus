@@ -42,6 +42,20 @@ extension RunnerHarness {
         check("spaceLocal: isEnabled=false 时查询路径直接 nil（不 fork yabai）",
               controller.displayLocalSpaceIndex(forGlobalSpaceIndex: 1, displayIndex: 1) == nil)
 
+        // ===== B366：runProcess 注入缝（processRunnerOverride，零 fork） =====
+        // 生产恒 nil 走真实 ShellRunner；注入非 nil 时 runProcess 直接返回替身结果。
+        let savedOverride = controller.processRunnerOverride
+        defer { controller.processRunnerOverride = savedOverride }
+        controller.processRunnerOverride = { executable, arguments in
+            YabaiClient.YabaiResult(
+                exitCode: 7,
+                stdout: "vf-\(executable)-\(arguments.joined(separator: ","))",
+                stderr: "")
+        }
+        let seamResult = controller.runProcess(executable: "/usr/bin/true", arguments: ["--probe"])
+        check("spaceLocal: runProcess 注入缝返回替身结果（零 fork）",
+              seamResult?.exitCode == 7 && seamResult?.stdout == "vf-/usr/bin/true---probe")
+
         // MARK: YabaiClient 查找链（只读 shell fork；断言只锁路径形态）
         if let viaShell = YabaiClient.findViaUserShell() {
             check("yabaiFind: 用户 shell 查找返回绝对路径",

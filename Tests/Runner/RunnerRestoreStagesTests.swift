@@ -58,6 +58,25 @@ extension RunnerHarness {
                   && ch.calls.contains("focus") && ch.calls.contains("refocus"))
         }
 
+        // ===== A3. 拓扑不可用回退旧路径 + sourceYabaiDisp=0 → noContext（B366）=====
+        // FakeRestoreChannels 默认 spaceTopology=.unavailable → resolver 返回 nil →
+        // 逐字回退旧路径；record 有 sourceSpace 但缺屏号 → sourceSpacePreSwitch 判 noContext，
+        // spaceExact 保持 nil（不谎报精确）、targetDisplay 置 nil。
+        do {
+            let legacyRecord = ToggleRecord(
+                windowID: 42, pid: 1, bundleIdentifier: "test", appName: "t",
+                origFrame: CGRect(x: 100, y: 100, width: 400, height: 300),
+                sourceSpace: 1, sourceDisplay: 0, sourceYabaiDisp: 0, sourceDispSpace: 0,
+                targetFrame: CGRect(x: 100, y: 100, width: 400, height: 300),
+                targetDisplay: 1, toggledAt: Date(), sessionID: nil, reason: "manual")
+            let ch = FakeRestoreChannels(canControlSpaces: true, currentSpace: 2)
+            let ctx = ToggleEngine.performSourcePreSwitch(
+                record: legacyRecord, channels: ch, windowID: 42, trace: "b366-legacy-nocontext")
+            check("restoreStage: 拓扑不可用 + 缺屏号 → noContext 不谎报精确",
+                  ctx.spaceExact == nil && ctx.targetSpace == 1 && ctx.targetDisplay == nil
+                  && ctx.spaceTopology == "unavailable")
+        }
+
         // ===== B. performFloatDetachAndFrameMove：windowInfo=nil 短路 / 有信息走 float+move =====
         do {
             let ch = FakeRestoreChannels(canControlSpaces: true, currentSpace: 1)
