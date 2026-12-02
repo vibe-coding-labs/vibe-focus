@@ -5,8 +5,8 @@ import Foundation
 
 // Tests/Runner/RunnerBubbleLifecycleArmTests.swift — B331：气泡生命周期收尾臂直测。
 // 面板用 builtPanel() 离屏构建（不 makeKey / 不 orderFront），草稿与历史用唯一
-// windowID 逐条清理；不写生产偏好源（Runner 独立 defaults 域）；除 UI 门控块内
-// 一次 F19 真实投递（CGKeyEventPoster 通道，与 finale 域同款）外不投真实键击。
+// windowID 逐条清理；不写生产偏好源（Runner 独立 defaults 域）；全程零真实键击
+// （真实 F19 投递只在最后执行的 finale 域做，避免 HID 事件清零系统空闲计时）。
 // 覆盖：编辑实时落草稿、doCommandBy 放行/关闭、拖动落账+跟随基线、语音让位巡检、
 // 点击监视器幂等、激活复查 giveUp、前台重试 abort、跟随拍目标进程消失、脏文本 dismiss、
 // SIGTERM 草稿、尺寸偏好广播 relayout、提交链（盲等/AX 验证降级两路，mock 键击）。
@@ -415,10 +415,10 @@ extension RunnerHarness {
             check("bubbleArm: 收尾恢复此前可见的设置窗", controller.settingsWasVisible == false)
             // 恢复动作会 orderFront 真设置窗；测试现场立刻收起，避免真机上闪窗。
             SettingsWindowController.shared.window?.orderOut(nil)
-            // 17e. CGKeyEventPoster 真实投递通道（F19 无副作用键位；与 finale 域同款）。
-            CGKeyEventPoster().post(keyCode: CGKeyCode(kVK_F19), flags: [], keyDown: true)
-            CGKeyEventPoster().post(keyCode: CGKeyCode(kVK_F19), flags: [], keyDown: false)
-            check("bubbleArm: CGKeyEventPoster 真实投递通道（F19 无副作用）", true)
+            // 真实键击投递（CGKeyEventPoster 的 F19 安全键位）只放在最后执行的
+            // finale 域：HID 事件会把系统「用户最近输入」时间清零，导致本域之后的
+            // UI 域（BubbleLifecyclePanel/BubbleHistoryPanelController 等）误走
+            // 「用户活跃期诚实跳过」分支（2026-12-02 覆盖率 run 实测）。
             // 17f. 生产前台探测臂：不注入 provider，走 NSWorkspace 真实读取（CI 下前台
             //     多为 Runner/Finder → 非终端 beep 拒绝；真机若恰为终端则捕获后立即关闭）。
             var realSummonBeeps = 0
