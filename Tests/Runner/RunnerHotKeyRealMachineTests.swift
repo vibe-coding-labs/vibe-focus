@@ -131,6 +131,9 @@ extension RunnerHarness {
               manager.handlerRef != nil && manager.hotKeyRef != nil)
         unregisterAllHotKeys()
         manager.removeFallbackMonitors()
+        if let source = manager.runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        }
         if let tap = manager.eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFMachPortInvalidate(tap)
