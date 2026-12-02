@@ -18,6 +18,17 @@ struct TerminalCellCreateEnvironment {
     var placeWindow: (UInt32, CGRect, String) async -> Bool
 }
 
+/// B353 测试缝：自动拉起等待链的宿主依赖可注入（进程表快照、LS 应用解析、
+/// 应用拉起、退避睡眠）。默认 nil → 生产真实实现；Runner 注入假实现即可离线
+/// 穷尽「已就绪放行 / LS 解析失败放行 / 首轮就绪 / 等待耗尽」四臂，零真实拉起、
+/// 零真实等待。
+struct TerminalLaunchEnvironment {
+    var instances: (String) -> [(pid: pid_t, executablePath: String?)]
+    var appURL: (String) -> URL?
+    var openApplication: (URL) async -> Void
+    var sleepNanos: (UInt64) async -> Void
+}
+
 extension TerminalGridController {
 
     func runScript(_ script: String) async -> YabaiClient.YabaiResult? {
@@ -124,22 +135,36 @@ extension TerminalGridController {
     /// 目标终端未运行时自动拉起并等实例就绪（2026-09-12 用户裁定：创建网格
     /// 不该要求终端先在跑——工具的职责就是把环境备好）。仅 notRunning 拉起；
     /// 多实例/临时副本交给后续守卫的诚实拒绝链（寻址安全问题不碰）。
-    func ensureTerminalRunning(appBundleID: String, op: String) async -> Bool {
+    /// - Parameter environment: B353 注入缝；nil → 生产真实进程表/LS/拉起/睡眠。
+    func ensureTerminalRunning(
+        appBundleID: String,
+        op: String,
+        environment: TerminalLaunchEnvironment? = nil
+    ) async -> Bool {
+        let env = environment ?? TerminalLaunchEnvironment(
+            instances: { Self.terminalInstances(bundleID: $0) },
+            appURL: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) },
+            openApplication: { url in
+                _ = try? await NSWorkspace.shared.openApplication(
+                    at: url, configuration: NSWorkspace.OpenConfiguration())
+            },
+            sleepNanos: { try? await Task.sleep(nanoseconds: $0) }
+        )
         let verdict = TerminalAutomationScript.automationInstanceVerdict(
-            instances: Self.terminalInstances(bundleID: appBundleID))
+            instances: env.instances(appBundleID))
         guard TerminalAutomationScript.needsTerminalLaunch(verdict) else { return true }
-        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: appBundleID) else {
+        guard let appURL = env.appURL(appBundleID) else {
             return true  // LS 解析不到应用：维持原 notRunning 拒绝链，此处不误报
         }
         log("[TerminalGrid] terminal not running, auto-launching", fields: [
             "op": op, "bundleID": appBundleID,
         ])
-        _ = try? await NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration())
+        await env.openApplication(appURL)
         var attempt = 0
         while let delay = TerminalAutomationScript.terminalLaunchRetryDelayNanos(attempt: attempt) {
-            try? await Task.sleep(nanoseconds: delay)
+            await env.sleepNanos(delay)
             let now = TerminalAutomationScript.automationInstanceVerdict(
-                instances: Self.terminalInstances(bundleID: appBundleID))
+                instances: env.instances(appBundleID))
             if !TerminalAutomationScript.needsTerminalLaunch(now) {
                 log("[TerminalGrid] terminal launched and instance ready", fields: [
                     "op": op, "bundleID": appBundleID, "waitedAttempts": String(attempt + 1),
