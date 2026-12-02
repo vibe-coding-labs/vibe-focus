@@ -325,3 +325,12 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   相对第二十二轮净 +70 行（确定性 53 行 + 环境抖动 17 行）；
   `WindowStateStore+ToggleRecord`、`CrashContextRecorder`、`ExitJournal` 已全文件覆盖。
   剩余均为 C1–C7/B-env；B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-02 第二十四轮（B363）补 SQL step 与 Hook 写入失败臂：
+  `insertEventSync` / `saveWindowState` 在 prepare 通过、约束违例的 step 失败下
+  安全返回且零落行；helper 脚本目录不可建 / 写入失败、Claude 安装辅助脚本早退、
+  Claude/Codex 卸载只读父目录五臂。全部临时目录/临时库，零生产路径写。新增 6 条断言。
+- **第二十四轮终测水位**（run `46884368235`，2026-12-02，`c9a5d2c`）：行
+  **90.83%（29555/32538）**、函数 **81.14%（3804/4688）**、0 个零覆盖文件。
+  相对第二十三轮净 −27 行 = 确定性 +15 行 − 环境抖动 42 行；
+  `AuditLogger`、`WindowStateStore+Bindings` 已全文件覆盖。
+  剩余均为 C1–C7/B-env；B-env 真机通道本轮未跑，如实记为「未跑」。

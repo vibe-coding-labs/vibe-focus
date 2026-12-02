@@ -1631,3 +1631,46 @@ B-env/C5/C7，未新增豁免类别。
 
 本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
 如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第二十四轮（B363：SQL step 失败臂与 Hook 写入失败臂）
+
+> 延续第二十三轮的失败臂主题：`sqlite3_step` 层失败（prepare 通过、约束违例）
+> 与 Hook 安装/卸载的写入失败。全部夹具走临时目录/临时库，零生产路径写。
+> - `AuditLogger.insertEventSync`：预建同名表并追加 `req TEXT NOT NULL` 列 →
+>   INSERT 省略该列，prepare 通过、step 约束失败 → 记日志安全返回、零落行。
+> - `WindowStateStore.saveWindowState`：重建 34 列 windows 表并加 `CHECK(pid < 0)` →
+>   传 `pid: 1`，prepare 通过、step 约束失败 → 零落行。
+> - Hook 写入五臂：helper 脚本父目录不可创建（`/dev/null` 下）、helper 写入目标是
+>   目录（原子写失败）、Claude 安装 home 是普通文件（辅助脚本安装早退）、Claude 卸载
+>   父目录只读、Codex 卸载父目录只读。
+
+### 本轮新增断言
+
+| 域 | 覆盖分支 |
+|---|---|
+| `runAuditLoggerTests` | `insertEventSync` step 约束失败 → 记日志安全返回且零落行 |
+| `runStorageSweepTests` | `saveWindowState` step 约束失败（CHECK pid<0）→ 记日志安全返回且零落行 |
+| `runHookInstallSweepTests` | helper 目录不可创建 / helper 写入失败 / Claude 安装辅助脚本早退 / Claude 卸载写入失败 / Codex 卸载写入失败 |
+
+### 第二十四轮终测水位（run `46884368235`，`c9a5d2c`）
+
+- Sources 241 个文件、行 **90.83%（29555/32538）**、函数 **81.14%（3804/4688）**、
+  0 个零覆盖文件。
+- 相对第二十三轮（29582/32538，90.92%）净 **−27 行**，其中确定性 **+15**：
+  `AuditLogger` 149→**152**（全文件覆盖）、`WindowStateStore+Bindings` 233→**235**
+  （全文件覆盖）、`HookInstaller` 214→**221**、`CodexHookInstaller` 195→**198**；
+  其余 **−42** 为环境抖动（`WindowManager+Finding` 201→**181**、
+  `ScreenOverlayManager+Display` 188→**176**、`WindowManager+Toggle` 244→**237**、
+  `WindowManager+AXRead` 86→**84**、`WindowManager+Toggle+Routes` 305→**303**），
+  另 `SpaceController+Yabai` 247→**248** 为正向抖动。
+- 本轮 25 条 FAIL 均为已知环境性断言（yabai 探测/space 查询/真实终端 comm/
+  pipeline blind/hookDispatch/perf A7），与 B363 断言无关；B363 六条断言在日志中
+  逐条 PASS。
+- `HookInstaller` 剩余 5 行为序列化/UTF-8 编码恒成功臂（50-51、88、253、322，C5）；
+  `CodexHookInstaller` 剩余 2 行为序列化恒成功臂（177、215，C5）。
+- 剩余行归因不变：C1–C7 与真实 AX/yabai/iTerm2 通道（B-env）。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
+如实记为「未跑」。
