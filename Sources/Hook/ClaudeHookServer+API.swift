@@ -236,7 +236,12 @@ extension ClaudeHookServer {
     }
 
     static func buildSnapshotsBody() -> Data {
-        let snapshots = SessionRestoreController.shared.snapshotsForRefresh()
+        buildSnapshotsBody(snapshots: SessionRestoreController.shared.snapshotsForRefresh())
+    }
+
+    /// 快照列表信封（B351 测试缝）：列表来源参数化，生产包装取共享控制器；
+    /// 注入假快照直测行字段与 ISO8601 时间格式，零存储写。
+    static func buildSnapshotsBody(snapshots: [SessionRestoreSnapshot]) -> Data {
         let rows: [[String: Any]] = snapshots.map { snap in
             [
                 "id": snap.id,

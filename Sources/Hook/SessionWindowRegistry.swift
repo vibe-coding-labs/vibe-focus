@@ -42,12 +42,18 @@ final class SessionWindowRegistry: ObservableObject {
     /// 默认真身 CG 枚举；测试注入固定列表即可离线穷尽保留/清理分支。
     var windowsProvider: () -> [CGWindowEntry] = cgWindowListAll
 
-    init(store: WindowStateStore = .shared) {
+    /// - Parameter isTerminalPID: B351 测试缝：加载期终端 PID 判定注入（默认生产
+    ///   `TerminalRegistry.isTerminalPID`）。CI runner 无终端宿主 pid，注入后
+    ///   「保留有效绑定」臂可直测；非终端臂用默认判定即可触发。
+    init(
+        store: WindowStateStore = .shared,
+        isTerminalPID: (Int32) -> Bool = TerminalRegistry.isTerminalPID
+    ) {
         self.store = store
         let loaded = store.loadAllWindowStates()
         var prunedCount = 0
         for state in loaded {
-            if TerminalRegistry.isTerminalPID(state.pid) {
+            if isTerminalPID(state.pid) {
                 windowStates[state.windowID] = state
             } else {
                 store.deleteWindowState(windowID: state.windowID)
