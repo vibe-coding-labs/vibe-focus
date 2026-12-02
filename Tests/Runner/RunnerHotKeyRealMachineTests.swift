@@ -27,6 +27,18 @@ extension RunnerHarness {
         }
         LayoutPreferences.isEnabled = false
 
+        /// 全家族注销（A/B/G 共用）：真实 Carbon 注销 + 清零 ref，进程级注册不留尾。
+        func unregisterAllHotKeys() {
+            if let ref = manager.hotKeyRef { _ = UnregisterEventHotKey(ref) }
+            manager.hotKeyRef = nil
+            if let ref = manager.titleEditorHotKeyRef { _ = UnregisterEventHotKey(ref) }
+            manager.titleEditorHotKeyRef = nil
+            if let ref = manager.inputBubbleHotKeyRef { _ = UnregisterEventHotKey(ref) }
+            manager.inputBubbleHotKeyRef = nil
+            for (_, ref) in manager.layoutHotKeyRefs { _ = UnregisterEventHotKey(ref) }
+            manager.layoutHotKeyRefs.removeAll()
+        }
+
         // ===== A. Carbon 注册全家族 =====
         manager.installHandlerIfNeeded()
         check("hotkeyE2E: Carbon handler 已安装", manager.handlerRef != nil)
@@ -37,15 +49,13 @@ extension RunnerHarness {
               manager.shortcutStatusIsError == false
               && manager.shortcutStatusMessage.hasPrefix("当前快捷键"))
 
+        // ===== A2. 二次注册（B373）：覆盖「先注销旧 ref 再注册」的真实 Carbon 路径 =====
+        manager.registerHotKey()
+        check("hotkeyE2E: 二次注册后全家族仍在位",
+              manager.hotKeyRef != nil && manager.titleEditorHotKeyRef != nil)
+
         // ===== B. 立即全量注销（进程级注册不留尾）=====
-        if let ref = manager.hotKeyRef { _ = UnregisterEventHotKey(ref) }
-        manager.hotKeyRef = nil
-        if let ref = manager.titleEditorHotKeyRef { _ = UnregisterEventHotKey(ref) }
-        manager.titleEditorHotKeyRef = nil
-        if let ref = manager.inputBubbleHotKeyRef { _ = UnregisterEventHotKey(ref) }
-        manager.inputBubbleHotKeyRef = nil
-        for (_, ref) in manager.layoutHotKeyRefs { _ = UnregisterEventHotKey(ref) }
-        manager.layoutHotKeyRefs.removeAll()
+        unregisterAllHotKeys()
         check("hotkeyE2E: 全家族注销清零", manager.hotKeyRef == nil
               && manager.titleEditorHotKeyRef == nil && manager.inputBubbleHotKeyRef == nil
               && manager.layoutHotKeyRefs.isEmpty)
@@ -111,5 +121,27 @@ extension RunnerHarness {
         // ===== F. 二次安装幂等（handler 幂等守卫）=====
         manager.installHandlerIfNeeded()
         check("hotkeyE2E: handler 二次安装幂等", manager.handlerRef != nil)
+
+        // ===== G. 生产启动编排 setup()（B373）=====
+        // 真实入口整体走一遍：refreshAccessibilityStatus → setupCGEventTap（无 AX 时
+        // 如实降级）→ installHandler（幂等守卫）→ registerHotKey 全家族 →
+        // tap/monitor 二选一。随后全量清场；不新增窗口、不做合成键击注入。
+        manager.setup()
+        check("hotkeyE2E: setup() 后 handler 与主热键在位",
+              manager.handlerRef != nil && manager.hotKeyRef != nil)
+        unregisterAllHotKeys()
+        manager.removeFallbackMonitors()
+        if let tap = manager.eventTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+        }
+        manager.eventTap = nil
+        manager.runLoopSource = nil
+        manager.cgEventTapActive = false
+        check("hotkeyE2E: setup() 清场归零（热键/monitors/tap）",
+              manager.hotKeyRef == nil && manager.titleEditorHotKeyRef == nil
+              && manager.inputBubbleHotKeyRef == nil && manager.layoutHotKeyRefs.isEmpty
+              && manager.globalMonitor == nil && manager.localMonitor == nil
+              && manager.eventTap == nil && manager.runLoopSource == nil)
     }
 }
