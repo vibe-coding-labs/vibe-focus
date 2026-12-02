@@ -28,5 +28,46 @@ extension RunnerHarness {
         // 截断后尾部仍是最后一条消息（压轴语义在截断下也成立）
         let tailCheck = VoiceAnnouncementManager.llmUserContent(message: "TAIL-MARK", context: [String(repeating: "c", count: 2100)])
         check("voice: 截断保留末尾消息标记", tailCheck.count == 2000 && tailCheck.hasSuffix("TAIL-MARK"))
+
+        // ===== B346：preview(config:) 四路分发（注入配置，不写生产偏好） =====
+        let voice = VoiceAnnouncementManager.shared
+        let savedProvider = voice.synthesizerProvider
+        defer {
+            voice.stopAll()
+            voice.synthesizerProvider = savedProvider
+        }
+        let mock = MockSynthesizerProvider()
+        voice.synthesizerProvider = mock
+
+        // mode=none：入口早退，不发声
+        voice.preview(config: .default)
+        check("voicePreview: mode none 早退不发声", !mock.synthesizer.startCalled)
+
+        // template：变量插值后送合成器
+        var config = VoiceAnnouncementPreferences.default
+        config.mode = .template
+        config.templateText = "{project_name} 完成"
+        voice.preview(config: config)
+        check("voicePreview: template 插值后送合成器",
+              mock.synthesizer.startCalled
+              && (mock.synthesizer.startedText?.hasSuffix("完成") ?? false))
+        voice.stopAll()
+        mock.synthesizer.resetRecording()
+
+        // audioFile 未选文件：提示朗读
+        config.mode = .audioFile
+        config.audioFilePath = nil
+        voice.preview(config: config)
+        check("voicePreview: audioFile 未选文件走提示朗读",
+              mock.synthesizer.startedText == "未选择音频文件")
+        voice.stopAll()
+        mock.synthesizer.resetRecording()
+
+        // audioFile 路径不存在：playAudioFile 回退「对话完成」
+        config.audioFilePath = "/nonexistent/vf-b346-preview.wav"
+        voice.preview(config: config)
+        check("voicePreview: audioFile 文件缺失回退朗读",
+              mock.synthesizer.startedText == "对话完成")
+        voice.stopAll()
     }
 }

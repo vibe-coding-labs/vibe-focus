@@ -179,17 +179,23 @@ final class VoiceAnnouncementManager: NSObject, ObservableObject {
     /// ## 场景
     /// - 设置界面「试听」按钮调用；LLM 模式会真实发起网络请求（15s 超时）。
     func preview() {
+        // B346 测试缝：配置参数化（默认即生产偏好），使四路分发可在 Runner
+        // 用注入配置直测，不写生产偏好。TTS 仍走 synthesizerProvider 注入缝。
+        preview(config: preferences)
+    }
+
+    func preview(config: VoiceAnnouncementPreferences) {
         // P-INST-272: 语音播报试听耗时（按 mode 分发；设置 UI 试听按钮调用；LLM 模式含网络请求 P-INST-273）。
         #if PERF_INSTRUMENT
         let pvStart = Date()
         defer {
             log("[VoiceAnnouncementManager] preview finished", level: .debug, fields: [
-                "mode": preferences.mode.rawValue,
+                "mode": config.mode.rawValue,
                 "durationMs": String(elapsedMilliseconds(since: pvStart))
             ])
         }
         #endif
-        guard preferences.mode != .none else { return }
+        guard config.mode != .none else { return }
         stopAll()
 
         // 试听用的合成 payload（填入变量默认值）
@@ -210,14 +216,14 @@ final class VoiceAnnouncementManager: NSObject, ObservableObject {
             transcriptPath: nil
         )
 
-        switch preferences.mode {
+        switch config.mode {
         case .none:
             return
         case .template:
-            let text = VoiceAnnouncementTemplate.interpolate(preferences.templateText, payload: fakePayload)
+            let text = VoiceAnnouncementTemplate.interpolate(config.templateText, payload: fakePayload)
             speak(text.isEmpty ? "对话完成" : text)
         case .audioFile:
-            guard let path = preferences.audioFilePath, !path.isEmpty else {
+            guard let path = config.audioFilePath, !path.isEmpty else {
                 speak("未选择音频文件")
                 return
             }
