@@ -1764,3 +1764,63 @@ B-env/C5/C7，未新增豁免类别。
 
 本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
 如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第二十七轮（B366：SessionStart 直驱、语音兜底与注入缝）
+
+> 第二十六轮后再次复核，仍找到七处从未执行的确定性分支，横跨 hook 分发、语音
+> 播报、space 查询与 restore 决策：
+> - `ClaudeHookServer+Request`：SessionStart 事件分发臂（此前直驱只覆盖 Stop /
+>   PreToolUse / PermissionRequest），无终端上下文 → 409 `no_terminal_context`。
+> - `VoiceAnnouncementManager`：`announceCompletion` 的 audioFile 非空路径入队
+>   （此前只测 `audioFilePath=nil` 的提示朗读臂）与待问收尾在音频后追加等待提示。
+> - `VoiceAnnouncementManager+LLMSummary`：`speakFallback` 末端兜底——LLM 失败、
+>   消息为空且用户模板被清空时仍念「对话完成」。
+> - `SpaceController+Context`：`isEnabled=false` 时显示局部 space 查询直接 nil
+>   （不 fork yabai）。
+> - `SpaceController+Yabai`：`processRunnerOverride` 注入缝短路（零 fork 返回替身）。
+> - `ToggleEngine+Restore+Stages`：拓扑不可用 + `sourceYabaiDisp=0` 回退旧路径时
+>   如实判 `noContext`，不谎报精确落位。
+> - `WindowManager+TerminalContext+Helpers`：幽灵 PID（NSRunningApplication 解析
+>   失败）走 `ps -o comm=` 兜底命名。
+
+### 本轮新增断言
+
+| 域 | 覆盖分支 |
+|---|---|
+| `runHookDispatchTests` | SessionStart 无终端上下文 → 409 `no_terminal_context`、`handled=false` |
+| `runVoiceAnnouncementTests` | audioFile 非空路径入队且缺文件回落朗读；待问收尾追加等待提示入队 |
+| `runVoiceAnnouncementTests` | `speakFallback` 空消息 + 空模板 → 兜底念「对话完成」 |
+| `runSpaceDisplayLocalTests` | `isEnabled=false` 查询路径直接 nil（不 fork yabai） |
+| `runSpaceDisplayLocalTests` | `processRunnerOverride` 注入缝返回替身结果（零 fork） |
+| `runRestoreStageTests` | 拓扑不可用 + 缺屏号 → `noContext` 不谎报精确 |
+| `runTerminalContextMatchTests` | 幽灵 PID 走 ps 兜底命名且无匹配窗口 |
+
+### 第二十七轮终测水位（run `46919945727`，`811e0aa`）
+
+- Sources 241 个文件、行 **90.98%（29603/32538）**、函数 **81.34%（3813/4688）**、
+  0 个零覆盖文件。
+- 相对第二十六轮（29596/32538，90.96%）净 **+7 行**，其中确定性 **+10**：
+  `VoiceAnnouncementManager` 202→**205**（162/170/171）、
+  `VoiceAnnouncementManager+LLMSummary` 162→**164**（245/246）、
+  `ClaudeHookServer+Request` 171→**172**（126）、
+  `SpaceController+Context` 125→**126**（102）、
+  `SpaceController+Yabai` 247→**248**（235）、
+  `ToggleEngine+Restore+Stages` 451→**452**（286）、
+  `WindowManager+TerminalContext+Helpers` 64→**65**（92）。
+  其余 **−3** 为环境抖动：`YabaiClient` 163→**167**（which/bash 探测）、
+  `SpaceController` 151→**153**（health-check timer 体）、
+  `TerminalGridController+TargetResolve` 108→**108**（2 行换位）、
+  `WindowManager+Toggle+Routes` 305→**303**、`WindowManager+Toggle` 244→**237**。
+- 函数 **+8**：确定性 +1（`WindowManager+TerminalContext+Helpers` 64→**65**），
+  其余为抖动（`SpaceController` +2、`TerminalGridController+TargetResolve` +3、
+  `WindowManager+Toggle` +4、`WindowManager+Toggle+Routes` −2）。
+- 全量 run 共 27 条 FAIL，均为第二十六轮已归因的已知环境性断言（yabai 探测/
+  space 查询/overlay 三态/真实终端 comm 的 bind149 与 registry 组/pipeline blind/
+  hookDispatch/perf A7），与本轮 B366 断言无关；B366 八条断言在日志中逐条 PASS。
+- 剩余行归因不变：C1–C7 与真实 AX/yabai/iTerm2 通道（B-env）；确定性可测前沿
+  再次清空，后续轮次以归因复核与抖动监控为主。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
+如实记为「未跑」。

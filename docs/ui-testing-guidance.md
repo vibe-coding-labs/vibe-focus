@@ -353,3 +353,13 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   相对第二十五轮净 +13 行 = 确定性 +10 行 + 环境抖动 3 行；审计字段断言笔误
   已在 `0debd09` 修正并经定向域 run 验证转 PASS。
   剩余均为 C1–C7/B-env；B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-02 第二十七轮（B366）补 SessionStart 直驱、语音兜底与注入缝：
+  `ClaudeHookServer+Request` SessionStart 无上下文 → 409 `no_terminal_context`、
+  `announceCompletion` audioFile 非空路径入队与待问尾追加、`speakFallback`
+  空消息 + 空模板兜底、`isEnabled=false` 查询早退、`processRunnerOverride`
+  注入缝、拓扑不可用 + 缺屏号 `noContext`、幽灵 PID `ps` 兜底命名。新增 8 条断言。
+- **第二十七轮终测水位**（run `46919945727`，2026-12-02，`811e0aa`）：行
+  **90.98%（29603/32538）**、函数 **81.34%（3813/4688）**、0 个零覆盖文件。
+  相对第二十六轮净 +7 行 = 确定性 +10 行 − 环境抖动 3 行；B366 八条断言
+  在全量 run 中逐条 PASS，27 条 FAIL 均为已归因环境性断言。
+  剩余均为 C1–C7/B-env；B-env 真机通道本轮未跑，如实记为「未跑」。
