@@ -11,17 +11,20 @@ private final class ZeroBoundsView: NSView {
 }
 
 // Tests/Runner/RunnerSettingsWindowControllerTests.swift — B240：设置窗控制器构建
-// 契约与委托回调直测。shared 单例在 Runner 内离屏构造（不触 contentView=不渲染
-// SwiftUI 树，无 onAppear/单例安装副作用）；窗口属性锁死构建契约，委托回调直驱
-// 锁 suspend/resume 接线。windowWillClose 会 setActivationPolicy(.accessory)——
-// Runner 进程级、无桌面可见影响。
+// 契约与委托回调直测。B342：改用内容注入构造（纯 NSView），不再碰生产 `shared`
+// 的 SwiftUI 全树——CI 离屏渲染该树会 AttributeGraph cycle 硬崩（B268 在案，
+// 实测整域 profraw 丢失）。注入后 show()/快照钩子/委托回调全部可直测。
+// windowWillClose 会 setActivationPolicy(.accessory)——Runner 进程级、无桌面可见影响。
 
 extension RunnerHarness {
     func runSettingsWindowControllerTests() {
-        print("\n=== SettingsWindowController (B240) ===")
-        let controller = SettingsWindowController.shared
+        print("\n=== SettingsWindowController (B240/B342) ===")
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let contentController = NSViewController()
+        contentController.view = content
+        let controller = SettingsWindowController(contentViewController: contentController)
         guard let window = controller.window else {
-            check("settingsWin: 离屏构造出窗口", false)
+            check("settingsWin: 注入构造出窗口", false)
             return
         }
 
@@ -38,9 +41,38 @@ extension RunnerHarness {
               && window.titleVisibility == .hidden
               && window.toolbarStyle == .unifiedCompact)
 
-        // --- 初始几何下界：contentView 安装后 hosting 按内容定高，宽度锁 780 ---
+        // --- 初始几何下界：注入内容不改变窗口最小尺寸契约 ---
         check("settingsWin: 初始几何不低于最小尺寸",
               window.frame.width >= 780 && window.frame.height >= 680)
+
+        // --- show(true)：异步编排上屏 + regular 激活政策 ---
+        controller.show(shouldFocus: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        check("settingsWin: show(true) 上屏且切 regular 政策",
+              window.isVisible && NSApp.activationPolicy() == .regular)
+
+        // --- show(false)：orderFront 分支 ---
+        controller.show(shouldFocus: false)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        check("settingsWin: show(false) orderFront 仍可见", window.isVisible)
+
+        // --- 快照钩子：注入前缀直驱，1.5s 首拍 + 0.6s 切换两态 ---
+        let dir = NSTemporaryDirectory() + "vibefocus-b342-\(UUID().uuidString)"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        controller.maybeSnapshotForDebug(prefixOverride: dir + "/snap")
+        RunLoop.main.run(until: Date().addingTimeInterval(4.0))
+        check("settingsWin: 快照钩子产出亮/暗两张 PNG",
+              FileManager.default.fileExists(atPath: dir + "/snap-light.png")
+              && FileManager.default.fileExists(atPath: dir + "/snap-dark.png"))
+
+        // --- 空前缀：生产「无环境变量」等价路径，零副作用 ---
+        controller.maybeSnapshotForDebug(prefixOverride: "")
+        check("settingsWin: 空快照前缀直接返回", true)
+
+        // --- 写入失败臂：目标路径是目录 → data.write 抛错走 catch ---
+        controller.renderWindowToPNG(window: window, path: dir)
+        check("settingsWin: 快照写入失败不崩", true)
 
         // --- 委托回调直驱：key/resign 的 overlay suspend/resume 接线不崩 ---
         controller.windowDidBecomeKey(

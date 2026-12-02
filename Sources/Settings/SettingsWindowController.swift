@@ -11,13 +11,18 @@ private final class FocusableSettingsWindow: NSWindow {
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     static let shared = SettingsWindowController()
 
-    private init() {
+    private convenience init() {
         log("SettingsWindowController.init entry", level: .debug)
-        let hostingController = NSHostingController(
+        self.init(contentViewController: NSHostingController(
             rootView: SettingsView()
                 .environmentObject(HotKeyManager.shared)
-        )
+        ))
+    }
 
+    /// 测试注入入口（B342）：以任意内容控制器构建窗口。生产 `shared` 仍走
+    /// SwiftUI 全树；Runner 注入纯 NSView 内容，避免 CI 离屏渲染 SwiftUI 树
+    /// 触发 AttributeGraph cycle 硬崩（B268 在案），从而能直测 show/快照/委托。
+    init(contentViewController: NSViewController) {
         let window = FocusableSettingsWindow(
             contentRect: NSRect(x: 0, y: 0, width: 780, height: 740),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -36,7 +41,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window.isMovableByWindowBackground = true
         window.toolbarStyle = .unifiedCompact
         window.backgroundColor = VibeColors.backgroundNS
-        window.contentViewController = hostingController
+        window.contentViewController = contentViewController
         super.init(window: window)
         window.delegate = self
         log("SettingsWindowController.init exit", level: .debug)
@@ -80,8 +85,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     /// 在进程内把设置窗各渲染为亮色/暗色两张 PNG（自窗口 layer 渲染，不经屏幕
     /// 捕获、无 TCC 权限依赖，也不改动系统外观——暗色通过窗口级 appearance 覆写）。
     /// 正常运行（无该环境变量）零开销零副作用。
-    private func maybeSnapshotForDebug() {
-        guard let prefix = ProcessInfo.processInfo.environment["VIBEFOCUS_SETTINGS_SNAPSHOT"],
+    func maybeSnapshotForDebug(prefixOverride: String? = nil) {
+        guard let prefix = prefixOverride
+                ?? ProcessInfo.processInfo.environment["VIBEFOCUS_SETTINGS_SNAPSHOT"],
               !prefix.isEmpty,
               let window else { return }
         log("[Snapshot] debug snapshot requested, prefix=\(prefix)")
