@@ -1408,3 +1408,29 @@ B-env/C5/C7，未新增豁免类别。
 本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2）。
 生产包装器的 terminate/系统设置打开、模态弹窗与真实菜单动作只能在真机执行，
 如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第十八轮（B350 闸门/定时器早退臂）
+
+> 本轮不新增缝，只补两条既有早退臂：`HotKeyManager.triggerToggleIfNeeded`
+> 的在飞闸门拦截（不派发、不复位、不记完成）与 `ScreenOverlayManager.startRefreshTimer`
+> 的崩溃循环抑制 / 自动刷新挂起（不建 Timer，零 WindowServer 交互）。现场属性
+> 全部保存还原，不触发任何真实 toggle 或 overlay 窗口。
+
+### 第十八轮终测水位（run `46831028784`，`9780764`）
+
+- Sources 240 个文件、行 **89.92%（29146/32413）**、函数 **81.46%（3757/4612）**、
+  0 个零覆盖文件。
+- 相对第十七轮净 +36 行，全部为缺口下降（无文件倒退）：
+  `Overlay+Display` 47→**35**（−12）、`WindowManager+Toggle` 40→**33**（−7）、
+  `HotKeyManager+Monitors` 51→**45**（−6，B350 在飞闸门臂）、`YabaiClient`
+  8→**4**、`ScreenOverlayManager` 52→**49**（B350 Timer 守卫臂）、`WindowManager`
+  63→**61**、`Toggle+Routes` 21→**19**。函数覆盖 3761→3757 的小幅回落属 AX/前台窗
+  环境条件臂抖动，按文件 delta 判读。
+- 剩余行归因与第十七轮一致：AppDelegate 启动编排（C1）、模态弹窗（C2）、系统
+  授权/管理（C3）、音频（C4）、信号处理器（C5）、SwiftUI 渲染（C6）、生产状态
+  写入（C7），以及真实 AX/yabai/iTerm2 通道（B-env）。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
+如实记为「未跑」。

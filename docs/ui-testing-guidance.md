@@ -265,3 +265,12 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   属 AX/前台窗守卫的环境抖动，总覆盖行净 +78，棘轮按文件 delta 判读。
   剩余行归因：模态弹窗（C2）、生产 terminate/系统设置调度（C1）、真实菜单动作与状态栏
   构建（C6/UI）、裸二进制无 Info.plist 的版本臂（env）。B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-02 第十八轮补 `HotKeyManager.triggerToggleIfNeeded` 在飞闸门拦截
+  （不派发/不复位/不记完成）与 `ScreenOverlayManager.startRefreshTimer` 的
+  崩溃循环抑制/自动刷新挂起两臂（不建 Timer），现场属性保存还原，零真实
+  toggle/窗口动作。新增 3 条断言，登记两个 Runner 域。
+- **第十八轮终测水位**（run `46831028784`，2026-12-02，`9780764`）：行
+  **89.92%（29146/32413）**、函数 **81.46%（3757/4612）**、0 个零覆盖文件。
+  相对第十七轮净 +36 行且无文件倒退：`Overlay+Display` 47→35、`Toggle` 40→33、
+  `HotKeyManager+Monitors` 51→45（B350 在飞闸门臂）、`ScreenOverlayManager`
+  52→49（Timer 守卫臂）。B-env 真机通道本轮未跑，如实记为「未跑」。
