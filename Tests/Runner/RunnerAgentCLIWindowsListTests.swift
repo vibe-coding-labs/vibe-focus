@@ -33,7 +33,7 @@ extension RunnerHarness {
         let smallBounds: [String: CGFloat] = ["X": 0, "Y": 0, "Width": 40, "Height": 40]
 
         let normal = entry(owner: "iTerm2", name: "zsh", bounds: bigBounds)
-        let overlayLayer = entry(windowID: 12, layer: 3, owner: "VibeFocus", bounds: bigBounds)
+        let overlayLayer = entry(windowID: 12, owner: "VibeFocus", layer: 3, bounds: bigBounds)
         let tooSmall = entry(windowID: 13, owner: "Finder", bounds: smallBounds)
         let offScreen = entry(windowID: 14, owner: "Safari", bounds: bigBounds, onScreen: false)
         let noBounds = entry(windowID: 15, owner: "Notes")
@@ -61,8 +61,12 @@ extension RunnerHarness {
               && allRows.compactMap { $0["windowId"] as? UInt32 } == [11, 13, 14, 15])
         let noBoundsRow = allRows.first { ($0["windowId"] as? UInt32) == 15 }
         let offScreenRow = allRows.first { ($0["windowId"] as? UInt32) == 14 }
+        // 用 index(forKey:) 判键缺失：`dict?["x"] == nil` 是双重可选比较，
+        // Swift 编译器在此处会触发 "failed to produce diagnostic" 的推断 bug。
         check("agentCLIWindowsList C: 缺 bounds 无坐标键、屏外标记保留",
-              noBoundsRow != nil && noBoundsRow?["x"] == nil && noBoundsRow?["width"] == nil
+              noBoundsRow != nil
+              && noBoundsRow!.index(forKey: "x") == nil
+              && noBoundsRow!.index(forKey: "width") == nil
               && (offScreenRow?["isOnScreen"] as? Bool) == false)
 
         // D. 可选字段缺失：owner/name 为 nil 时行内无 app/title 键
