@@ -50,6 +50,9 @@ public final class HotKeyManager: ObservableObject {
     /// 摆位热键 Carbon 注册表：carbonHotKeyID → ref（registerLayoutHotKeys 维护）
     var layoutHotKeyRefs: [UInt32: EventHotKeyRef] = [:]
     var handlerRef: EventHandlerRef?
+    /// Runner 注入：Carbon 原语缝（nil = 生产真实 Carbon）。供 C 回调经
+    /// `handleHotKeyEvent(_:)` 间接命中假实现；测试结束必须复位。
+    var carbonEnvironmentOverride: CarbonHotKeyEnvironment?
     var globalMonitor: Any?
     var localMonitor: Any?
     var eventTap: CFMachPort?
