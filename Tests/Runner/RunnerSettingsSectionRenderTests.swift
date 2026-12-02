@@ -587,6 +587,28 @@ extension RunnerHarness {
             }
         }
 
+        // ===== A3. setupCGEventTap 未授权降级臂（B373）=====
+        // 置 accessibilityStatus=false 后真实调用：守卫早退 false，零 tapCreate。
+        do {
+            let savedAccessibility = manager.accessibilityStatus
+            manager.accessibilityStatus = false
+            let created = manager.setupCGEventTap()
+            manager.accessibilityStatus = savedAccessibility
+            check("hotkeyOffline: 未授权 → setupCGEventTap 早退 false 且不建 tap",
+                  created == false && manager.eventTap == nil && manager.runLoopSource == nil)
+        }
+
+        // ===== A4. resetToDefaultShortcut 无变化路径（B373）=====
+        // 仅当前键已是默认值时调用：applyShortcut 走「未变化」早退（状态文案 +
+        // CrashContext 记录），零 Carbon 注册、零偏好写、零 beep；否则跳过。
+        if manager.currentHotKey == .default {
+            manager.resetToDefaultShortcut()
+            check("hotkeyOffline: resetToDefaultShortcut 无变化早退",
+                  manager.currentHotKey == .default && manager.shortcutStatusIsError == false)
+        } else {
+            check("hotkeyOffline: resetToDefaultShortcut（当前非默认，环境受限跳过）", true)
+        }
+
         // ===== B. handleFallbackEvent 合成 NSEvent 路由 =====
         do {
             // 非匹配键 → ignore → false
