@@ -39,6 +39,60 @@ struct ToggleRoutesEnvironment {
 
 extension WindowManager {
 
+    /// 生产依赖组装：全部走既有真实实现（行为与缝引入前逐行等价）。
+    /// `operationID` 参与 move_to_main 管线与单屏记录落账，调用方传入本次 op。
+    static func productionRoutesEnvironment(
+        for manager: WindowManager,
+        operationID: String
+    ) -> ToggleRoutesEnvironment {
+        ToggleRoutesEnvironment(
+            screens: { NSScreen.screens },
+            frontmostPID: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
+            focusedWindow: { manager.focusedWindow(for: $0) },
+            windowHandle: { manager.windowHandle(for: $0) },
+            queryWindow: { SpaceController.shared.queryWindow(windowID: $0) },
+            querySpaces: { SpaceController.shared.querySpaces() ?? [] },
+            nsScreen: { SpaceController.shared.exactNSScreen(forYabaiDisplayIndex: $0) },
+            cgWindowBounds: { cgWindowBounds(for: $0) },
+            floatAndSettle: { windowID, op, info in
+                _ = manager.floatAndSettle(
+                    windowID: windowID, operationID: op, knownWindowInfo: info)
+            },
+            moveFrame: { windowID, frame, op, stage, sourceVisibleFrame in
+                manager.moveWindowToFrameViaYabai(
+                    windowID: windowID, frame: frame, op: op, stage: stage,
+                    sourceVisibleFrame: sourceVisibleFrame)
+            },
+            mainScreen: { manager.getMainScreen() },
+            quartzVisibleFrame: { CoordinateKit.quartzVisibleFrame(of: $0) },
+            hasAccessibilityPermission: { manager.hasAccessibilityPermission() },
+            notifyPermission: { manager.notifyAccessibilityPermissionRequired() },
+            captureIdentity: { manager.captureFocusedWindowIdentity() },
+            moveToMainPipeline: { identity, ax, orig in
+                manager.moveWindowToMainScreen(
+                    identity: identity, reason: .manualHotkey, sessionID: nil,
+                    operationID: operationID, knownWindowAX: ax, knownOrigFrame: orig)
+            },
+            focusWindow: { manager.focusWindowByCGWindowID($0) },
+            captureSpaceContext: {
+                SpaceController.shared.captureSpaceContext(windowID: $0, operationID: $1)
+            },
+            saveSingleDisplayRecord: {
+                identity, windowID, origFrame, ctx, targetFrame, targetDisplayIndex in
+                _ = manager.saveToggleRecordForMainMove(
+                    identity: identity, windowID: windowID, origFrame: origFrame,
+                    spaceContext: ctx, targetFrame: targetFrame,
+                    targetDisplayIndex: targetDisplayIndex,
+                    reason: .manualHotkey, sessionID: nil, op: operationID,
+                    singleDisplay: true)
+            },
+            displayIDForScreen: { manager.displayID(for: $0) },
+            displayIndexOfDisplayID: { manager.displayIndex(forDisplayID: $0) },
+            recordPerf: { PerfMonitor.shared.record($0, durationMs: $1) },
+            writePerfSnapshot: { PerfMonitor.shared.writeSnapshot(reason: $0) }
+        )
+    }
+
     /// 卡死解堵：窗口在主屏但没有有效 toggle record（上一轮 restore 已消费）时，
     /// 把它移到副屏，让 toggle 循环恢复"主↔副"交替。
     ///
@@ -59,6 +113,7 @@ extension WindowManager {
     /// 用，副屏被当成主屏导致 stuck 死循环（toggle-00000138）。现目标屏只用于取
     /// frame，索引换算集中在 CoordinateKit.nsScreen(forYabaiDisplayIndex:)。
     func moveStuckWindowToSecondaryScreen(operationID: String, triggerSource: String, windowID knownWindowID: UInt32? = nil, environment: ToggleRoutesEnvironment? = nil) {
+        let env = environment ?? Self.productionRoutesEnvironment(for: self, operationID: operationID)
         // P-INST-10: stuck 路径总耗时（defer 汇总，所有 return 路径）+ AX lookup 耗时。
         #if PERF_INSTRUMENT
         let stuckStart = Date()
@@ -72,14 +127,10 @@ extension WindowManager {
         let axResolvedID: UInt32?
         if let knownWindowID {
             axResolvedID = knownWindowID
-        } else if let environment {
-            axResolvedID = environment.frontmostPID()
-                .flatMap { environment.focusedWindow($0) }
-                .flatMap { environment.windowHandle($0) }
         } else {
-            axResolvedID = NSWorkspace.shared.frontmostApplication
-                .flatMap { focusedWindow(for: $0.processIdentifier) }
-                .flatMap { windowHandle(for: $0) }
+            axResolvedID = env.frontmostPID()
+                .flatMap { env.focusedWindow($0) }
+                .flatMap { env.windowHandle($0) }
         }
         let axLookupMs = elapsedMilliseconds(since: axLookupStart)
         guard let windowID = axResolvedID else {
@@ -89,16 +140,9 @@ extension WindowManager {
             return
         }
 
-        let spaceController = SpaceController.shared
-
         let queryStart = Date()
-        let windowInfo: YabaiWindowInfo?
-        if let environment {
-            windowInfo = environment.queryWindow(windowID)
-        } else {
-            windowInfo = spaceController.queryWindow(windowID: windowID)
-        }
-        let spaces = environment.map { $0.querySpaces() } ?? spaceController.querySpaces()
+        let windowInfo: YabaiWindowInfo? = env.queryWindow(windowID)
+        let spaces = env.querySpaces()
         let queryMs = elapsedMilliseconds(since: queryStart)
 
         // 目标屏：与当前 display 不同且有可见 space 的 display → NSScreen；
@@ -106,18 +150,8 @@ extension WindowManager {
         let currentDisplay = windowInfo?.display
         // B234 提纯：选择谓词落 ToggleFocusBranching 纯内核（Runner 穷尽锁定），此处只消费。
         let targetYabaiDisplay = ToggleFocusBranching.stuckTargetYabaiDisplay(currentDisplay: currentDisplay, spaces: spaces)
-        let mappedScreen: NSScreen?
-        if let targetYabaiDisplay {
-            if let environment {
-                mappedScreen = environment.nsScreen(targetYabaiDisplay)
-            } else {
-                mappedScreen = SpaceController.shared.exactNSScreen(forYabaiDisplayIndex: targetYabaiDisplay)
-            }
-        } else {
-            mappedScreen = nil
-        }
-        let fallbackScreen = (environment.map { $0.screens() } ?? NSScreen.screens)
-            .first(where: { $0.frame.origin != .zero })
+        let mappedScreen: NSScreen? = targetYabaiDisplay.flatMap { env.nsScreen($0) }
+        let fallbackScreen = env.screens().first(where: { $0.frame.origin != .zero })
         guard let targetScreen = mappedScreen ?? fallbackScreen else {
             log("[WindowManager] moveStuckWindowToSecondaryScreen: no secondary screen", level: .warn, fields: [
                 "op": operationID, "windowID": String(windowID)
@@ -129,59 +163,27 @@ extension WindowManager {
         // 序列唯一出口 FloatSettle（Batch 6 收敛）：已 float 零等待（skippedNoOp 无
         // 重摆），真 toggle 时等稳定代等固定；查询缓存失效随原语恒清。
         // B193 残窗防护基准：float/移动前的原帧快照（失败回滚用）。
-        let origFrameBeforeMove: CGRect?
-        if let environment {
-            origFrameBeforeMove = environment.cgWindowBounds(windowID)
-        } else {
-            origFrameBeforeMove = cgWindowBounds(for: windowID)
-        }
+        let origFrameBeforeMove = env.cgWindowBounds(windowID)
         let moveStart = Date()
-        if let environment {
-            environment.floatAndSettle(windowID, operationID, windowInfo)
-        } else {
-            floatAndSettle(windowID: windowID, operationID: operationID, knownWindowInfo: windowInfo)
-        }
+        env.floatAndSettle(windowID, operationID, windowInfo)
         // 2026-09-06 尺寸保真修复：解堵 = 把卡住的窗口挪去副屏，**保持窗口当前尺寸**
         // （位置放副屏可视区原点、整框向内夹紧；窗口大于副屏可视区时才收窄）。
         // 旧实现目标 = 副屏整屏可视区（3440x1440），任何窗口一解堵就被放大成
         // 整屏——用户主诉「移动窗口连尺寸都搞错了」的直接来源（观测堆栈+E2E 复现：
         // 系统设置抢焦点后 toggle 误入 stuck 路由，普通窗口被撑满整副屏）。
-        let visibleFrameOf: (NSScreen) -> CGRect = { screen in
-            environment.map { $0.quartzVisibleFrame(screen) } ?? CoordinateKit.quartzVisibleFrame(of: screen)
-        }
+        let visibleFrameOf: (NSScreen) -> CGRect = { env.quartzVisibleFrame($0) }
         let secondaryVisible = visibleFrameOf(targetScreen)
-        let currentBoundsAfterFloat: CGRect?
-        if let environment {
-            currentBoundsAfterFloat = environment.cgWindowBounds(windowID)
-        } else {
-            currentBoundsAfterFloat = cgWindowBounds(for: windowID)
-        }
+        let currentBoundsAfterFloat = env.cgWindowBounds(windowID)
         let targetFrame = CoordinateKit.clampFrame(
             currentBoundsAfterFloat ?? secondaryVisible,
             into: secondaryVisible
         )
-        let mainScreenForSource: NSScreen?
-        if let environment {
-            mainScreenForSource = environment.mainScreen()
-        } else {
-            mainScreenForSource = getMainScreen()
-        }
-        let moved: Bool
-        if let environment {
-            moved = environment.moveFrame(
-                windowID, targetFrame, operationID, "move_to_secondary_stuck",
-                visibleFrameOf(mainScreenForSource ?? targetScreen))
-        } else {
-            moved = moveWindowToFrameViaYabai(
-                windowID: windowID,
-                frame: targetFrame,
-                op: operationID,
-                stage: "move_to_secondary_stuck",
-                // 源屏=主屏（stuck 窗口必在主屏）；尺寸保持后目标 ≤ 当前尺寸（缩小序），
-                // 此参数仅供判定兜底 + 缩小序源屏先行判定。
-                sourceVisibleFrame: CoordinateKit.quartzVisibleFrame(of: mainScreenForSource ?? targetScreen)
-            )
-        }
+        let mainScreenForSource = env.mainScreen()
+        // 源屏=主屏（stuck 窗口必在主屏）；尺寸保持后目标 ≤ 当前尺寸（缩小序），
+        // 此参数仅供判定兜底 + 缩小序源屏先行判定。
+        let moved = env.moveFrame(
+            windowID, targetFrame, operationID, "move_to_secondary_stuck",
+            visibleFrameOf(mainScreenForSource ?? targetScreen))
         let moveMs = elapsedMilliseconds(since: moveStart)
         log(
             "[WindowManager] moveStuckWindowToSecondaryScreen: frame move",
@@ -200,18 +202,8 @@ extension WindowManager {
         // B193 残窗防护：stuck 移动失败同样回滚原帧（宁可没解堵，不可留残窗）。
         if case .rollback(let rollbackFrame) = MoveRollbackPlan.decide(
             movedOK: moved, didModifyWindow: true, origFrame: origFrameBeforeMove) {
-            let rolledBack: Bool
-            if let environment {
-                rolledBack = environment.moveFrame(
-                    windowID, rollbackFrame, operationID, "move_to_secondary_rollback", nil)
-            } else {
-                rolledBack = moveWindowToFrameViaYabai(
-                    windowID: windowID,
-                    frame: rollbackFrame,
-                    op: operationID,
-                    stage: "move_to_secondary_rollback",
-                    sourceVisibleFrame: nil)
-            }
+            let rolledBack = env.moveFrame(
+                windowID, rollbackFrame, operationID, "move_to_secondary_rollback", nil)
             log("[WindowManager] moveStuck rollback", level: rolledBack ? .info : .error, fields: [
                 "op": operationID,
                 "windowID": String(windowID),
@@ -220,13 +212,8 @@ extension WindowManager {
             ])
             // B194：同 move_to_main 回滚——计数 + 即时落快照。
             let metric = rolledBack ? "move.rollback.ok" : "move.rollback.failed"
-            if let environment {
-                environment.recordPerf(metric, 0)
-                environment.writePerfSnapshot("rollback")
-            } else {
-                PerfMonitor.shared.record(metric, durationMs: 0)
-                PerfMonitor.shared.writeSnapshot(reason: "rollback")
-            }
+            env.recordPerf(metric, 0)
+            env.writePerfSnapshot("rollback")
         }
     }
 
@@ -257,6 +244,7 @@ extension WindowManager {
     ///   - knownOrigFrame: Pre-captured original frame (avoids reading post-space-move frame)
     func moveToMainScreen(operationID: String? = nil, triggerSource: String = "unknown", knownIdentity: WindowIdentity? = nil, knownWindowAX: AXUIElement? = nil, knownOrigFrame: CGRect? = nil, environment: ToggleRoutesEnvironment? = nil) {
         let op = operationID ?? makeOperationID(prefix: "move")
+        let env = environment ?? Self.productionRoutesEnvironment(for: self, operationID: op)
         let startedAt = Date()
         log(
             "[WindowManager] move_to_main started",
@@ -266,9 +254,7 @@ extension WindowManager {
             ]
         )
 
-        let axTrusted = environment.map { $0.hasAccessibilityPermission() } ?? hasAccessibilityPermission()
-
-        if !axTrusted {
+        if !env.hasAccessibilityPermission() {
             log(
                 "[WindowManager] move_to_main failed: accessibility denied",
                 level: .warn,
@@ -278,23 +264,12 @@ extension WindowManager {
             )
             CrashContextRecorder.shared.record("move_to_main_ax_denied op=\(op)")
             logDiagnostics("ax_trusted_false_move")
-            if let environment {
-                environment.notifyPermission()
-            } else {
-                notifyAccessibilityPermissionRequired()
-            }
+            env.notifyPermission()
             return
         }
         // 复用 toggle 入口已解析的 identity（knownIdentity），省 captureFocusedWindowIdentity 的 4 个 AX
         // 调用（focusedWindow + windowHandle + windowNumber + title），副屏窗口时全阻塞。
-        let resolvedIdentity: WindowIdentity?
-        if let knownIdentity {
-            resolvedIdentity = knownIdentity
-        } else if let environment {
-            resolvedIdentity = environment.captureIdentity()
-        } else {
-            resolvedIdentity = captureFocusedWindowIdentity()
-        }
+        let resolvedIdentity: WindowIdentity? = knownIdentity ?? env.captureIdentity()
         guard let identity = resolvedIdentity else {
             log(
                 "[WindowManager] move_to_main failed: focused window identity missing",
@@ -306,26 +281,13 @@ extension WindowManager {
             CrashContextRecorder.shared.record("move_to_main_failed_identity_missing op=\(op)")
             return
         }
-        let moved: Bool
-        if let environment {
-            moved = environment.moveToMainPipeline(identity, knownWindowAX, knownOrigFrame)
-        } else {
-            moved = moveWindowToMainScreen(
-                identity: identity,
-                reason: .manualHotkey,
-                sessionID: nil,
-                operationID: op,
-                knownWindowAX: knownWindowAX,
-                knownOrigFrame: knownOrigFrame
-            )
-        }
+        let moved = env.moveToMainPipeline(identity, knownWindowAX, knownOrigFrame)
         MoveCooldownRegistry.shared.clearCooldown(windowID: identity.windowID)
         if moved {
             // P-INST-4: focusMs 诊断 move_to_main 结尾的 AX raise+focus 隐藏开销（内部含 findWindowByPID
             // AX 查找 + CGWindowListCopyWindowInfo 全扫，主屏窗口应 <20ms，若高说明跨屏阻塞未消除）。
             let focusStart = Date()
-            let focusOK = environment.map { $0.focusWindow(identity.windowID) }
-                ?? focusWindowByCGWindowID(identity.windowID)
+            let focusOK = env.focusWindow(identity.windowID)
             let focusMs = elapsedMilliseconds(since: focusStart)
             log(
                 "MOVED AND MAXIMIZED ON TARGET SCREEN",
@@ -376,6 +338,7 @@ extension WindowManager {
         environment: ToggleRoutesEnvironment? = nil
     ) {
         let op = operationID ?? makeOperationID(prefix: "max")
+        let env = environment ?? Self.productionRoutesEnvironment(for: self, operationID: op)
         let startedAt = Date()
         log(
             "[WindowManager] single_display_maximize started",
@@ -385,8 +348,7 @@ extension WindowManager {
             ]
         )
 
-        let axTrusted = environment.map { $0.hasAccessibilityPermission() } ?? hasAccessibilityPermission()
-        guard axTrusted else {
+        guard env.hasAccessibilityPermission() else {
             log(
                 "[WindowManager] single_display_maximize failed: accessibility denied",
                 level: .warn,
@@ -394,21 +356,10 @@ extension WindowManager {
             )
             CrashContextRecorder.shared.record("single_display_maximize_ax_denied op=\(op)")
             logDiagnostics("ax_trusted_false_single_display_maximize")
-            if let environment {
-                environment.notifyPermission()
-            } else {
-                notifyAccessibilityPermissionRequired()
-            }
+            env.notifyPermission()
             return
         }
-        let resolvedIdentity: WindowIdentity?
-        if let knownIdentity {
-            resolvedIdentity = knownIdentity
-        } else if let environment {
-            resolvedIdentity = environment.captureIdentity()
-        } else {
-            resolvedIdentity = captureFocusedWindowIdentity()
-        }
+        let resolvedIdentity: WindowIdentity? = knownIdentity ?? env.captureIdentity()
         guard let identity = resolvedIdentity else {
             log(
                 "[WindowManager] single_display_maximize failed: focused window identity missing",
@@ -422,12 +373,7 @@ extension WindowManager {
 
         // float 脱管前的原帧快照（restore 目标=原网格单元帧）；两来源都拿不到时
         // 宁可不动——没有 orig 的最大化不可回退，等于把用户的网格布局毁掉。
-        let liveBounds: CGRect?
-        if let environment {
-            liveBounds = environment.cgWindowBounds(windowID)
-        } else {
-            liveBounds = cgWindowBounds(for: windowID)
-        }
+        let liveBounds = env.cgWindowBounds(windowID)
         guard let origFrame = knownOrigFrame ?? liveBounds else {
             log(
                 "[WindowManager] single_display_maximize failed: cannot snapshot original frame",
@@ -436,19 +382,9 @@ extension WindowManager {
             )
             return
         }
-        let spaceContext: SpaceContext
-        if let environment {
-            spaceContext = environment.captureSpaceContext(windowID, op)
-        } else {
-            spaceContext = spaceController.captureSpaceContext(windowID: windowID, operationID: op)
-        }
+        let spaceContext = env.captureSpaceContext(windowID, op)
 
-        let mainScreen: NSScreen?
-        if let environment {
-            mainScreen = environment.mainScreen()
-        } else {
-            mainScreen = getMainScreen()
-        }
+        let mainScreen = env.mainScreen()
         guard let mainScreen else {
             log(
                 "[WindowManager] single_display_maximize failed: no main screen",
@@ -457,48 +393,17 @@ extension WindowManager {
             )
             return
         }
-        let targetFrame = environment.map { $0.quartzVisibleFrame(mainScreen) }
-            ?? CoordinateKit.quartzVisibleFrame(of: mainScreen)
+        let targetFrame = env.quartzVisibleFrame(mainScreen)
 
         // 源屏可视区（单屏下=主屏自己）：与 move_to_main 管线 P2 同源，供写序判定。
-        let windowInfo: YabaiWindowInfo?
-        if let environment {
-            windowInfo = environment.queryWindow(windowID)
-        } else {
-            windowInfo = spaceController.queryWindow(windowID: windowID, ignoreCache: false)
-        }
-        let sourceScreen: NSScreen?
-        if let display = windowInfo?.display {
-            if let environment {
-                sourceScreen = environment.nsScreen(display)
-            } else {
-                sourceScreen = SpaceController.shared.exactNSScreen(forYabaiDisplayIndex: display)
-            }
-        } else {
-            sourceScreen = nil
-        }
-        let sourceVisibleFrame = sourceScreen.map { screen in
-            environment.map { $0.quartzVisibleFrame(screen) } ?? CoordinateKit.quartzVisibleFrame(of: screen)
-        }
+        let windowInfo = env.queryWindow(windowID)
+        let sourceScreen = windowInfo?.display.flatMap { env.nsScreen($0) }
+        let sourceVisibleFrame = sourceScreen.map { env.quartzVisibleFrame($0) }
 
-        if let environment {
-            environment.floatAndSettle(windowID, op, windowInfo)
-        } else {
-            floatAndSettle(windowID: windowID, operationID: op, knownWindowInfo: windowInfo)
-        }
+        env.floatAndSettle(windowID, op, windowInfo)
         let moveStart = Date()
-        let moved: Bool
-        if let environment {
-            moved = environment.moveFrame(windowID, targetFrame, op, "single_display_maximize", sourceVisibleFrame)
-        } else {
-            moved = moveWindowToFrameViaYabai(
-                windowID: windowID,
-                frame: targetFrame,
-                op: op,
-                stage: "single_display_maximize",
-                sourceVisibleFrame: sourceVisibleFrame
-            )
-        }
+        let moved = env.moveFrame(
+            windowID, targetFrame, op, "single_display_maximize", sourceVisibleFrame)
         let moveMs = elapsedMilliseconds(since: moveStart)
         log(
             "[WindowManager] single_display_maximize: frame move",
@@ -516,29 +421,14 @@ extension WindowManager {
         if moved {
             // B193 残窗防护同款：写失败不动记录（recordKept 语义）——只有真实
             // 最大化成功才落单屏记录，restore 才有可信的回退目标。
-            if let environment {
-                let screenDisplayID = environment.displayIDForScreen(mainScreen)
-                environment.saveSingleDisplayRecord(
-                    identity, windowID, origFrame, spaceContext, targetFrame,
-                    environment.displayIndexOfDisplayID(screenDisplayID))
-            } else {
-                _ = saveToggleRecordForMainMove(
-                    identity: identity,
-                    windowID: windowID,
-                    origFrame: origFrame,
-                    spaceContext: spaceContext,
-                    targetFrame: targetFrame,
-                    targetDisplayIndex: displayIndex(forDisplayID: displayID(for: mainScreen)),
-                    reason: .manualHotkey,
-                    sessionID: nil,
-                    op: op,
-                    singleDisplay: true
-                )
-            }
+            let screenDisplayID = env.displayIDForScreen(mainScreen)
+            env.saveSingleDisplayRecord(
+                identity, windowID, origFrame, spaceContext, targetFrame,
+                env.displayIndexOfDisplayID(screenDisplayID))
         }
         MoveCooldownRegistry.shared.clearCooldown(windowID: windowID)
         if moved {
-            let focusOK = environment.map { $0.focusWindow(windowID) } ?? focusWindowByCGWindowID(windowID)
+            let focusOK = env.focusWindow(windowID)
             log(
                 "SINGLE DISPLAY MAXIMIZED",
                 fields: [

@@ -299,5 +299,20 @@ extension RunnerHarness {
             space: 1, display: 1,
             frame: YabaiWindowInfo.Frame(x: 0, y: 0, w: 900, h: 700),
             isFloatingRaw: false, hasAXReferenceRaw: true)
+
+        // ===== P. 生产环境工厂组装冒烟（只调只读闭包；不触发 yabai/AX 写/权限提示） =====
+        do {
+            let prod = WindowManager.productionRoutesEnvironment(
+                for: wm, operationID: "ut-prod-smoke")
+            check("toggleRoutes P1: 生产工厂 screens 与主屏只读可用",
+                  !prod.screens().isEmpty && prod.mainScreen() != nil)
+            if let s = prod.screens().first {
+                check("toggleRoutes P2: 可视区与 displayID 只读可用",
+                      prod.quartzVisibleFrame(s).width > 0
+                      && prod.displayIDForScreen(s) != nil)
+            }
+            check("toggleRoutes P3: displayIndex 对 nil display 返回 nil",
+                  prod.displayIndexOfDisplayID(nil) == nil)
+        }
     }
 }
