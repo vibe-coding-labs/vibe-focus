@@ -656,6 +656,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runDiagnosticsSmallTests") { runDiagnosticsSmallTests() }
         runDomain("runLayoutManagerProbeTests") { runLayoutManagerProbeTests() }
         runDomain("runMoveToMainIdentityWrapperTests") { runMoveToMainIdentityWrapperTests() }
+        runDomain("runMoveToMainShellSeamTests") { runMoveToMainShellSeamTests() }
         runDomain("runWindowQueryTests") { runWindowQueryTests() }
         runDomain("runHookGuardTests") { runHookGuardTests() }
         runDomain("runCrashSignalTests") { runCrashSignalTests() }

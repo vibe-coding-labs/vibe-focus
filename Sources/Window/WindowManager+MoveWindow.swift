@@ -45,6 +45,22 @@ struct AtomicBoundsEnvironment {
     var cgWindowBounds: (UInt32) -> CGRect?
 }
 
+/// `moveWindowToMainScreen` 壳层依赖缝（B339 覆盖率补齐）：性能区间、归因记账、
+/// 离屏救援、管线执行、回滚写与回滚快照全可注入。默认 nil → 生产真实实现；
+/// Runner 穷尽四种收尾（失败已改窗回滚成功/失败、失败未改窗不回滚、已在主屏、
+/// 移动成功）的壳层编排（零 yabai/AX、零生产 DB 写）。
+struct MoveToMainShellEnvironment {
+    var beginSection: (String, [String: String]) -> Void
+    var endSection: () -> Void
+    var recordAttribution: (UInt32) -> Void
+    var rescueOffScreen: (UInt32, String) -> Void
+    var runPipeline: (WindowIdentity, String, AXUIElement?, CGRect?, MoveToMainPipeline.Deps)
+        -> MoveToMainPipeline.RunResult
+    var rollbackMove: (UInt32, CGRect, String) -> Bool
+    var recordPerf: (String) -> Void
+    var writeSnapshot: (String) -> Void
+}
+
 // MARK: - Window Move Operations
 extension WindowManager {
 
@@ -64,6 +80,36 @@ extension WindowManager {
                     sleep: sleep, condition: condition)
             },
             cgWindowBounds: { cgWindowBounds(for: $0) }
+        )
+    }
+
+    /// 生产依赖组装：全部走既有真实实现（行为与缝引入前逐行等价）。
+    static func productionMoveToMainShellEnvironment(
+        for manager: WindowManager,
+        reason: WindowMoveReason
+    ) -> MoveToMainShellEnvironment {
+        MoveToMainShellEnvironment(
+            beginSection: { PerfMonitor.shared.beginSection($0, fields: $1) },
+            endSection: { PerfMonitor.shared.endSection() },
+            recordAttribution: { windowID in
+                MoveToMainAttributionLedger.shared.record(
+                    windowID: windowID,
+                    mover: InputBubbleArrivalMover.map(reason))
+            },
+            rescueOffScreen: { manager.rescueOffScreenWindowIfNeeded(windowID: $0, op: $1) },
+            runPipeline: { identity, op, knownAX, knownOrigFrame, deps in
+                MoveToMainPipeline.run(
+                    identity: identity, op: op,
+                    knownWindowAX: knownAX, knownOrigFrame: knownOrigFrame,
+                    deps: deps)
+            },
+            rollbackMove: { windowID, frame, op in
+                manager.moveWindowToFrameViaYabai(
+                    windowID: windowID, frame: frame, op: op,
+                    stage: "move_to_main_rollback", sourceVisibleFrame: nil)
+            },
+            recordPerf: { PerfMonitor.shared.record($0, durationMs: 0) },
+            writeSnapshot: { PerfMonitor.shared.writeSnapshot(reason: $0) }
         )
     }
 
@@ -490,14 +536,17 @@ extension WindowManager {
         sessionID: String?,
         operationID: String? = nil,
         knownWindowAX: AXUIElement? = nil,
-        knownOrigFrame: CGRect? = nil
+        knownOrigFrame: CGRect? = nil,
+        shellEnvironment: MoveToMainShellEnvironment? = nil
     ) -> Bool {
         let op = operationID ?? makeOperationID(prefix: "move")
         let startedAt = Date()
+        let env = shellEnvironment
+            ?? Self.productionMoveToMainShellEnvironment(for: self, reason: reason)
         // B178 常开埋点：移窗管线（yabai fork 等待+float settle+收敛循环）同步占
         // 主线程 250ms~数秒，是打字卡顿/页面卡顿的主嫌疑——停顿看门狗归因靠它。
-        PerfMonitor.shared.beginSection("move.toMain", fields: ["op": op])
-        defer { PerfMonitor.shared.endSection() }
+        env.beginSection("move.toMain", ["op": op])
+        defer { env.endSection() }
         log("[WindowManager] moveWindowToMainScreen started", fields: [
             "op": op,
             "windowID": String(identity.windowID),
@@ -515,23 +564,21 @@ extension WindowManager {
         // 换 ID 的形态，同 mover 重写最新胜）。移动失败的残留记录无跨越可消费、10s
         // 过期，唯一影响是失败后 10s 内同窗外部移动被归我们——罕见且无害（该窗本来
         // 就是用户刚试图拉回的会话窗）。
-        MoveToMainAttributionLedger.shared.record(
-            windowID: identity.windowID,
-            mover: InputBubbleArrivalMover.map(reason))
+        env.recordAttribution(identity.windowID)
 
         // B147/B148 离屏救援前置：绑定窗在不可见 space 时（AX 对离屏窗位置读写 -25205，
         // 真机实测），先聚焦带动把该窗所在 space 切到前台，等上屏后管线才能 resolve/move。
-        rescueOffScreenWindowIfNeeded(windowID: identity.windowID, op: op)
+        env.rescueOffScreen(identity.windowID, op)
 
 
         // Batch 7：阶段顺序/失败短路/双路径 float 一次的执行骨架在 MoveToMainPipeline
         // （Support/，Runner 假 IO 序列断言锁定场景 A~J），本壳只做通道接线与汇总日志。
-        let result = MoveToMainPipeline.run(
-            identity: identity,
-            op: op,
-            knownWindowAX: knownWindowAX,
-            knownOrigFrame: knownOrigFrame,
-            deps: .init(
+        let result = env.runPipeline(
+            identity,
+            op,
+            knownWindowAX,
+            knownOrigFrame,
+            .init(
                 hasAX: { self.hasAccessibilityPermission() },
                 notifyAXRequired: { self.notifyAccessibilityPermissionRequired() },
                 captureSpaceContext: { self.spaceController.captureSpaceContext(windowID: $0, operationID: $1) },
@@ -583,12 +630,7 @@ extension WindowManager {
             if case .rollback(let rollbackFrame) = MoveRollbackPlan.decide(
                 movedOK: false, didModifyWindow: result.didModifyWindow, origFrame: result.origFrame) {
                 let rollbackID = result.windowID ?? identity.windowID
-                let rolledBack = moveWindowToFrameViaYabai(
-                    windowID: rollbackID,
-                    frame: rollbackFrame,
-                    op: op,
-                    stage: "move_to_main_rollback",
-                    sourceVisibleFrame: nil)
+                let rolledBack = env.rollbackMove(rollbackID, rollbackFrame, op)
                 log("[WindowManager] moveWindowToMainScreen rollback", level: rolledBack ? .info : .error, fields: [
                     "op": op,
                     "failedStage": stage,
@@ -598,8 +640,8 @@ extension WindowManager {
                 ])
                 // B194：回滚是罕见且重大的事件（=收敛管线出了问题），计数 + 立即落
                 // 快照（不等 300s 周期），--diagnose 窗口迁移健康段直接可读。
-                PerfMonitor.shared.record(rolledBack ? "move.rollback.ok" : "move.rollback.failed", durationMs: 0)
-                PerfMonitor.shared.writeSnapshot(reason: "rollback")
+                env.recordPerf(rolledBack ? "move.rollback.ok" : "move.rollback.failed")
+                env.writeSnapshot("rollback")
             }
             return false
         case .alreadyOnMain:
@@ -608,9 +650,7 @@ extension WindowManager {
             // B211：到达主屏归因记账——气泡 tick 到达检测只认 hook 拉回（agent 召唤），
             // 用户 ⌃Q 摆位/外部移动不再误弹。本函数可能在 WindowWorkExecutor 后台线程
             // 运行，账本自身带锁。alreadyOnMain 无跨越，不记账。
-            MoveToMainAttributionLedger.shared.record(
-                windowID: effectiveWindowID,
-                mover: InputBubbleArrivalMover.map(reason))
+            env.recordAttribution(effectiveWindowID)
             log("[WindowManager] moveWindowToMainScreen finished", fields: [
                 "op": op,
                 "windowID": String(effectiveWindowID),
