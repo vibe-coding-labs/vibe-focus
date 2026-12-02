@@ -47,6 +47,9 @@ final class InputBubbleController: NSObject {
     var submitFocusedWindowHandleProvider: (() -> UInt32?)?
     var submitSettleAXWindowProvider: (() -> AXUIElement?)?
     var submitHasToggleRecordProvider: (() -> Bool)?
+    /// B331 跟随拍观察缝：nil = 生产 CGWindowList 单窗读；Runner 注入目标窗帧
+    /// 直测「保偏移平移 / 夹屏 / 基线推进 / 语音巡检节拍」编排，零真窗口依赖。
+    var followWindowBoundsProvider: ((UInt32) -> CGRect?)?
 
     /// 设置窗可见性暂存（B133：气泡与设置窗都是本 app key 候选，同屏竞争时设置窗
     /// 作为 main window 会抢走 key 使气泡收不到键盘——TitleEditor 同款解法：

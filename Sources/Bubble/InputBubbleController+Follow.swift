@@ -47,7 +47,8 @@ extension InputBubbleController {
             dismiss(reactivateTarget: false, reason: "followTargetAppGone")
             return
         }
-        guard let cgFrame = cgWindowBounds(for: target.windowID) else { return }
+        let bounds = followWindowBoundsProvider?(target.windowID) ?? cgWindowBounds(for: target.windowID)
+        guard let cgFrame = bounds else { return }
         // 5Hz 轮询：主屏高只取一次（mainScreenHeight 内部是 NSScreen 枚举）
         let primaryHeight = CoordinateKit.mainScreenHeight
         let windowNow = InputBubbleLayout.appKitFrame(

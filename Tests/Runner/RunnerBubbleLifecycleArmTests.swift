@@ -44,6 +44,7 @@ extension RunnerHarness {
         let savedSettleAXProvider = controller.submitSettleAXWindowProvider
         let savedToggleProvider = controller.submitHasToggleRecordProvider
         let savedKeyPoster = controller.keyEventPoster
+        let savedFollowBoundsProvider = controller.followWindowBoundsProvider
         let savedClipboardItems = controller.clipboardItems
         let savedClipboardPostWriteCount = controller.clipboardPostWriteCount
         let savedSettingsWasVisible = controller.settingsWasVisible
@@ -95,6 +96,7 @@ extension RunnerHarness {
             controller.submitSettleAXWindowProvider = savedSettleAXProvider
             controller.submitHasToggleRecordProvider = savedToggleProvider
             controller.keyEventPoster = savedKeyPoster
+            controller.followWindowBoundsProvider = savedFollowBoundsProvider
             controller.clipboardItems = savedClipboardItems
             controller.clipboardPostWriteCount = savedClipboardPostWriteCount
             controller.settingsWasVisible = savedSettingsWasVisible
@@ -298,5 +300,26 @@ extension RunnerHarness {
         } else {
             check("bubbleArm: 用户活跃期跳过真面板编排（诚实跳过）", true)
         }
+
+        // 18. 跟随拍编排：注入目标窗帧，覆盖「保偏移平移 / 基线推进 / 语音巡检节拍」
+        //     ——真机跟随引擎的核心行为，零真窗口依赖。
+        let (panel18, _) = makeOpenBubble(windowID: testWindowID, pid: ownRunnerPID2())
+        controller.startFollowing(targetCGFrame: CGRect(x: 100, y: 100, width: 400, height: 300),
+                                  bubbleOrigin: CGPoint(x: 20, y: 30))
+        var followFrame = CGRect(x: 100, y: 100, width: 400, height: 300)
+        controller.followWindowBoundsProvider = { _ in followFrame }
+        controller.followTick()  // 首拍把面板对齐到跟随基线
+        let alignedOrigin = panel18.frame.origin
+        let alignedBaseline = controller.followBubbleOrigin
+        controller.followTick()
+        check("bubbleArm: 目标窗静止时跟随拍不移动面板",
+              panel18.frame.origin == alignedOrigin)
+        followFrame = CGRect(x: 160, y: 140, width: 400, height: 300)
+        controller.followTick()
+        check("bubbleArm: 目标窗位移后跟随拍保偏移平移并推进基线",
+              panel18.frame.origin != alignedOrigin
+              && controller.followBubbleOrigin != alignedBaseline
+              && controller.followWindowOrigin != nil)
+        controller.stopFollowing()
     }
 }
