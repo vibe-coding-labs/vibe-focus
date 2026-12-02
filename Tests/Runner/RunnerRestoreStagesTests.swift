@@ -178,7 +178,7 @@ extension RunnerHarness {
                   ch.landingSpaceQueries == 1)
             check("restoreStage: 落位复核一致 → 审计 spaceExact=true",
                   aud.events.contains {
-                      $0.eventType == "restore_success" && $0.details["spaceExact"] == "true"
+                      $0.eventType == "restore_success" && $0.details["spaceExact"] == "Optional(true)"
                           && $0.details["clampedRestore"] == "true"
                   })
         }
