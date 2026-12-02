@@ -98,6 +98,19 @@ extension RunnerHarness {
             // 容器外 → nil
             let outside = row.hitTest(NSPoint(x: -50, y: 10))
             check("histRow: hitTest 界外→nil", outside == nil)
+
+            // 展开行：滚动区命中 → 滚动区接管（B373 第四十轮）。
+            // layout 后滚动区 frame=(10,28,280,216)，行体下半部 (100,100) 落在其中，
+            // 且避开顶部三钮 → 返回 expandedScroll 而非整行。
+            let expandedRow = HistoryRowView(
+                entry: makeHistoryEntry(text: "line1\nline2"), isExpanded: true, width: 300)
+            let expandedContainer = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 286))
+            expandedContainer.addSubview(expandedRow)
+            expandedRow.layout()
+            let scrollView = expandedRow.subviews.compactMap { $0 as? NSScrollView }.first
+            let inScroll = expandedRow.hitTest(NSPoint(x: 100, y: 100))
+            check("histRow: hitTest 展开滚动区→滚动区接管",
+                  scrollView != nil && inScroll === scrollView)
         }
 
         // ===== F. draw 双外观 + 鼠标按下（无 crash 契约，离屏执行方法体） =====
@@ -133,5 +146,16 @@ extension RunnerHarness {
         }
         mini.draw(.infinite)
         check("histMini: 常态/按下态 draw 离屏零崩溃", true)
+
+        // ===== I. coder 初始化防御臂（B373 第四十轮） =====
+        // 三视图均为程序化构建（无 xib/storyboard），required init?(coder:) 体
+        // 只有 `nil`；AppKit 仅在 NSCoder 反序列化时调用，测试直调即走该臂。
+        // 纯返回 nil，不触碰 coder、不建窗口。
+        do {
+            let coder = NSKeyedUnarchiver(forReadingWith: Data())
+            check("histBadge: coder 初始化返回 nil", HistoryStatusBadge(coder: coder) == nil)
+            check("histMini: coder 初始化返回 nil", HistoryMiniButton(coder: coder) == nil)
+            check("histRow: coder 初始化返回 nil", HistoryRowView(coder: coder) == nil)
+        }
     }
 }

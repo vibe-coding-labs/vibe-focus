@@ -152,6 +152,25 @@ extension RunnerHarness {
                 else { check("axdirect: 永不达标 → mismatched", false) }
                 check("axdirect: 不收敛仍有补发写", rec.events.count > 2)
             }
+
+            // D5. 省略 pollSleep → 求值默认参数 thunk（B373 第四十轮）。
+            // 默认闭包体 usleep 只在轮询之间调用；read 首查即达标 → 零睡眠，
+            // 只构造闭包值（WindowManager+MoveWindow+AXDirect.swift:300）。
+            do {
+                let outcome = WindowManager.runAXFrameWrite(
+                    read: { target },
+                    writeMove: {},
+                    writeResize: {},
+                    target: target,
+                    order: .resizeThenMove,
+                    tolerance: 20,
+                    op: "axd5", stage: "test", windowID: 1)
+                if case .converged = outcome {
+                    check("axdirect: 省略 pollSleep 默认参数 → converged", true)
+                } else {
+                    check("axdirect: 省略 pollSleep 默认参数 → converged", false)
+                }
+            }
         }
     }
 }

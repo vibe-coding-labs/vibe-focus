@@ -36,5 +36,18 @@ extension RunnerHarness {
         let codeBlock = CodeBlockView(code: "brew install vibe", language: "sh")
         let _ = codeBlock.body
         check("codeBlock: body 求值无异常（copyToClipboard 私有 action 留白）", true)
+
+        // MARK: E. SettingsCard 省略 icon 的默认参数臂（B373 第四十轮）
+        // 全仓 17 处生产调用都显式传 icon，memberwise init 的默认参数 thunk
+        // （icon = nil，SettingsComponents.swift:18）从未求值；省略 icon 构造并
+        // 离屏渲染，同时走 body 的「无徽章」分支。纯视图构建，零副作用。
+        do {
+            let plainCard = SettingsCard(title: "runner 卡片", subtitle: "无图标默认参数臂") {
+                Text("content")
+            }
+            let renderer = ImageRenderer(content: plainCard)
+            check("settingsCard: 省略 icon 走默认参数且无徽章分支渲染出图",
+                  renderer.nsImage != nil)
+        }
     }
 }
