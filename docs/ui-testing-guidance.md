@@ -299,3 +299,10 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   `+WindowResolution` 27→1、`+Signal` 47→25、`TerminalGridController+Automation`
   57→36、`ScreenIndexPreferences` 58→49、`AgentCLI` 19→10；同期 `Overlay+Display`
   35→47 属显示上下文环境抖动，按文件 delta 判读。B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-02 第二十一轮补齐最后 5 行 CLI 可测分支：`AgentCLICommand.apiEndpoint` 的
+  snapshotsList / float 端点表两臂，以及 Space 投递写回后目标 space 不收敛的 5s 轮询
+  耗尽臂（虚拟时钟，零真实等待）。新增 4 条断言。
+- **第二十一轮终测水位**（run `46860398210`，2026-12-02，`21fa791`）：行
+  **90.50%（29407/32495）**、函数 **81.53%（3796/4656）**、0 个零覆盖文件。
+  相对第二十轮净 +12 行（确定性 5 行 + 环境抖动 7 行）。CLI 可确定性直测分支已全部
+  覆盖，余下均为 C1–C7/B-env。B-env 真机通道本轮未跑，如实记为「未跑」。

@@ -1518,3 +1518,32 @@ B-env/C5/C7，未新增豁免类别。
 
 本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
 如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第二十一轮（补齐最后 5 行 CLI 可测分支）
+
+> 第二十轮全量扫描后仅剩两处未覆盖的确定性分支，本轮补齐：`AgentCLICommand.apiEndpoint`
+> 的 snapshotsList / float 两臂（纯端点表查询），以及 `deliverCellsToTargetSpace` 写回后
+> 目标 space 始终不收敛时的 5s 轮询耗尽臂（attempted=1 / delivered=0，虚拟时钟推进，
+> 零真实等待）。其余剩余行均已归因 C1–C7/B-env。
+
+### 本轮新增断言
+
+| 域 | 覆盖分支 |
+|---|---|
+| `runAgentAccessTests` | snapshotsList → `/api/v1/snapshots`、float → `/api/v1/windows/float` 端点表两臂 |
+| `runSpaceDeliverySeamTests` | 写回后 space 未收敛 → 150ms × ≥30 轮耗尽 5s 预算，delivered 不计数 |
+
+### 第二十一轮终测水位（run `46860398210`，`21fa791`）
+
+- Sources 240 个文件、行 **90.50%（29407/32495）**、函数 **81.53%（3796/4656）**、
+  0 个零覆盖文件。
+- 相对第二十轮净 +12 行：确定性 5 行（`AgentCLI` 10→**8**、
+  `TerminalGridController+SpaceDelivery` 34→**31**），其余 7 行为环境抖动
+  （`YabaiClient` 8→**4**、`WindowManager` 63→**61**、`SpaceController+Yabai` 1→**0**）。
+- 剩余行归因与第二十轮一致；CLI 可确定性直测的分支至此已全部覆盖，余下均为
+  C1–C7 与真实 AX/yabai/iTerm2 通道（B-env）。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
+如实记为「未跑」。
