@@ -94,6 +94,10 @@ extension RunnerHarness {
         if tapOK {
             check("hotkeyE2E: CGEventTap 创建成功（tap+runLoopSource 非空）",
                   manager.eventTap != nil && manager.runLoopSource != nil)
+            // B373：真实 tap 在位时打穿 reenable 自愈成功分支（tapEnable + tapIsEnabled
+            // + 记录），随后按既有顺序移除。
+            manager.reenableEventTap(reason: "e2e_probe")
+            check("hotkeyE2E: 真实 tap reenable 自愈成功分支", manager.eventTap != nil)
             // 立即移除：禁使能 → 摘 runloop source → 失效 mach port
             if let tap = manager.eventTap {
                 CGEvent.tapEnable(tap: tap, enable: false)
