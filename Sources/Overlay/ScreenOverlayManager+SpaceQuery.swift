@@ -7,6 +7,14 @@ import Foundation
 // ScreenOverlayManager+Refresh.swift。所有函数均为 async，必须在 Task 中调用，
 // 禁止在主线程同步等待（WindowServer 繁忙时单次 query 可达 2s）。
 
+/// B354 测试缝：yabai 查询的宿主依赖可注入（可执行路径解析、异步命令执行）。
+/// 默认 nil → 生产真实 PATH 探测与 yabai fork；Runner 注入假结果即可离线穷尽
+/// 成功/退出码失败/JSON 形状失败/缺字段四类解析臂，零 fork。
+struct SpaceQueryEnvironment {
+    var yabaiPath: () -> String?
+    var runAsync: ([String]) async -> YabaiClient.YabaiResult?
+}
+
 extension ScreenOverlayManager {
 
     /// 解析 yabai 可执行文件路径：优先用户自定义路径，其次系统 PATH 探测。
@@ -33,19 +41,22 @@ extension ScreenOverlayManager {
     func getPerScreenSpaceIndexAsync(
         displayID: UInt32,
         cachedDisplayIndex: Int?,
-        focusedSpaceIndex: Int?
+        focusedSpaceIndex: Int?,
+        environment: SpaceQueryEnvironment? = nil
     ) async -> (displayIndex: Int?, spaceIndex: Int?) {
-        guard getYabaiPath() != nil else { return (nil, nil) }
+        let yabaiPath = environment?.yabaiPath() ?? getYabaiPath()
+        guard yabaiPath != nil else { return (nil, nil) }
 
         let displayIndex: Int?
         if let cached = cachedDisplayIndex {
             displayIndex = cached
         } else {
-            displayIndex = await queryDisplayIndexAsync(displayID: displayID)
+            displayIndex = await queryDisplayIndexAsync(displayID: displayID, environment: environment)
         }
         guard let displayIndex else { return (nil, nil) }
 
-        guard let displaySpaces = await queryYabaiSpacesAsync(forDisplayIndex: displayIndex),
+        guard let displaySpaces = await queryYabaiSpacesAsync(
+            forDisplayIndex: displayIndex, environment: environment),
               !displaySpaces.isEmpty else {
             return (displayIndex, nil)
         }
@@ -62,8 +73,13 @@ extension ScreenOverlayManager {
     /// ## 样例
     /// `yabai -m query --spaces --display 1` → 见 `Tests/Fixtures/yabai-spaces-two-displays.json`
     /// 中 `display == 1` 的条目；解析规则见 `SpaceSnapshot.parse(from:)`。
-    func queryYabaiSpacesAsync(forDisplayIndex displayIndex: Int) async -> [SpaceSnapshot]? {
-        guard let result = await YabaiClient.runAsync(arguments: ["-m", "query", "--spaces", "--display", "\(displayIndex)"]),
+    func queryYabaiSpacesAsync(
+        forDisplayIndex displayIndex: Int,
+        environment: SpaceQueryEnvironment? = nil
+    ) async -> [SpaceSnapshot]? {
+        let run: ([String]) async -> YabaiClient.YabaiResult? =
+            environment?.runAsync ?? { await YabaiClient.runAsync(arguments: $0) }
+        guard let result = await run(["-m", "query", "--spaces", "--display", "\(displayIndex)"]),
               result.exitCode == 0 else {
             log("queryYabaiSpacesAsync: yabai query failed")
             return nil
@@ -81,8 +97,10 @@ extension ScreenOverlayManager {
     /// ## 场景
     /// - fallback 路径调用一次，作为 `getPerScreenSpaceIndexAsync` 的定位锚点；
     /// - 注意返回的是 yabai 全局 space index（跨 display 连续编号），不是屏上位次。
-    func queryFocusedSpaceIndexAsync() async -> Int? {
-        guard let result = await YabaiClient.runAsync(arguments: ["-m", "query", "--spaces", "--space"]),
+    func queryFocusedSpaceIndexAsync(environment: SpaceQueryEnvironment? = nil) async -> Int? {
+        let run: ([String]) async -> YabaiClient.YabaiResult? =
+            environment?.runAsync ?? { await YabaiClient.runAsync(arguments: $0) }
+        guard let result = await run(["-m", "query", "--spaces", "--space"]),
               result.exitCode == 0 else {
             log("queryFocusedSpaceIndexAsync: yabai query failed")
             return nil
@@ -100,8 +118,10 @@ extension ScreenOverlayManager {
     /// ## 场景
     /// - 快速路径唯一数据源：所有屏 displayIndex 已缓存时，1 次 fork 拿全量，
     ///   由编排层本地按 display 分组算 spaceIndex（见 Refresh 文件的时序说明）。
-    func queryAllSpacesSnapshotAsync() async -> [AllSpaceSnapshot]? {
-        guard let result = await YabaiClient.runAsync(arguments: ["-m", "query", "--spaces"]),
+    func queryAllSpacesSnapshotAsync(environment: SpaceQueryEnvironment? = nil) async -> [AllSpaceSnapshot]? {
+        let run: ([String]) async -> YabaiClient.YabaiResult? =
+            environment?.runAsync ?? { await YabaiClient.runAsync(arguments: $0) }
+        guard let result = await run(["-m", "query", "--spaces"]),
               result.exitCode == 0 else {
             log("queryAllSpacesSnapshotAsync: yabai query failed")
             return nil
@@ -120,8 +140,13 @@ extension ScreenOverlayManager {
     /// - 仅 cache miss 时调用（首次启动/屏幕增减后首轮刷新）；
     /// - yabai 的 display index 在插拔后会重排（如拔掉 display 1 后原 display 2 变为 1），
     ///   因此缓存失效语义由编排层负责清 `cachedDisplayIndices`。
-    func queryDisplayIndexAsync(displayID: UInt32) async -> Int? {
-        guard let result = await YabaiClient.runAsync(arguments: ["-m", "query", "--displays"]),
+    func queryDisplayIndexAsync(
+        displayID: UInt32,
+        environment: SpaceQueryEnvironment? = nil
+    ) async -> Int? {
+        let run: ([String]) async -> YabaiClient.YabaiResult? =
+            environment?.runAsync ?? { await YabaiClient.runAsync(arguments: $0) }
+        guard let result = await run(["-m", "query", "--displays"]),
               result.exitCode == 0 else {
             return nil
         }

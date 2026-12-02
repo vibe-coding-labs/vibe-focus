@@ -489,6 +489,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runBubbleMouseNavSweepTests") { runBubbleMouseNavSweepTests() }
         runDomain("runRemoteResolvedSweepTests") { runRemoteResolvedSweepTests() }
         runDomain("runOverlayQuerySweepTests") { runOverlayQuerySweepTests() }
+        runDomain("runOverlaySpaceQuerySeamTests") { runOverlaySpaceQuerySeamTests() }
         runDomain("runSignalNavTailTests") { runSignalNavTailTests() }
         runDomain("runRestoreGuardSweepTests") { runRestoreGuardSweepTests() }
         runDomain("runSessionRestoreExecutorSeamTests") { runSessionRestoreExecutorSeamTests() }
