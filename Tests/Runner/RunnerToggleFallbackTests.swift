@@ -238,5 +238,11 @@ extension RunnerHarness {
         // 注入 store 的便捷包装（B365；无 windowID 变体走 AX 查询路径，不碰生产记录库）
         let wrapper = wm.shouldRestoreCurrentWindow(store: fake)
         check("toggleDecide: store 便捷包装返回布尔真值", wrapper == true || wrapper == false)
+
+        // 无参便捷包装（B367；固定委托 ToggleEngine.shared，只读生产记录库）——
+        // 两次调用间无 RunLoop 让出，AX/CG 状态不变，结果必须与直调一致。
+        let sharedDirect = wm.shouldRestoreCurrentWindow(windowID: nil, store: ToggleEngine.shared)
+        let sharedWrapper = wm.shouldRestoreCurrentWindow()
+        check("toggleDecide: 无参包装与 ToggleEngine.shared 直调一致", sharedWrapper == sharedDirect)
     }
 }

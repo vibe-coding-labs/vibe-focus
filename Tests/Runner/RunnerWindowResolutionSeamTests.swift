@@ -177,6 +177,18 @@ extension RunnerHarness {
         check("windowResolution D5: 远程解析一次且只绑一次",
               state.remoteCalls == 1 && state.binds.count == 1)
 
+        // D6. UPS + 前台终端窗但绑定注册后立即丢失 → none（B367：自动绑定后回读失败早退）
+        reset()
+        state.focused = identity(7002)
+        state.registeredAfterBind = nil
+        outcome = handler.resolveSessionBinding(
+            payload: payload(.userPromptSubmit, label: "m1"), traceID: "ut", environment: environment())
+        if case .none = outcome {
+            check("windowResolution D6: UPS 自动绑定后立即丢失 → none", state.binds.count == 1)
+        } else {
+            check("windowResolution D6: UPS 自动绑定后立即丢失 → none", false)
+        }
+
         // E1. Stop + label + 远程命中 → healed
         reset()
         state.remoteIdentity = identity(7005)
