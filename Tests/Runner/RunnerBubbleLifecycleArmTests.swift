@@ -352,6 +352,12 @@ extension RunnerHarness {
             controller.summonFocusedWindowProvider = nil
             controller.summonWindowHandleProvider = nil
             controller.summonCGBoundsProvider = nil
+            // 真面板会惰性创建设置窗，其 SwiftUI onAppear 在主线程跑 AX/安装检查
+            // （实测 ~2.3s）；先排空，避免它挤占后续提交链的收尾泵窗口。
+            let settingsDrainDeadline = Date().addingTimeInterval(3.0)
+            while Date() < settingsDrainDeadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            }
         } else {
             check("bubbleArm: 用户活跃期跳过真面板编排（诚实跳过）", true)
         }
@@ -389,7 +395,7 @@ extension RunnerHarness {
         controller.submitScreenTextProvider = { _ in "arm-ax-ok" }
         controller.submitHasToggleRecordProvider = { false }
         controller.submit(mode: .submit)
-        let axOkDeadline = Date().addingTimeInterval(3.0)
+        let axOkDeadline = Date().addingTimeInterval(6.0)
         while Date() < axOkDeadline && controller.phase != .idle {
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
         }
