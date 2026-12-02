@@ -55,6 +55,21 @@ extension RunnerHarness {
             check("hookTest: 非 HTTP response → failure", false)
         }
 
+        // MARK: C2. sendHookRequest 传输失败臂：无监听端口 → URLSession 报错 →
+        // completion(.failure)。只连 127.0.0.1:1，不触真实 hook server。
+        final class FailureFlag: @unchecked Sendable { var value = false }
+        let failureFlag = FailureFlag()
+        let sem = DispatchSemaphore(value: 0)
+        SettingsView.sendHookRequest(
+            port: 1, endpoint: "/hook",
+            payload: ["event": "Stop"], token: nil
+        ) { result in
+            if case .failure = result { failureFlag.value = true }
+            sem.signal()
+        }
+        _ = sem.wait(timeout: .now() + 10)
+        check("hookTest: 连接失败走 completion(.failure)", failureFlag.value)
+
         // MARK: D. AXRead 失败分支补齐（无授权 CLI 进程，systemWide 元素恒 nil/false）
         let wm = WindowManager.shared
         let systemWide = AXUIElementCreateSystemWide()

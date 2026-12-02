@@ -52,8 +52,6 @@ struct TitleEditorSettingsWindowState {
 final class TitleEditorService {
     static let shared = TitleEditorService()
 
-    private var terminalBundleIDs: Set<String> { TerminalRegistry.terminalBundleIDs }
-
     /// internal 供 Runner 直测 Ctrl+T 防重入臂（生产写入方仍只有 editTitle）
     var isEditing = false
 

@@ -74,6 +74,15 @@ extension RunnerHarness {
         controller.renderWindowToPNG(window: window, path: dir)
         check("settingsWin: 快照写入失败不崩", true)
 
+        // --- 无 contentView：guard 提前返回，不产出文件 ---
+        let noContentWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 120, height: 80),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        noContentWindow.contentView = nil
+        controller.renderWindowToPNG(window: noContentWindow, path: dir + "/none.png")
+        check("settingsWin: 无 contentView 提前返回不产出文件",
+              !FileManager.default.fileExists(atPath: dir + "/none.png"))
+
         // --- 委托回调直驱：key/resign 的 overlay suspend/resume 接线不崩 ---
         controller.windowDidBecomeKey(
             Notification(name: NSWindow.didBecomeKeyNotification, object: window))

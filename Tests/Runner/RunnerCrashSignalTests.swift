@@ -77,6 +77,16 @@ extension RunnerHarness {
         archivePreviousCrashFatalIfNeeded(
             fatalPath: base + "/missing.log", archiveDirectory: archiveDir)
         check("crash: 不存在的 fatal 零副作用", true)
+
+        // 归档目录不可建（同路径已存在普通文件）→ move 失败走 catch，原文件被清空
+        let blocker = base + "/blocker"
+        FileManager.default.createFile(atPath: blocker, contents: Data("x".utf8))
+        let fatal2 = base + "/fatal2.log"
+        FileManager.default.createFile(
+            atPath: fatal2, contents: Data("FATAL SIGNAL 6 (SIGABRT)\n".utf8))
+        archivePreviousCrashFatalIfNeeded(fatalPath: fatal2, archiveDirectory: blocker)
+        check("crash: 归档目录不可建时清空原 fatal 文件",
+              !FileManager.default.fileExists(atPath: fatal2))
     }
 }
 
