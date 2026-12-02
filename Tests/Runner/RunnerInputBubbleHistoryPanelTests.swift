@@ -152,7 +152,9 @@ extension RunnerHarness {
         // 只有 `nil`；AppKit 仅在 NSCoder 反序列化时调用，测试直调即走该臂。
         // 纯返回 nil，不触碰 coder、不建窗口。
         do {
-            let coder = NSKeyedUnarchiver(forReadingWith: Data())
+            // NSKeyedArchiver(requiringSecureCoding:) 是非弃用的 NSCoder 实例；
+            // 三个 init?(coder:) 体不触碰 coder，仅验证程序化视图对 coder 路径返回 nil。
+            let coder = NSKeyedArchiver(requiringSecureCoding: false)
             check("histBadge: coder 初始化返回 nil", HistoryStatusBadge(coder: coder) == nil)
             check("histMini: coder 初始化返回 nil", HistoryMiniButton(coder: coder) == nil)
             check("histRow: coder 初始化返回 nil", HistoryRowView(coder: coder) == nil)
