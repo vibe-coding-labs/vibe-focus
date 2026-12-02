@@ -175,9 +175,12 @@ extension RunnerHarness {
         let allOK = runSpaceQueryWait {
             await om.queryAllSpacesSnapshotAsync(environment: env())
         }
+        // 双可选展开：runSpaceQueryWait 返回 T?，T 本身是 [AllSpaceSnapshot]?。
+        let allOKValue = allOK ?? nil
         check("overlaySpaceQuery J: 全量快照三态（缺 display 跳过）",
               allFail == nil && allShape == nil
-              && allOK?.count == 1 && allOK?.first?.index == 1 && allOK?.first?.display == 1)
+              && allOKValue?.count == 1 && allOKValue?.first?.index == 1
+              && allOKValue?.first?.display == 1)
 
         // K. queryYabaiSpacesAsync 直接调用：成功解析出条目
         reset(results: [ok("""
