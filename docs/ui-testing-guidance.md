@@ -224,3 +224,11 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   `SettingsWindowController` 88→9、`SettingsView+Installations` 78→22、
   `TerminalGridController` 20→16。剩余行均为模态弹窗（C2）、真实 Spotlight/
   废纸篓/Finder（B-env）与防御臂。B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-02 第十四轮把崩溃归档函数参数化（默认生产路径，调用方零改动），在临时
+  目录直测归档成功/空文件/不存在/目录不可建四条臂；同批补 hook 测试请求的连接失败
+  分支与设置窗无 contentView 守卫，并删除 `TitleEditorService` 死属性。
+- **第十四轮终测水位**（run `46811609113`，2026-12-02，`3799454`）：行
+  **89.39%（28910/32341）**、函数 **81.53%（3744/4592）**、0 个零覆盖文件。
+  `CrashSignalHandler` 113→91、`SettingsWindowController` 9→7。剩余 91 行中
+  80 行是信号处理器真身（C5），其余为 lazy FD/deinit 与同秒重名防御臂。
+  B-env 真机通道本轮未跑，如实记为「未跑」。

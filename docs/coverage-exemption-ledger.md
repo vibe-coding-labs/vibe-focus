@@ -1267,3 +1267,38 @@ B-env/C5/C7，未新增豁免类别。
 本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2）。
 设置窗/安装扫描的剩余行均为真实模态弹窗与真实文件系统动作，只能在真机 E2E
 覆盖，如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第十四轮（崩溃归档失败臂 / hook 请求失败臂 / 空快照守卫）
+
+> 第十三轮后剩余缺口里，`CrashSignalHandler` 的归档成功体（22 行）是唯一还能安全
+> 直测的大块：把 `archivePreviousCrashFatalIfNeeded` 的 fatal 路径与归档目录参数化
+> （默认值即生产路径，生产调用零改动），Runner 在临时目录直测「非空归档 / 空文件
+> 删除 / 不存在零副作用 / 归档目录不可建走 catch」。同批补了 hook 测试请求的
+> 传输失败臂、设置窗无 contentView 守卫，并删除 `TitleEditorService` 的死属性。
+
+### 本轮改动
+
+- `CrashSignalHandler.archivePreviousCrashFatalIfNeeded(fatalPath:archiveDirectory:)`
+  参数化（B343），新增 4 条断言；成功体 22 行 + catch 分支转绿。
+- `RunnerHookTestAndAXReadTests`：`sendHookRequest` 连接 127.0.0.1:1 失败 →
+  `completion(.failure)`（URLSession 错误分支）。
+- `RunnerSettingsWindowControllerTests`：`contentView = nil` → 渲染守卫提前返回。
+- `TitleEditorService` 删除未使用的私有计算属性（死代码）。
+
+### 第十四轮终测水位（run `46811609113`，`3799454`）
+
+- Sources 240 个文件、行 **89.39%（28910/32341）**、函数 **81.53%（3744/4592）**、
+  0 个零覆盖文件。
+- 确定性增量：`CrashSignalHandler` 113→**91**、`SettingsWindowController` 9→**7**。
+  Window 模块较上轮少覆盖约 7 行，属 AX/前台窗守卫的环境条件臂抖动，不做回归判读。
+- `CrashSignalHandler` 剩余 91 行：26-30 lazy FD（仅 handler 首次触发）、86-89
+  单例 deinit、128-207 `crashSignalHandler` 真身（C5）、301-302 同秒归档重名防御臂
+  （时间戳秒级，测试内难以确定性构造）。
+- `SettingsWindowController` 剩余 7 行：60-62 图标成功分支（CI bundle 无图标）、
+  141-142/146-147 位图与图形上下文创建失败防御臂。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道。剩余行全部是真实信号终止路径（C5）、模态弹窗（C2）、
+真实 Spotlight/废纸篓/Finder、AX/yabai 写与生产库写入（C7），只能在真机 E2E
+覆盖，如实记为「未跑」。
