@@ -629,6 +629,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runAutomationGuardTests") { runAutomationGuardTests() }
         runDomain("runBindingResolutionTests") { runBindingResolutionTests() }
         runDomain("runFocusResolutionTests") { runFocusResolutionTests() }
+        runDomain("runToggleFocusResolutionSeamTests") { runToggleFocusResolutionSeamTests() }
         runDomain("runGeneratorDoctorTailTests") { runGeneratorDoctorTailTests() }
         runDomain("runDoctorReportTailTests") { runDoctorReportTailTests() }
         runDomain("runPrimaryScreenAuditTests") { runPrimaryScreenAuditTests() }

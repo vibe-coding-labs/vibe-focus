@@ -10,7 +10,30 @@ import Foundation
 // B191：@MainActor 摘除——体内只有 CGWindowList/yabai/AX/NSWorkspace 快照读，
 // 无主线程专属依赖；调用者 performToggleCore 已下放 WindowWorkExecutor（B191）。
 
+/// toggle 焦点窗口解析的宿主依赖缝（B336 覆盖率补齐）：CGWindowList 快照、
+/// yabai 焦点查询、AX 焦点窗/窗口号全可注入。默认 nil → 生产真实实现；
+/// Runner 穷尽 CG 单窗快路径 / yabai 命中 / AX 命中 / AX 无 CG 条目 / 全失败
+/// 五分支（零 CG/yabai/AX 调用）。
+struct ToggleFocusResolutionEnvironment {
+    var cgWindowListAll: () -> [CGWindowEntry]
+    var queryFocusedWindow: () -> YabaiWindowInfo?
+    var focusedWindow: (pid_t) -> AXUIElement?
+    var windowHandle: (AXUIElement) -> UInt32?
+}
+
 extension WindowManager {
+
+    /// 生产依赖组装：全部走既有真实 CGWindowList/yabai/AX 实现（行为逐行等价）。
+    static func productionFocusResolutionEnvironment(
+        for manager: WindowManager
+    ) -> ToggleFocusResolutionEnvironment {
+        ToggleFocusResolutionEnvironment(
+            cgWindowListAll: { cgWindowListAll() },
+            queryFocusedWindow: { SpaceController.shared.queryFocusedWindow() },
+            focusedWindow: { manager.focusedWindow(for: $0) },
+            windowHandle: { manager.windowHandle(for: $0) }
+        )
+    }
 
     /// 三分支解析的结果打包：要操作的窗口身份与命中分支信息。
     ///
@@ -68,8 +91,10 @@ extension WindowManager {
     func resolveFocusedWindowForToggle(
         frontApp: NSRunningApplication?,
         cachedMainScreen: NSScreen?,
-        toggleContext: inout [String: String]
+        toggleContext: inout [String: String],
+        environment: ToggleFocusResolutionEnvironment? = nil
     ) -> ToggleWindowResolution {
+        let env = environment ?? Self.productionFocusResolutionEnvironment(for: self)
         let axStart = Date()
         var focusedWindowSource = "ax"
         // P-INST-1: 命中分支净探测耗时（cglist/yabai/ax 三选一），用于定位 ctx 635ms 来自哪个分支。
@@ -107,7 +132,7 @@ extension WindowManager {
             // P-INST-1: cgwindowlist 快照探测计时 + 候选数。量化 P3.3 命中率
             // （count==1 = 单窗口命中快速路径；count>1 = 多窗口必须 fallback yabai；count==0 = 异常）。
             let cgListProbeStart = Date()
-            let cgSnapshot = cgWindowListAll()
+            let cgSnapshot = env.cgWindowListAll()
             let candidates = ToggleFocusBranching.cgListFocusCandidates(snapshot: cgSnapshot, ownerPID: frontPID)
             let cgListProbeMs = elapsedMilliseconds(since: cgListProbeStart)
             toggleContext["cgListProbeMs"] = String(cgListProbeMs)
@@ -127,7 +152,7 @@ extension WindowManager {
             } else {
                 // P-INST-1: yabai 分支探测计时（queryFocusedWindow fork，副屏 ~635ms 是 ctx 主因）。
                 let yabaiProbeStart = Date()
-                let focusedInfo = spaceController.queryFocusedWindow()
+                let focusedInfo = env.queryFocusedWindow()
                 let yabaiProbeMs = elapsedMilliseconds(since: yabaiProbeStart)
                 toggleContext["yabaiProbeMs"] = String(yabaiProbeMs)
                 if let yabaiHit = ToggleFocusBranching.yabaiFocusCandidate(focusedInfo, frontPID: frontPID) {
@@ -148,15 +173,15 @@ extension WindowManager {
                 } else {
                     // P-INST-1: AX 分支探测计时（focusedWindow + windowHandle，副屏阻塞 ~1.5s）。
                     let axProbeStart = Date()
-                    let focusedWin = focusedWindow(for: frontPID)
-                    let winID = focusedWin.flatMap { windowHandle(for: $0) }
+                    let focusedWin = env.focusedWindow(frontPID)
+                    let winID = focusedWin.flatMap { env.windowHandle($0) }
                     let axProbeMs = elapsedMilliseconds(since: axProbeStart)
                     toggleContext["axProbeMs"] = String(axProbeMs)
                     if let focusedWin = focusedWin, let winID = winID {
                         // AX fallback：yabai 不可用 / query 失败 / pid 不一致时保持原逻辑（副屏阻塞 1.5s）。
                         // 热路径读 frame 禁 AX frame(of:)，故 frame/title 仍走 CGWindowList（按已知 windowID 查，非 AX）。
                         toggleContext["windowID"] = String(winID)
-                        let cgList = cgWindowListAll()
+                        let cgList = env.cgWindowListAll()
                         if let entry = ToggleFocusBranching.axIdentityEntry(cgList: cgList, winID: winID) {
                             resolvedIdentity = WindowIdentity(
                                 windowID: winID,
