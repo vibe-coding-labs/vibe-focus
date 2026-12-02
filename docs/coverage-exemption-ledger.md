@@ -1547,3 +1547,37 @@ B-env/C5/C7，未新增豁免类别。
 
 本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
 如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第二十二轮（启动前置编排 B359）
+
+> 启动链前半段（崩溃处理器安装 → 启动审计 → 单实例复用/接管 → AX 竞态自愈 →
+> 排他锁重试 → 安装位置校验）从 `applicationDidFinishLaunching` 原样搬入
+> `AppDelegate.performLaunchPreflight(environment:)`。生产默认 `nil` 走真实实现
+> （调用顺序、日志字段、早退条件逐行等价）；Runner 注入假闭包后零信号处理器安装、
+> 零真实进程终止、零 0.3/0.5s 睡眠、零弹窗，17 条断言穷尽全部早退分支。
+
+### 本轮新增断言
+
+| 域 | 覆盖分支 |
+|---|---|
+| `runLaunchPreflightSeamTests` | 初始化顺序固定；同版本复用（含既有版本未知）；异版本接管（优雅退出 / 未退出补 SIGTERM）；AX 自愈派生成功退出 / 派生失败继续；上轮已自愈放弃 / 非 bundle 放弃；排他锁首败重试成功 / 二次失败终止；安装位置拒绝停止 |
+
+### 第二十二轮终测水位（run `46868419735`，`d9cee0e`）
+
+- Sources 241 个文件、行 **90.70%（29512/32539）**、函数 **81.12%（3803/4688）**、
+  0 个零覆盖文件。
+- 相对第二十一轮净 **+105 行**：确定性 **+98**——`AppDelegate.swift` 由 6/242 变为
+  6/139（搬出 103 行），其中 98 行在新文件 `AppDelegate+LaunchPreflight.swift`
+  （98/147）被直测覆盖；其余 +7 为环境抖动（`ScreenOverlayManager+Display`
+  47→**35**、`SpaceController` 5→**3**、`WindowManager` 61→**63**、
+  `YabaiClient` 4→**8**、`SpaceController+Yabai` 0→**1**）。
+- 函数占比 81.53%→81.12% 的回落系新增 32 个函数（30 个生产工厂闭包 + 2 个方法），
+  仅 2 个方法在测试中执行；30 个工厂闭包只在真实 App 启动时运行，属 C7。
+- `AppDelegate.swift` 剩余 133 行是前置编排之后的菜单/热键/浮层/定时器/观察者
+  UI 编排（C1/C6/C7）；新文件剩余 49 行是生产工厂闭包体（C7）。
+- 剩余行归因不变：C1–C7 与真实 AX/yabai/iTerm2 通道（B-env）。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
+如实记为「未跑」。
