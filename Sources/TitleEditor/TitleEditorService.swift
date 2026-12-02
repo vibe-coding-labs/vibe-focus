@@ -21,6 +21,32 @@ struct TitleEditorEnvironment {
     var applyViaTTY: (String, pid_t) -> Bool
 }
 
+/// editTitle（Ctrl+T 手动改名）编排依赖缝（B335 覆盖率补齐）：前台 app 身份、
+/// 窗口/AX 标题/窗口号、会话 tty 捕获、设置窗可见性、两次 activate、模态弹窗与
+/// 最终 applyTitle 全可注入。默认 nil → productionEditEnvironment 真实实现；
+/// Runner 直测守卫族/弹窗返回值/用户命名标记/设置窗恢复（零模态、零 AX 写）。
+struct TitleEditorEditEnvironment {
+    var frontmostApp: @MainActor () -> (bundleID: String?, pid: pid_t)?
+    var isTerminalBundle: @MainActor (String) -> Bool
+    var focusedWindow: @MainActor (pid_t) -> AXUIElement?
+    var windowTitle: @MainActor (AXUIElement) -> String?
+    var windowHandle: @MainActor (AXUIElement) -> UInt32?
+    var captureTTY: @MainActor (String) -> String?
+    var settingsWindowState: @MainActor () -> TitleEditorSettingsWindowState
+    var activateApp: @MainActor () -> Void
+    var activateFrontApp: @MainActor (pid_t) -> Void
+    var promptTitle: @MainActor (String) -> String?
+    var applyTitle: @MainActor (String, AXUIElement, pid_t, String, String?) -> Void
+}
+
+/// 设置窗可见性快照：hide/restore 把真实 orderOut/orderFront 与判定拆开，
+/// Runner 只记录调用，不创建/显示任何窗口。
+struct TitleEditorSettingsWindowState {
+    var isVisible: Bool
+    var hide: @MainActor () -> Void
+    var restore: @MainActor () -> Void
+}
+
 @MainActor
 /// Service for programmatically setting terminal window titles via escape sequences.
 final class TitleEditorService {
@@ -28,7 +54,8 @@ final class TitleEditorService {
 
     private var terminalBundleIDs: Set<String> { TerminalRegistry.terminalBundleIDs }
 
-    private var isEditing = false
+    /// internal 供 Runner 直测 Ctrl+T 防重入臂（生产写入方仍只有 editTitle）
+    var isEditing = false
 
     /// Automation 权限引导弹窗（-1743）每次进程生命周期只弹一次，避免连续改名时重复打扰
     /// （跨文件 extension 的 showAutomationPermissionAlert 访问，需 internal 可见性）
@@ -52,7 +79,8 @@ final class TitleEditorService {
     /// - 仅对 TerminalRegistry 认可的终端生效，其他前台 app 静默忽略；
     /// - 用户手动改名的窗口记入 userRenamedWindowIDs，此后 autoSetTitle 永久跳过该窗口
     ///   （用户命名优先于自动命名）。
-    func editTitle() {
+    func editTitle(environment: TitleEditorEditEnvironment? = nil) {
+        let env = environment ?? Self.productionEditEnvironment(for: self)
         // P-INST-218: 标题编辑入口端到端耗时（NSWorkspace.frontmostApplication + WindowManager.focusedWindow P-INST-52 + title AX + NSApp.activate；用户 Ctrl+T 手动触发，非 toggle 热路径）。
         #if PERF_INSTRUMENT
         let etStart = Date()
@@ -65,13 +93,13 @@ final class TitleEditorService {
             return
         }
 
-        guard let frontApp = NSWorkspace.shared.frontmostApplication else {
+        guard let frontApp = env.frontmostApp() else {
             log("[TitleEditorService] editTitle: no frontmost application")
             return
         }
 
-        let bundleID = frontApp.bundleIdentifier ?? ""
-        guard terminalBundleIDs.contains(bundleID) else {
+        let bundleID = frontApp.bundleID ?? ""
+        guard env.isTerminalBundle(bundleID) else {
             log(
                 "[TitleEditorService] editTitle: frontmost app is not a recognized terminal",
                 level: .debug,
@@ -80,8 +108,8 @@ final class TitleEditorService {
             return
         }
 
-        let pid = frontApp.processIdentifier
-        guard let window = WindowManager.shared.focusedWindow(for: pid) else {
+        let pid = frontApp.pid
+        guard let window = env.focusedWindow(pid) else {
             log(
                 "[TitleEditorService] editTitle: could not get focused window",
                 level: .warn,
@@ -90,8 +118,8 @@ final class TitleEditorService {
             return
         }
 
-        let currentTitle = WindowManager.shared.title(of: window) ?? ""
-        let capturedWindowID = WindowManager.shared.windowHandle(for: window)
+        let currentTitle = env.windowTitle(window) ?? ""
+        let capturedWindowID = env.windowHandle(window)
 
         // 弹框前捕获「可寻址目标身份」（2026-09-07 定向修复 v2）。此刻终端仍在前台持焦，
         // iTerm2 的 current window / Terminal 的 front window 语义与用户所见一致；弹框
@@ -99,15 +127,7 @@ final class TitleEditorService {
         // 就会盲射——用户实测「设置名字」applyViaAppleScript 报 success 却没落进任何
         // 窗口（窗口表全量核对无此标题）。两终端统一用会话 tty 寻址（唯一稳定身份，
         // AppleScript window id 与 CGWindowNumber 不同源、不可用，真机实测 5576 vs 5584）。
-        var targetTTY: String?
-        switch bundleID {
-        case "com.googlecode.iterm2":
-            targetTTY = Self.captureCurrentSessionTTY()
-        case "com.apple.Terminal":
-            targetTTY = Self.captureTerminalFrontTabTTY()
-        default:
-            break
-        }
+        let targetTTY = env.captureTTY(bundleID)
 
         log(
             "[TitleEditorService] editTitle: showing native alert",
@@ -125,54 +145,106 @@ final class TitleEditorService {
         // 设置窗开着时，NSApp.activate 会把它顶到前台——用户看到的就是「按快捷键弹出
         // 设置界面、焦点全乱了」。模态期间临时隐藏，结束后原样恢复（恢复的只是可见性，
         // 焦点随后由终端 reactivation 抢回）。
-        let settingsWindow = SettingsWindowController.shared.window
-        let settingsWasVisible = settingsWindow?.isVisible ?? false
-        if settingsWasVisible {
-            settingsWindow?.orderOut(nil)
+        let settings = env.settingsWindowState()
+        if settings.isVisible {
+            settings.hide()
         }
 
-        NSApp.activate(ignoringOtherApps: true)
+        env.activateApp()
 
-        let alert = NSAlert()
-        alert.messageText = "Edit Terminal Title"
-        alert.informativeText = "Enter the new title for the terminal window.\n\nNote: 若 shell 会自动设标题（如 macOS 默认 zsh 每次画提示符重设 user—host），回车后 shell 会把标题改回去。Claude 会话窗口不受影响。"
-        alert.alertStyle = .informational
-
-        let inputField = NSTextField(string: currentTitle)
-        inputField.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
-        inputField.cell?.sendsActionOnEndEditing = false
-        inputField.font = NSFont.systemFont(ofSize: 13)
-        alert.accessoryView = inputField
-
-        alert.addButton(withTitle: "OK")
-        alert.addButton(withTitle: "Cancel")
-
-        // 弹窗定位在屏幕视觉重心（黄金分割 0.618 高度处），避免遮挡终端内容
-        alert.window.center()
-        if let screen = NSScreen.main {
-            let visibleFrame = screen.visibleFrame
-            let goldenY = visibleFrame.origin.y + visibleFrame.height * 0.618
-            var frame = alert.window.frame
-            frame.origin.y = goldenY - frame.height / 2
-            alert.window.setFrame(frame, display: true)
-        }
-
-        alert.window.level = .floating
-
-        let response = alert.runModal()
+        let newTitle = env.promptTitle(currentTitle)
         isEditing = false
 
         // Reactivate terminal app to prevent VibeFocus settings window from appearing
-        _ = frontApp.activate(options: .activateIgnoringOtherApps)
+        env.activateFrontApp(pid)
 
-        if response == .alertFirstButtonReturn {
-            let newTitle = inputField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !newTitle.isEmpty {
-                if let windowID = WindowManager.shared.windowHandle(for: window) {
-                    userRenamedWindowIDs.insert(windowID)
-                    log("[TitleEditorService] marked window as user-renamed", fields: ["windowID": String(windowID)])
+        if let newTitle, !newTitle.isEmpty {
+            if let windowID = env.windowHandle(window) {
+                userRenamedWindowIDs.insert(windowID)
+                log("[TitleEditorService] marked window as user-renamed", fields: ["windowID": String(windowID)])
+            }
+            env.applyTitle(newTitle, window, pid, bundleID, targetTTY)
+        }
+
+        // Re-activate terminal after applyTitle (AppleScript/AX calls may steal focus)
+        env.activateFrontApp(pid)
+
+        // 恢复设置窗可见性放在最后：终端 reactivation 已把焦点还回去，设置窗回到
+        // 「可见但不在前台」的原状态。
+        if settings.isVisible {
+            settings.restore()
+        }
+    }
+
+    /// 生产依赖组装：全部走既有真实 NSWorkspace/WindowManager/TTY/NSAlert 实现
+    /// （行为与缝引入前逐行等价；弹窗块原样搬入 promptTitle）。
+    static func productionEditEnvironment(for service: TitleEditorService) -> TitleEditorEditEnvironment {
+        TitleEditorEditEnvironment(
+            frontmostApp: {
+                guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+                return (app.bundleIdentifier, app.processIdentifier)
+            },
+            isTerminalBundle: { TerminalRegistry.terminalBundleIDs.contains($0) },
+            focusedWindow: { WindowManager.shared.focusedWindow(for: $0) },
+            windowTitle: { WindowManager.shared.title(of: $0) },
+            windowHandle: { WindowManager.shared.windowHandle(for: $0) },
+            captureTTY: { bundleID in
+                switch bundleID {
+                case "com.googlecode.iterm2":
+                    return TitleEditorService.captureCurrentSessionTTY()
+                case "com.apple.Terminal":
+                    return TitleEditorService.captureTerminalFrontTabTTY()
+                default:
+                    return nil
                 }
-                applyTitle(
+            },
+            settingsWindowState: {
+                let window = SettingsWindowController.shared.window
+                return TitleEditorSettingsWindowState(
+                    isVisible: window?.isVisible ?? false,
+                    hide: { window?.orderOut(nil) },
+                    restore: { window?.orderFront(nil) }
+                )
+            },
+            activateApp: { NSApp.activate(ignoringOtherApps: true) },
+            activateFrontApp: { pid in
+                _ = NSRunningApplication(processIdentifier: pid)?
+                    .activate(options: .activateIgnoringOtherApps)
+            },
+            promptTitle: { currentTitle in
+                let alert = NSAlert()
+                alert.messageText = "Edit Terminal Title"
+                alert.informativeText = "Enter the new title for the terminal window.\n\nNote: 若 shell 会自动设标题（如 macOS 默认 zsh 每次画提示符重设 user—host），回车后 shell 会把标题改回去。Claude 会话窗口不受影响。"
+                alert.alertStyle = .informational
+
+                let inputField = NSTextField(string: currentTitle)
+                inputField.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
+                inputField.cell?.sendsActionOnEndEditing = false
+                inputField.font = NSFont.systemFont(ofSize: 13)
+                alert.accessoryView = inputField
+
+                alert.addButton(withTitle: "OK")
+                alert.addButton(withTitle: "Cancel")
+
+                // 弹窗定位在屏幕视觉重心（黄金分割 0.618 高度处），避免遮挡终端内容
+                alert.window.center()
+                if let screen = NSScreen.main {
+                    let visibleFrame = screen.visibleFrame
+                    let goldenY = visibleFrame.origin.y + visibleFrame.height * 0.618
+                    var frame = alert.window.frame
+                    frame.origin.y = goldenY - frame.height / 2
+                    alert.window.setFrame(frame, display: true)
+                }
+
+                alert.window.level = .floating
+
+                let response = alert.runModal()
+                guard response == .alertFirstButtonReturn else { return nil }
+                let newTitle = inputField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                return newTitle.isEmpty ? nil : newTitle
+            },
+            applyTitle: { newTitle, window, pid, bundleID, targetTTY in
+                service.applyTitle(
                     newTitle,
                     to: window,
                     pid: pid,
@@ -180,16 +252,7 @@ final class TitleEditorService {
                     targetTTY: targetTTY
                 )
             }
-        }
-
-        // Re-activate terminal after applyTitle (AppleScript/AX calls may steal focus)
-        _ = frontApp.activate(options: .activateIgnoringOtherApps)
-
-        // 恢复设置窗可见性放在最后：终端 reactivation 已把焦点还回去，设置窗回到
-        // 「可见但不在前台」的原状态。
-        if settingsWasVisible {
-            settingsWindow?.orderFront(nil)
-        }
+        )
     }
 
     // MARK: - Auto Title

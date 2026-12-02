@@ -502,6 +502,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runSpaceDeliverySeamTests") { runSpaceDeliverySeamTests() }
         runDomain("runTerminalCellCreateSeamTests") { runTerminalCellCreateSeamTests() }
         runDomain("runTitleEditorSeamTests") { runTitleEditorSeamTests() }
+        runDomain("runTitleEditorEditSeamTests") { runTitleEditorEditSeamTests() }
         runDomain("runTitleEditorChannelsSeamTests") { runTitleEditorChannelsSeamTests() }
         runDomain("runHotKeyApplySeamTests") { runHotKeyApplySeamTests() }
         runDomain("runSessionStartSeamTests") { runSessionStartSeamTests() }
