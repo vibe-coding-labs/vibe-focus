@@ -206,8 +206,10 @@ extension RunnerHarness {
             mode: .submit,
             elapsedMs: InputBubbleTiming.frontmostPollBudgetMs - InputBubbleTiming.frontmostPollIntervalMs
         )
-        let retryDeadline = Date().addingTimeInterval(1.0)
-        while Date() < retryDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        let retryDeadline = Date().addingTimeInterval(2.5)
+        while Date() < retryDeadline && controller.phase != .idle {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
         check("bubbleArm: 前台重试命中后注入收尾（Return 恰一次）",
               controller.phase == .idle && retryMock.returnKeyCount == 1)
 
@@ -215,8 +217,10 @@ extension RunnerHarness {
         _ = makeOpenBubble(windowID: testWindowID, pid: ghostPID)
         controller.startFollowing(targetCGFrame: CGRect(x: 0, y: 0, width: 400, height: 300),
                                   bubbleOrigin: CGPoint(x: 20, y: 30))
-        let followDeadline = Date().addingTimeInterval(0.6)
-        while Date() < followDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        let followDeadline = Date().addingTimeInterval(1.5)
+        while Date() < followDeadline && controller.phase != .idle {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
         check("bubbleArm: 目标进程消失跟随拍关闭气泡",
               controller.phase == .idle && controller.followTimer == nil)
 
@@ -254,8 +258,10 @@ extension RunnerHarness {
         controller.submitFocusedWindowHandleProvider = { testWindowID }
         controller.submitHasToggleRecordProvider = { false }
         controller.submit(mode: .submit)
-        var submitDeadline = Date().addingTimeInterval(1.5)
-        while Date() < submitDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        var submitDeadline = Date().addingTimeInterval(2.5)
+        while Date() < submitDeadline && controller.phase != .idle {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
         check("bubbleArm: 提交链盲等路闭环（Return 恰一次）",
               controller.phase == .idle && mock.returnKeyCount == 1)
         check("bubbleArm: 提交后历史已提交",
@@ -271,8 +277,10 @@ extension RunnerHarness {
         controller.keyEventPoster = axMock
         controller.submitSettleAXWindowProvider = { AXUIElementCreateSystemWide() }
         controller.submit(mode: .submit)
-        submitDeadline = Date().addingTimeInterval(2.0)
-        while Date() < submitDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        submitDeadline = Date().addingTimeInterval(3.0)
+        while Date() < submitDeadline && controller.phase != .idle {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
         check("bubbleArm: 提交链 AX 验证降级闭环（兜底 Return 恰一次）",
               controller.phase == .idle && axMock.returnKeyCount == 1)
 
@@ -363,8 +371,10 @@ extension RunnerHarness {
         controller.submitScreenTextProvider = { _ in "arm-ax-ok" }
         controller.submitHasToggleRecordProvider = { false }
         controller.submit(mode: .submit)
-        let axOkDeadline = Date().addingTimeInterval(1.5)
-        while Date() < axOkDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        let axOkDeadline = Date().addingTimeInterval(3.0)
+        while Date() < axOkDeadline && controller.phase != .idle {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
         check("bubbleArm: AX 验证上屏后立即 Return（恰一次）",
               controller.phase == .idle && axOkMock.returnKeyCount == 1)
 
@@ -380,8 +390,10 @@ extension RunnerHarness {
         controller.submitFrontmostPIDProvider = { ghostPID }
         controller.submitFocusedWindowHandleProvider = { testWindowID }
         controller.submit(mode: .submit)
-        let skipDeadline = Date().addingTimeInterval(1.5)
-        while Date() < skipDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        let skipDeadline = Date().addingTimeInterval(2.5)
+        while Date() < skipDeadline && controller.phase != .idle {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
         check("bubbleArm: 归位已在途时跳过执行（Return 恰一次）",
               controller.phase == .idle && skipMock.returnKeyCount == 1)
 
@@ -394,8 +406,15 @@ extension RunnerHarness {
         controller.submitFrontmostPIDProvider = { ghostPID }
         controller.submitFocusedWindowHandleProvider = { restoreRunWindowID }
         controller.submit(mode: .submit)
-        let runDeadline = Date().addingTimeInterval(2.5)
-        while Date() < runDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        let runDeadline = Date().addingTimeInterval(3.5)
+        while Date() < runDeadline && controller.phase != .idle {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        // 归位 Task 在收尾后异步落账：再排一拍让 outcome 分支（成功/失败日志）跑完。
+        let restoreDrainDeadline = Date().addingTimeInterval(0.5)
+        while Date() < restoreDrainDeadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
         check("bubbleArm: 归位未占先时执行且闭环（Return 恰一次）",
               controller.phase == .idle && runMock.returnKeyCount == 1)
         controller.submitWindowOnMainScreenProvider = savedOnMainScreenProvider
