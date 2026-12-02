@@ -33,8 +33,39 @@ struct YabaiMoveEnvironment {
     // position、可楔死状态机，跨屏已改 iTerm2 原子 bounds 通道，本结论不再作为依据。）
 }
 
+/// 原子 bounds 通道（iTerm2 跨屏单帧瞬移）的宿主依赖缝（B338 覆盖率补齐）：
+/// bundle 判定 / displayID 解析 / osascript 投递 / 收敛轮询 / CG 读回全可注入。
+/// 默认 nil → 生产真实实现；Runner 穷尽 bundle 不支持、displayID 缺失、同屏、
+/// 跨屏投递失败、跨屏不收敛、跨屏收敛六条分支（零 fork、零真实窗口移动）。
+struct AtomicBoundsEnvironment {
+    var bundleIdentifier: (pid_t) -> String?
+    var displayID: (CGRect) -> UInt32?
+    var runOsascript: (String) -> YabaiClient.YabaiResult?
+    var waitUntil: (UInt32, UInt32, (UInt32) -> Void, () -> Bool) -> ConditionPollOutcome
+    var cgWindowBounds: (UInt32) -> CGRect?
+}
+
 // MARK: - Window Move Operations
 extension WindowManager {
+
+    /// 生产依赖组装：全部走既有真实实现（行为与缝引入前逐行等价）。
+    static func productionAtomicBoundsEnvironment(
+        for manager: WindowManager
+    ) -> AtomicBoundsEnvironment {
+        AtomicBoundsEnvironment(
+            bundleIdentifier: { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier },
+            displayID: { manager.displayID(for: $0) },
+            runOsascript: { script in
+                ShellRunner.run(executable: "/usr/bin/osascript", arguments: ["-e", script], timeout: 5)
+            },
+            waitUntil: { intervalMs, budgetMs, sleep, condition in
+                ConditionPolling.waitUntil(
+                    intervalMs: intervalMs, budgetMs: budgetMs,
+                    sleep: sleep, condition: condition)
+            },
+            cgWindowBounds: { cgWindowBounds(for: $0) }
+        )
+    }
 
     func runShellCommand(_ executable: String, args: [String]) -> String? {
         // P-INST-195: WindowManager shell 命令执行入口耗时（委托 ShellRunner.run fork P-INST-49；窗口移动相关 shell 调用，≥50ms warn 归因调用点）。
@@ -340,7 +371,8 @@ extension WindowManager {
         stage: String,
         preWriteBounds: CGRect?,
         yabaiPID: pid_t?,
-        environment: YabaiMoveEnvironment?
+        environment: YabaiMoveEnvironment?,
+        atomicEnvironment: AtomicBoundsEnvironment? = nil
     ) -> Bool {
         if let attempt = environment?.attemptAtomicBounds {
             let ok = attempt(windowID, frame)
@@ -351,18 +383,21 @@ extension WindowManager {
             return ok
         }
         guard environment == nil, let pid = yabaiPID else { return false }
-        let bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+        let env = atomicEnvironment ?? Self.productionAtomicBoundsEnvironment(for: self)
+        let bundleID = env.bundleIdentifier(pid)
         guard AtomicBoundsChannel.supports(bundleID: bundleID) else { return false }
         // 跨屏判定：任一端 displayID 解析失败 → 判同屏（保守走历史路径）。
-        let currentDisplayID = preWriteBounds.flatMap { self.displayID(for: $0) }
-        let targetDisplayID = self.displayID(for: frame)
+        let currentDisplayID = preWriteBounds.flatMap { env.displayID($0) }
+        let targetDisplayID = env.displayID(frame)
         guard let currentDisplayID, let targetDisplayID, currentDisplayID != targetDisplayID else {
             log("[WindowManager] atomicBounds: same-display, keep AX/yabai path", level: .debug, fields: [
                 "op": op, "stage": stage, "windowID": String(windowID)
             ])
             return false
         }
-        return moveWindowToFrameViaAtomicBounds(windowID: windowID, frame: frame, pid: pid, op: op, stage: stage)
+        return moveWindowToFrameViaAtomicBounds(
+            windowID: windowID, frame: frame, pid: pid, op: op, stage: stage,
+            environment: atomicEnvironment)
     }
 
     /// iTerm2 原子 bounds 写执行：osascript 单次 fork + CGWindowList 读回收敛轮询。
@@ -372,11 +407,13 @@ extension WindowManager {
         frame: CGRect,
         pid: pid_t,
         op: String,
-        stage: String
+        stage: String,
+        environment: AtomicBoundsEnvironment? = nil
     ) -> Bool {
+        let env = environment ?? Self.productionAtomicBoundsEnvironment(for: self)
         let script = AtomicBoundsChannel.iterm2Script(windowID: windowID, frame: frame)
         let sendStart = Date()
-        let result = ShellRunner.run(executable: "/usr/bin/osascript", arguments: ["-e", script], timeout: 5)
+        let result = env.runOsascript(script)
         let sendMs = elapsedMilliseconds(since: sendStart)
         guard let result, result.exitCode == 0 else {
             log("[WindowManager] atomicBounds: osascript failed", level: .warn, fields: [
@@ -389,12 +426,12 @@ extension WindowManager {
             return false
         }
         let verifyStart = Date()
-        let outcome = ConditionPolling.waitUntil(
-            intervalMs: WindowSettle.frameVerifyPollIntervalMs,
-            budgetMs: WindowSettle.atomicBoundsVerifyBudgetMs,
-            sleep: { usleep(useconds_t($0) * 1_000) },
-            condition: { () -> Bool in
-                guard let current = cgWindowBounds(for: windowID) else { return false }
+        let outcome = env.waitUntil(
+            WindowSettle.frameVerifyPollIntervalMs,
+            WindowSettle.atomicBoundsVerifyBudgetMs,
+            { usleep(useconds_t($0) * 1_000) },
+            { () -> Bool in
+                guard let current = env.cgWindowBounds(windowID) else { return false }
                 return FrameConvergence.shortfalls(current: current, target: frame, tolerance: self.frameTolerance).isEmpty
             }
         )
