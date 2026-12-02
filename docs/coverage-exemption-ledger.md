@@ -1365,3 +1365,46 @@ B-env/C5/C7，未新增豁免类别。
 
 本轮仍未重跑 B-env 真机通道。剩余行与上一轮同源：生产闭包体、真实 TTS/音频、
 真实 AX/yabai 写与生产库写入（C7），只能在真机 E2E 覆盖，如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第十七轮（单实例/安装位置/AX 提示缝 + 菜单后缀纯判定）
+
+> 与第十五、十六轮同一类缺口：生产入口把测试挡在门外。`findExistingInstance`
+> 直接读 `Bundle.main`/`NSWorkspace`；安装位置校验直接弹框+重定位+terminate；
+> AX 提示直接调度打开系统设置；图标落地直接写 `NSApp`。本轮按既有「struct 闭包 +
+> 生产工厂 + 默认参数」模式提缝，生产默认逐项等价；菜单停用后缀提为纯函数。
+> 延迟副作用（0.2s terminate / 0.4s 打开设置）保留在生产包装器内，避免把
+> non-escaping/non-Sendable 闭包传给 `asyncAfter` 触发 StrictConcurrency 告警。
+
+### 本轮新增缝与直测域
+
+| 缝/域 | 覆盖分支 |
+|---|---|
+| `findExistingInstance(bundleID:runningApps:currentPID:)`（`RunnerAppDelegateInstanceSeamTests`） | 无 bundle / 无匹配 / 同 bundle 他进程命中（路径与版本链透传）/ 当前进程自排除 |
+| `applyApplicationIcon(icon:apply:)` | 无图标早退 / 有图标落地闭包 |
+| `enforceExpectedInstallLocation(environment:)` | 非 .app、开发白名单、预期路径三臂合法；异常位置有候选→open 首个存在项；无候选→不 open；两臂均弹框+诊断 |
+| `promptAccessibilityIfNeeded(isGranted:)` | 已授权返回 false / 未授权返回 true（真实 0.4s 调度留在生产包装器） |
+| `layoutConflictSuffix(isLayoutEnabled:conflict:)`（`RunnerAppDelegateMenuSeamTests`） | 四象限（启用×冲突）+ fresh AppDelegate 无菜单项刷新 smoke |
+
+### 第十七轮终测水位（run `46827411602`，`654399f`）
+
+- Sources 240 个文件、行 **89.81%（29110/32413）**、函数 **81.55%（3761/4612）**、
+  0 个零覆盖文件。
+- 确定性增量：`AppDelegate+Instance` 78→**44**（−34）、`AppDelegate+Menu`
+  71→**67**（−4）。同期 `WindowManager+Finding` 34→14（−20）、
+  `Overlay+Display` 35→47（+12）、`WindowManager+Toggle` 33→40（+7）、
+  `WindowManager` 61→63、`Toggle+Routes` 19→21、`YabaiClient` 4→8 属 AX/前台窗
+  守卫的环境条件臂抖动；总覆盖行净 +78，棘轮对比按文件 delta 判读。
+- `AppDelegate+Instance` 剩余 44 行归因：`showWrongLocationAlert` 模态弹窗
+  258-278（C2）；生产包装器 terminate 调度 136-139（C1）与 alert 闭包体 131-132；
+  `promptAccessibilityIfNeeded()` 生产包装器 173-190（仅启动调用，调度会打开
+  真实系统设置）；`currentAppVersion` 的 bundle 版本存在臂 210 与 `installedVersion`
+  的 CFBundleVersion 回退臂 239-243（Runner 裸二进制无 Info.plist，需真实 .app）。
+- `AppDelegate+Menu` 剩余 67 行归因：状态栏构建 19-26（C6）、菜单动作
+  164-230（真实 toggle/网格/设置/退出，C1/UI）、图标候选命中与无图标回退
+  （CI bundle/工作目录形状相关）。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2）。
+生产包装器的 terminate/系统设置打开、模态弹窗与真实菜单动作只能在真机执行，
+如实记为「未跑」。

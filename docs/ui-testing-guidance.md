@@ -252,3 +252,16 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   `SessionWindowRegistry` 6→3；同期 `WindowManager+Finding` 14→34（+20）为
   环境条件臂抖动，总覆盖行净 -4，非业务回归。B-env 真机通道本轮未跑，
   如实记为「未跑」。
+- 2026-12-02 第十七轮把 `AppDelegate+Instance` 的生产入口提成可注入缝：
+  `findExistingInstance(bundleID:runningApps:currentPID:)`、`applyApplicationIcon(icon:apply:)`、
+  `enforceExpectedInstallLocation(environment:)`（bundle 路径/候选探测/open/弹框/诊断全部闭包化）、
+  `promptAccessibilityIfNeeded(isGranted:)`；菜单停用后缀提为纯函数
+  `layoutConflictSuffix(isLayoutEnabled:conflict:)`。延迟副作用（0.2s terminate、0.4s 打开系统设置）
+  留在生产包装器，闭包保持 non-escaping，StrictConcurrency 零告警。新增两个 Runner 域，断言 23 条。
+- **第十七轮终测水位**（run `46827411602`，2026-12-02，`654399f`）：行
+  **89.81%（29110/32413）**、函数 **81.55%（3761/4612）**、0 个零覆盖文件。
+  `AppDelegate+Instance` 78→44、`AppDelegate+Menu` 71→67；同期
+  `WindowManager+Finding` 34→14、`Overlay+Display` 35→47（+12）、`Toggle` 33→40（+7）
+  属 AX/前台窗守卫的环境抖动，总覆盖行净 +78，棘轮按文件 delta 判读。
+  剩余行归因：模态弹窗（C2）、生产 terminate/系统设置调度（C1）、真实菜单动作与状态栏
+  构建（C6/UI）、裸二进制无 Info.plist 的版本臂（env）。B-env 真机通道本轮未跑，如实记为「未跑」。
