@@ -215,3 +215,12 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   **88.81%（28697/32313）**、函数 **80.88%（3705/4581）**。`Toggle+Routes`
   84→19（+65）；同期 `MoveWindow` 100→60、`WindowManager+Toggle` 74→67 属
   AX/前台窗守卫的环境抖动，不是业务回归，棘轮对比按文件 delta 判读。
+- 2026-12-02 第十三轮给设置窗域补了内容注入构造：生产 `shared` 仍用 SwiftUI 全树，
+  Runner 注入纯 NSView 内容，绕开 CI 离屏渲染 SwiftUI 树的 AttributeGraph cycle
+  硬崩（B268），show/快照钩子/委托回调由此可直测；安装扫描把 `mdfind`/确认框/
+  废纸篓/Finder 提成 `InstallationsEnvironment`，后台回调抽成 `applyInstallationScan`。
+- **第十三轮终测水位**（run `46809573554`，2026-12-02，`39d71b8`）：行
+  **89.37%（28904/32342）**、函数 **81.58%（3747/4593）**、0 个零覆盖文件。
+  `SettingsWindowController` 88→9、`SettingsView+Installations` 78→22、
+  `TerminalGridController` 20→16。剩余行均为模态弹窗（C2）、真实 Spotlight/
+  废纸篓/Finder（B-env）与防御臂。B-env 真机通道本轮未跑，如实记为「未跑」。

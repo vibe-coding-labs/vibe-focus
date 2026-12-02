@@ -1226,3 +1226,44 @@ B-env/C5/C7，未新增豁免类别。
 
 本轮仍未重跑 B-env 真机通道。Routes 剩余 19 行即生产工厂真实操作闭包体，
 只能在真机执行移动/落库时覆盖，如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第十三轮（设置窗内容注入 / 安装扫描缝 / 网格工厂 smoke）
+
+> 设置窗域此前 88 行缺口的主因不是分支没测，而是 CI 离屏渲染 SwiftUI 全树触发
+> `AttributeGraph: cycle detected` 硬崩（B268 在案），整域 profraw 连同断言一起丢失。
+> 本轮给 `SettingsWindowController` 增加内容注入构造：生产 `shared` 仍走 SwiftUI
+> 全树，Runner 注入纯 NSView 内容后 show/快照钩子/委托回调全部可直测。安装扫描则把
+> `mdfind`/确认框/错误框/废纸篓/Finder 全提成 `InstallationsEnvironment`，后台回调抽成
+> `applyInstallationScan`，主线程落地不再依赖 `@State` 存储语义。
+
+### 本轮新增缝与直测域
+
+| 缝/域 | 覆盖分支 |
+|---|---|
+| `SettingsWindowController(contentViewController:)` 注入构造 | 构建契约/初始几何/show(true)/show(false)/快照双态/写入失败/委托四回调 |
+| `maybeSnapshotForDebug(prefixOverride:)` | 环境变量等价路径 + 空前缀零副作用 |
+| `InstallationsEnvironment`（`RunnerInstallationsSeamTests`） | 重入守卫/Finder 定位/单项取消/确认/失败/批量空/取消/部分失败/全成功/生产工厂构造 smoke |
+| `applyInstallationScan` 抽取（92fa8b0） | 后台扫描完成后的主线程落地（checking 复位/日志字段） |
+| 网格生产工厂只读闭包（2be30c3） | `planWorkArea`/偏好读取/`cgDisplayID`/launch/list/bundle 解析 |
+
+### 第十三轮终测水位（run `46809573554`，`39d71b8`；并发调度使收尾步骤被取消，
+覆盖率采集与 artifact 上传均已完成）
+
+- Sources 240 个文件、行 **89.37%（28904/32342）**、函数 **81.58%（3747/4593）**、
+  0 个零覆盖文件。
+- 确定性增量：`SettingsWindowController` 88→**9**、`SettingsView+Installations`
+  78→**22**（文件总行数 100→127，缝代码计入）、`TerminalGridController` 20→**16**。
+  `WindowManager+Toggle+Routes` 19→12 属 AX/前台窗守卫的环境条件臂抖动，不做
+  回归判读。
+- `SettingsWindowController` 剩余 9 行：60-62 图标成功分支（CI runner 的 bundle
+  无应用图标）、119-120 无 contentView 守卫、141-142/146-147 位图与图形上下文创建
+  失败防御臂。119-120 已在下一轮补测。
+- `SettingsView+Installations` 剩余 22 行：生产工厂里的 `NSAlert.runModal`（C2）、
+  `mdfind`（真实 Spotlight 查询）、`trashItem`（真实废纸篓）、
+  `activateFileViewerSelecting`（真实 Finder），归 C2/B-env。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2）。
+设置窗/安装扫描的剩余行均为真实模态弹窗与真实文件系统动作，只能在真机 E2E
+覆盖，如实记为「未跑」。
