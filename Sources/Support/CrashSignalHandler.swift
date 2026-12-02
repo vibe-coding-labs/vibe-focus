@@ -269,24 +269,29 @@ func installAtExitHandler() {
 ///
 /// 此函数仅在启动期（installCrashSignalHandlers）调用，非 signal handler 路径，
 /// 可自由使用 FileManager / Date / log 等非 async-signal-safe API。
-private func archivePreviousCrashFatalIfNeeded() {
+/// B343 测试缝：路径参数化（默认值即生产路径，调用方零改动），使归档成功
+/// 分支可在临时目录直测，不碰真实 ~/Library/Logs。
+func archivePreviousCrashFatalIfNeeded(
+    fatalPath: String = crashFatalPath,
+    archiveDirectory: String = NSHomeDirectory() + "/Library/Logs/VibeFocus"
+) {
     let fm = FileManager.default
-    guard fm.fileExists(atPath: crashFatalPath) else { return }
-    guard let attrs = try? fm.attributesOfItem(atPath: crashFatalPath),
+    guard fm.fileExists(atPath: fatalPath) else { return }
+    guard let attrs = try? fm.attributesOfItem(atPath: fatalPath),
           let size = attrs[.size] as? Int, size > 0 else {
         // 空文件：直接删除，确保干净起点。
-        try? fm.removeItem(atPath: crashFatalPath)
+        try? fm.removeItem(atPath: fatalPath)
         return
     }
 
-    let content = (try? String(contentsOfFile: crashFatalPath, encoding: .utf8)) ?? "(unreadable)"
+    let content = (try? String(contentsOfFile: fatalPath, encoding: .utf8)) ?? "(unreadable)"
     // 写入应用正常日志，让常规日志检索能找到上次崩溃的信号类型（无需翻 /tmp）
     log("Previous crash fatal record detected, archiving", level: .error, fields: [
         "crashFatal": content
     ])
 
     // 归档到应用日志目录（带时间戳，避免被下次覆盖）
-    let logDir = NSHomeDirectory() + "/Library/Logs/VibeFocus"
+    let logDir = archiveDirectory
     try? fm.createDirectory(atPath: logDir, withIntermediateDirectories: true)
     let df = DateFormatter()
     df.dateFormat = "yyyyMMdd-HHmmss"
@@ -296,10 +301,10 @@ private func archivePreviousCrashFatalIfNeeded() {
         try? fm.removeItem(atPath: archivePath)
     }
     do {
-        try fm.moveItem(atPath: crashFatalPath, toPath: archivePath)
+        try fm.moveItem(atPath: fatalPath, toPath: archivePath)
     } catch {
         // move 失败则直接清空原文件，避免下次启动重复归档同一记录
-        try? fm.removeItem(atPath: crashFatalPath)
+        try? fm.removeItem(atPath: fatalPath)
     }
 }
 

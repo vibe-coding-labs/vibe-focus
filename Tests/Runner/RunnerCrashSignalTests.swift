@@ -48,6 +48,35 @@ extension RunnerHarness {
             return size
         }
         check("crash: 快照缓冲满容量写入", wrote > 0)
+
+        // 4) 上次 fatal 归档成功路径（B343 路径参数化缝）：全部落在临时目录，
+        //    不碰真实 ~/Library/Logs；覆盖「非空 move 归档 / 空文件删除 / 不存在零副作用」。
+        let base = NSTemporaryDirectory() + "vibefocus-crash-archive-\(UUID().uuidString)"
+        let archiveDir = base + "/logs"
+        try? FileManager.default.createDirectory(atPath: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: base) }
+
+        let fatal = base + "/fatal.log"
+        FileManager.default.createFile(
+            atPath: fatal,
+            contents: Data("FATAL SIGNAL 11 (SIGSEGV)\n".utf8))
+        archivePreviousCrashFatalIfNeeded(fatalPath: fatal, archiveDirectory: archiveDir)
+        let archived = (try? FileManager.default.contentsOfDirectory(atPath: archiveDir)) ?? []
+        check("crash: 非空 fatal 归档为时间戳文件且原文件移除",
+              !FileManager.default.fileExists(atPath: fatal)
+              && archived.count == 1
+              && archived[0].hasPrefix("crash-fatal-")
+              && archived[0].hasSuffix(".log"))
+
+        let emptyFatal = base + "/empty.log"
+        FileManager.default.createFile(atPath: emptyFatal, contents: Data())
+        archivePreviousCrashFatalIfNeeded(fatalPath: emptyFatal, archiveDirectory: archiveDir)
+        check("crash: 空 fatal 文件直接删除",
+              !FileManager.default.fileExists(atPath: emptyFatal))
+
+        archivePreviousCrashFatalIfNeeded(
+            fatalPath: base + "/missing.log", archiveDirectory: archiveDir)
+        check("crash: 不存在的 fatal 零副作用", true)
     }
 }
 
