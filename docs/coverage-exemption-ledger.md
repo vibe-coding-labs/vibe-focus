@@ -2070,22 +2070,26 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 > 文末附逐文件行区间清单，可对照最新 `coverage.lcov` 直接核验。第三十四轮（B373）
 > 把 HotKey 真机 E2E 接入 CI 后，数字刷新为 121 文件 / 2728 行（B-env 917→840）；
 > 第三十五轮再打穿 `setupCGEventTap` 未授权守卫与 `resetToDefaultShortcut` 无变化
-> 早退两臂，最新为 **121 文件 / 2696 行**（B-env 840→808）。
+> 早退两臂，数字刷新为 121 文件 / 2696 行（B-env 840→808）；第三十六至三十八轮
+> （同一 `test/coverage-round36` 分支）再打穿系统签名分类 / 缺 Info.plist 跳过 /
+> mdfind 非法查询、NaN 编码失败臂与多组生产工厂闭包体、异步生产闭包与
+> `yabaiKnows`，最新为 **119 文件 / 2590 行**（C1 410→366、C2 76→44、
+> B-env 808→786、C5 119→111，`SessionRestoreStore` 与 `TerminalGridStore` 清零）。
 
 ### 分类汇总（按未覆盖行数降序）
 
 | 类别 | 文件数 | 未覆盖行 | 代表文件（未覆盖行） | 不可测原因 / 替代验证 |
 |---|---:|---:|---|---|
-| B-env 真实通道 | 36 | 808 | `HotKeyManager` 58、`WindowManager+MoveWindow` 60、`WindowManager+Layout` 49、`TitleEditorService+Channels` 47、`HotKeyManager+EventTap` 42、`ClaudeHookServer+API` 46 | 托管 runner 无 yabai / iTerm2 / 双屏；HotKey E2E 已接入 CI 并真实执行（AX=true）。其余真机 E2E 需证书签名 + TCC 授权。替代：`Tests/e2e/README.md` 登记的环境变量开关用例 |
+| B-env 真实通道 | 36 | 786 | `HotKeyManager` 58、`WindowManager+MoveWindow` 54、`WindowManager+Layout` 49、`TitleEditorService+Channels` 47、`ClaudeHookServer+API` 46、`HotKeyManager+Monitors` 45 | 托管 runner 无 yabai / iTerm2 / 双屏；HotKey E2E 已接入 CI 并真实执行（AX=true）。其余真机 E2E 需证书签名 + TCC 授权。替代：`Tests/e2e/README.md` 登记的环境变量开关用例 |
 | C6 SwiftUI 渲染 | 30 | 763 | `SettingsView+ClaudeHookSection` 81、`LANSettingsView` 73、`SettingsView+AgentAccessSection` 67、`SettingsView+TerminalGridSection` 65、`SettingsView+TerminalGridActions` 47、`SettingsView+InputBubbleSection` 46 | 视图 `body` 闭包脱离渲染树求值即崩（SIGTRAP 实证）；纯决策已抽到可测类型并在 Runner 覆盖 |
-| C1 启动/菜单/单实例 | 8 | 410 | `AppDelegate` 133、`CrashSignalHandler` 89、`AppDelegate+Menu` 67、`AppDelegate+LaunchPreflight` 49、`AppDelegate+Instance` 44、`DockBadgeManager` 14 | 进程启动/菜单动作/信号安装只能真实启动执行；重入即重复起 hook server/定时器。替代：生产日常启动 + `--diagnose` 冒烟 |
+| C1 启动/菜单/单实例 | 8 | 366 | `AppDelegate` 133、`CrashSignalHandler` 89、`AppDelegate+Menu` 67、`AppDelegate+Instance` 44、`DockBadgeManager` 11、`AppDelegate+LaunchPreflight` 8 | 进程启动/菜单动作/信号安装只能真实启动执行；重入即重复起 hook server/定时器。替代：生产日常启动 + `--diagnose` 冒烟 |
 | C3 系统授权/管理 | 5 | 248 | `SpaceController+SARecoveryAdmin` 68、`WindowManager` 61、`SettingsView+PermissionsSection` 47、`SpaceController+Recovery` 38、`LoginItemManager` 34 | 会拉起系统授权弹窗/提权框；测试规范禁止触发。替代：状态机与判定纯函数已单测，真机授权流人工验收 |
 | C7 生产默认闭包/状态写入 | 13 | 191 | `ScreenIndexPreferences` 49、`InputBubbleAutoShow` 29、`WindowManager+Toggle+Routes` 19、`HookEventHandler+WindowMove+Execute` 14、`HookEventHandler+WindowResolution` 13、`HookEventHandler+WindowMove` 13 | 注入缝的 nil 分支只在生产走（真实 singleton / yabai / DB）；测试只走注入分支。替代：注入分支等价行为已锁定 |
-| C5 物理不可达防御臂 | 21 | 119 | `HookEventHandler+SessionStart` 52、`Support+Diagnostics` 15、`AgentCLI` 8、`HookInstaller` 5、`PerfMonitor` 4、`Doctor+InstallInventory` 4 | JSON 序列化/编码失败在合法输入下不可达；决策契约违反分支按设计不可触发。替代：纯函数真值表 + 契约断言 |
-| C2 真实模态弹窗 | 1 | 76 | `TitleEditorService` 76 | `NSAlert.runModal` 在 CLI 挂死；测试规范禁止。替代：弹窗判定分支已单测，文案真机人工核对 |
+| C5 物理不可达防御臂 | 19 | 111 | `HookEventHandler+SessionStart` 52、`Support+Diagnostics` 15、`AgentCLI` 8、`HookInstaller` 5、`PerfMonitor` 4、`HookScriptGenerator` 4 | JSON 序列化/编码失败在合法输入下不可达；决策契约违反分支按设计不可触发。替代：纯函数真值表 + 契约断言 |
+| C2 真实模态弹窗 | 1 | 44 | `TitleEditorService` 44 | `NSAlert.runModal` 在 CLI 挂死；测试规范禁止。替代：弹窗判定分支已单测，文案真机人工核对 |
 | C4 音频 | 5 | 52 | `SettingsComponents+Audio` 28、`SoundManager` 11、`VoiceAnnouncementManager` 10、`VoiceAnnouncementManager+Queue` 2、`VoiceAnnouncementManager+LLMSummary` 1 | NSSound / AVSpeech 真实出声打扰用户。替代：选音/静默门/队列纯函数已单测，真机人工试听 |
 | E2E 真实窗口生命周期 | 2 | 29 | `ScreenOverlayManager+Rebuild` 25、`ScreenOverlayManager+Display` 4 | 需真实建窗/关窗；overlay 测试要求零窗口创建。替代：`VIBEFOCUS_OVERLAY_E2E=1` 等真机用例 |
-| **合计** | **121** | **2696** | — | — |
+| **合计** | **119** | **2590** | — | — |
 
 ### 复核方法与边界
 
@@ -2106,52 +2110,51 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
   与 `+Rebuild` 的唤醒重建/补射/可见性自审计臂。
 
 <details>
-<summary>附录：逐文件未覆盖行区间（121 文件 / 2696 行，按行数降序）</summary>
+<summary>附录：逐文件未覆盖行区间（119 文件 / 2590 行，按行数降序）</summary>
 
 | 文件 | 类别 | 未覆盖行 | 行区间 |
 |---|---|---:|---|
 | `App/AppDelegate.swift` | C1 | 133 | 21-22,31-123,125-129,138-144,146-147,154-163,165-166,173-177,179-185 |
 | `Support/CrashSignalHandler.swift` | C1 | 89 | 26-30,86-89,128-207 |
 | `Settings/SettingsView+ClaudeHookSection.swift` | C6 | 81 | 32-39,62-65,70-81,85-87,92-98,113-116,123-126,145-148,167-170,189-193,214-217,246-258,261-262,267-268,274-278 |
-| `TitleEditor/TitleEditorService.swift` | C2 | 76 | 179-254 |
 | `Settings/LANSettingsView.swift` | C6 | 73 | 28-33,59-60,97-100,113-118,171-172,222-223,228-232,248-257,306-317,322-335,355-356,366-373 |
 | `Space/SpaceController+SARecoveryAdmin.swift` | C3 | 68 | 20-21,31-70,78-103 |
 | `Settings/SettingsView+AgentAccessSection.swift` | C6 | 67 | 92-95,99-114,118-121,125-140,164-172,178-184,190-200 |
 | `App/AppDelegate+Menu.swift` | C1 | 67 | 19-26,95-96,121-123,131,164-167,169-174,176-181,183-188,191-198,200-213,215-216,223-226,228-230 |
 | `Settings/SettingsView+TerminalGridSection.swift` | C6 | 65 | 20-22,27-29,33-38,48-52,83,117-157,173-175,265-267 |
 | `Window/WindowManager.swift` | C3 | 61 | 105-127,145-166,177-192 |
-| `Window/WindowManager+MoveWindow.swift` | B-env | 60 | 75-76,78-81,107-110,224,256-258,278,311-315,382-383,591-593,599-601,604-617,700-717 |
 | `HotKey/HotKeyManager.swift` | B-env | 58 | 92-93,133-136,161-162,188-189,202-203,218-219,226-227,234-235,243-246,333-334,342-346,358-362,397-398,406-413,416-421,451-452,460-465 |
+| `Window/WindowManager+MoveWindow.swift` | B-env | 54 | 107-110,224,256-258,278,311-315,382-383,591-593,599-601,604-617,700-717 |
 | `Hook/HookEventHandler+SessionStart.swift` | C5 | 52 | 150-157,199-210,242-264,271-272,277-283 |
 | `Window/WindowManager+Layout.swift` | B-env | 49 | 50-52,78-79,95-100,111-112,132-134,166-167,173-181,203-204,215-216,230-231,239,268-276,316-321 |
 | `Overlay/ScreenIndexPreferences.swift` | C7 | 49 | 107-138,164-165,174-175,266-278 |
-| `App/AppDelegate+LaunchPreflight.swift` | C1 | 49 | 55-103 |
 | `TitleEditor/TitleEditorService+Channels.swift` | B-env | 47 | 99-100,199-212,224-225,229-256,261 |
 | `Settings/SettingsView+TerminalGridActions.swift` | C6 | 47 | 30-32,35-37,52-55,69,83-84,88-89,93-96,106-113,165-166,183-189,221-231 |
 | `Settings/SettingsView+PermissionsSection.swift` | C3 | 47 | 25-26,39-40,44,48-50,55,72-78,103-104,126-127,132-133,152-153,190-207,211-212,216-217,221 |
 | `Settings/SettingsView+InputBubbleSection.swift` | C6 | 46 | 62-63,74-81,86-96,111-112,126-127,144-145,159-160,179-182,196-197,221-222,246-247,261-262,277-278,287-289 |
 | `Hook/ClaudeHookServer+API.swift` | B-env | 46 | 24-30,119,123,266-277,292,301-305,313-318,332,347,349,359,364-371,377 |
 | `HotKey/HotKeyManager+Monitors.swift` | B-env | 45 | 29-30,36-38,142-149,175,201,217-221,237-241,257-262,280-293 |
+| `TitleEditor/TitleEditorService.swift` | C2 | 44 | 192,194,209-211,213-243,245-252 |
 | `App/AppDelegate+Instance.swift` | C1 | 44 | 131-132,136-139,173-174,182-190,210,239-243,258-278 |
 | `HotKey/HotKeyManager+EventTap.swift` | B-env | 42 | 36-60,65-69,76-80,110,141-142,215-218 |
 | `Space/SpaceController+Recovery.swift` | C3 | 38 | 14-16,23-38,194-212 |
 | `Settings/SettingsView+CodexSection.swift` | C6 | 38 | 39-42,47-57,87-88,93-94,99-100,171-181,192-193,204-205,215-216 |
-| `Window/WindowManager+MoveWindow+AXDirect.swift` | B-env | 37 | 90-92,156-166,172-173,187-189,200,223-224,233-242,270-273,300 |
-| `TerminalGrid/TerminalGridController+Automation.swift` | B-env | 36 | 145-152,210,216-217,221,225,229,237-238,344-347,356-364,367-373 |
+| `Window/WindowManager+MoveWindow+AXDirect.swift` | B-env | 34 | 156-166,172-173,187-189,200,223-224,233-242,270-273,300 |
 | `Settings/SettingsView+HookTest.swift` | C6 | 34 | 46-74,101-102,116-117,140 |
 | `Hook/UserNotificationPoster.swift` | B-env | 34 | 33-66 |
 | `App/LoginItemManager.swift` | C3 | 34 | 57,90-95,99-103,135-136,146-161,163-166 |
 | `Window/WindowManager+Toggle.swift` | B-env | 33 | 91-96,108-113,115-116,241-248,300-301,303-305,307-310,318-319 |
 | `Window/WindowManager+AXWrite.swift` | B-env | 33 | 112-113,178-181,190-191,215-226,246,261-271,289 |
 | `TerminalGrid/TerminalGridController+SpaceDelivery.swift` | B-env | 31 | 82-85,91-92,100-103,120-121,127-130,136,143-146,152-155,161-166 |
+| `TerminalGrid/TerminalGridController+Automation.swift` | B-env | 31 | 148-150,210,216-217,221,225,229,237-238,344-347,356-364,367-373 |
 | `Window/WindowManager+Restore.swift` | B-env | 30 | 51,85-90,105-127 |
-| `TerminalGrid/TerminalGridController+TargetResolve.swift` | B-env | 29 | 19,42-47,63,71-90,106 |
 | `Bubble/InputBubbleAutoShow.swift` | C7 | 29 | 183-187,189-194,199-201,234,238,242,250,259-260,266-267,271,311-313,322,324-325 |
 | `Settings/SettingsComponents+Audio.swift` | C4 | 28 | 59-69,91,97-98,103-104,116-127 |
 | `Settings/SettingsView+LayoutSection.swift` | C6 | 26 | 31-38,62-64,86-91,95-103 |
 | `Overlay/ScreenOverlayManager+Rebuild.swift` | E2E | 25 | 41-42,54-55,72-86,134-139 |
 | `Settings/SettingsView+WorkspaceSection.swift` | C6 | 24 | 23-24,47-55,59-60,83-91,105-106 |
 | `Settings/SettingsView+OverlaySection.swift` | C6 | 24 | 112-115,141-144,170-173,199-202,227-230,247-250 |
+| `TerminalGrid/TerminalGridController+TargetResolve.swift` | B-env | 23 | 19,63,71-90,106 |
 | `Settings/SettingsUI.swift` | C6 | 23 | 330-337,339-346,348-354 |
 | `Hook/ClaudeHookServer.swift` | B-env | 23 | 34-40,93-97,101-111 |
 | `Settings/SettingsView+TerminalGridSnapshots.swift` | C6 | 22 | 15-22,63-65,70-76,81-82,86-87 |
@@ -2165,12 +2168,11 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 | `Settings/SettingsView+SoundAntiDisturb.swift` | C6 | 18 | 56-61,74-79,99-104 |
 | `Bubble/InputBubbleController+Panel.swift` | C6 | 18 | 62-63,65-66,68-69,77-78,87-88,111-112,115-116,118-119,122-123 |
 | `Space/NativeSpaceBridge.swift` | B-env | 17 | 25-39,53-54 |
-| `TerminalGrid/TerminalGridController.swift` | B-env | 16 | 78-79,82-85,88-92,95-97,106-107 |
 | `Support/Support+Diagnostics.swift` | C5 | 15 | 65-66,68-69,90-91,97-98,122,138-139,145-146,148-149 |
 | `Window/WindowManager+Finding.swift` | B-env | 14 | 73-77,80-85,161-162,181 |
 | `Window/WindowManager+AXRead.swift` | B-env | 14 | 60,108-114,178-182,188 |
+| `TerminalGrid/TerminalGridController.swift` | B-env | 14 | 78-79,82-85,88-92,95-97 |
 | `Hook/HookEventHandler+WindowMove+Execute.swift` | C7 | 14 | 107-112,126-133 |
-| `App/DockBadgeManager.swift` | C1 | 14 | 11,51-53,67-71,79-83 |
 | `Window/WindowManager+TerminalContext.swift` | B-env | 13 | 86-89,130,136-137,161-162,184-185,205-206 |
 | `Space/CoordinateKit+Screen.swift` | B-env | 13 | 24,41,78,173-176,186-191 |
 | `Settings/SettingsComponents+Shortcuts.swift` | C6 | 13 | 25-28,62-64,143-148 |
@@ -2182,6 +2184,7 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 | `Hook/SessionActivityTracker.swift` | C7 | 12 | 75-80,123-127,168 |
 | `Hook/HookEventHandler.swift` | C7 | 12 | 139-140,148-149,160-161,182-186,205 |
 | `App/SoundManager.swift` | C4 | 11 | 19-22,165-166,396,401,421-423 |
+| `App/DockBadgeManager.swift` | C1 | 11 | 11,67-71,79-83 |
 | `Bubble/InputBubbleController+Submission.swift` | C7 | 10 | 10-14,81,274-277 |
 | `Bubble/InputBubbleController+History.swift` | C6 | 10 | 14-21,28-29 |
 | `App/VoiceAnnouncementManager.swift` | C4 | 10 | 153,173-179,227,238 |
@@ -2189,6 +2192,7 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 | `Support/AgentCLI.swift` | C5 | 8 | 151,301,385-386,405-406,424-425 |
 | `Settings/SettingsComponents+Navigation.swift` | C6 | 8 | 22,26,38-42,116 |
 | `Bubble/InputBubbleController.swift` | C7 | 8 | 185-186,230-231,243-244,257-258 |
+| `App/AppDelegate+LaunchPreflight.swift` | C1 | 8 | 58-59,64-69 |
 | `Settings/SettingsWindowController.swift` | C1 | 7 | 60-62,141-142,146-147 |
 | `App/AppDelegate+Sigterm.swift` | C1 | 7 | 17-23 |
 | `Window/WindowStateStore+Database.swift` | C7 | 6 | 264-266,275-277 |
@@ -2197,7 +2201,6 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 | `Hook/HookInstaller.swift` | C5 | 5 | 50-51,88,253,322 |
 | `Window/WindowManager+ScreenPosition.swift` | B-env | 4 | 33,52,56-57 |
 | `Support/PerfMonitor.swift` | C5 | 4 | 197,223-225 |
-| `Support/Doctor+InstallInventory.swift` | C5 | 4 | 83,123,129-130 |
 | `Space/YabaiClient.swift` | B-env | 4 | 69-70,82-83 |
 | `Settings/SettingsView+HotKeySection.swift` | C6 | 4 | 36-37,41-42 |
 | `Overlay/ScreenOverlayManager+Display.swift` | E2E | 4 | 132-134,273 |
@@ -2211,11 +2214,8 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 | `Settings/GridSnapshotWidgets.swift` | C6 | 3 | 73,77-78 |
 | `Hook/RemoteSpoolDrain.swift` | C7 | 3 | 225-226,477 |
 | `App/VoiceAnnouncementManager+Persistence.swift` | C5 | 3 | 24-26 |
-| `TerminalGrid/TerminalGridStore.swift` | C5 | 2 | 142-143 |
 | `Support/Doctor.swift` | C5 | 2 | 225-226 |
-| `Support/CGWindowEntry.swift` | C5 | 2 | 51,83 |
 | `Support/AXSelfHeal.swift` | C5 | 2 | 51-52 |
-| `SessionRestore/SessionRestoreStore.swift` | C5 | 2 | 96-97 |
 | `SessionRestore/SessionRestoreExecutor.swift` | B-env | 2 | 218-219 |
 | `SessionRestore/SessionRestoreController.swift` | B-env | 2 | 319,346 |
 | `Hook/SessionWindowRegistry.swift` | B-env | 2 | 109-110 |
@@ -2227,12 +2227,13 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 | `Window/WindowManager+WindowResolution.swift` | B-env | 1 | 117 |
 | `Toggle/ToggleEngine+Restore+Stages.swift` | C5 | 1 | 205 |
 | `Support/FrameWriteExecutor.swift` | C5 | 1 | 211 |
+| `Support/Doctor+InstallInventory.swift` | C5 | 1 | 123 |
+| `Support/CGWindowEntry.swift` | C5 | 1 | 51 |
 | `Space/SpaceController+Switch.swift` | B-env | 1 | 156 |
 | `Bubble/MarkdownLiveRenderPlan.swift` | C5 | 1 | 215 |
 | `App/VoiceAnnouncementManager+LLMSummary.swift` | C4 | 1 | 163 |
 | `Api/AgentSettingsCatalog.swift` | C5 | 1 | 306 |
-合计 121 个文件 / 2696 行。
-
+合计 119 个文件 / 2590 行。
 </details>
 
 ## 2026-12-03 覆盖率收口第三十四轮（B373：HotKey 真机 E2E 接入 CI 逐域通道）
@@ -2344,3 +2345,95 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 - `ClaudeHookServer+API`（24-30）：`guard let self` 为 server 释放竞态防御臂，
   确定性触发需在请求在途时释放 server，不可稳定复现。
 - 至此 CLI 可驱动的确定性前沿仍为零；剩余 2696 行全部落在 C1–C7 / B-env / E2E。
+
+## 2026-12-03 覆盖率收口第三十六轮（B373：系统驱动 doctor/diagnostics 分支）
+
+> 第三十五轮后对剩余行做确定性复核：`Doctor.detectSignatureKind` 的
+> `Authority=` 解析臂、`gatherInstallInventory` 的缺 Info.plist 跳过臂、
+> `findAppBundlePaths` 的 mdfind 非零退出兜底臂此前在 CI 只见过
+> adhoc/无命中路径。本轮用系统现成对象打穿，不新增注入缝、不改生产代码。
+
+### 断言与安全边界
+
+| 臂 | 覆盖分支 | 安全性 |
+|---|---|---|
+| D4 | `detectSignatureKind` 解析 `codesign -dvvv` 的 `Authority=` 行（CI 实测输出 `macOS Software Signing`） | 只读执行 `codesign` 于 `/bin/ls`；零写 |
+| D5 | `gatherInstallInventory` 跳过以 VibeFocus 开头但缺 `Contents/Info.plist` 的目录 | 只在 `~/Applications` 建唯一临时空目录并即时清理；不碰真实安装 |
+| — | `findAppBundlePaths` 非法查询（标识符内嵌引号）→ mdfind 非零退出 → 空数组兜底 | 只读 fork；该兜底行此前已由无命中路径覆盖，本轮补输入形态断言 |
+
+- 确定性净增 **+3 行**：`Doctor+InstallInventory` 4→**1**（D4 一行、D5 两行）。
+- 新增断言逐条 PASS：`inventory D4: 系统签名二进制 → Authority 证书名（实际 macOS Software Signing）`、
+  `inventory D5: 缺 Info.plist 的 VibeFocus* 目录 → 跳过不入清单`、
+  `diag: mdfind 非法查询 → 空数组兜底`。
+
+## 2026-12-03 覆盖率收口第三十七轮（B373：编码失败臂与生产工厂闭包体）
+
+> 本轮打穿两类此前只在生产路径执行的行：① 存储层 `JSONEncoder` 默认策略
+> 拒绝非有限浮点（NaN）导致的 save 失败臂；② 六组生产环境工厂的**构造体**
+> 与其中只读/仅日志闭包体。所有新增断言均在 Runner 进程内真实执行。
+
+### 断言与安全边界
+
+| 臂 | 覆盖分支 | 安全性 |
+|---|---|---|
+| NaN×2 | `SessionRestoreStore.save` / `TerminalGridStore.save` 编码失败 → 放弃落盘、表保持原样 | 临时 DB；断言后删除；不写生产库 |
+| J′ | `productionAtomicBoundsEnvironment` 构造体 + `waitUntil` 首查、幻影窗 `cgWindowBounds`、`osascript "return 1"` | 只读 CG 查询；osascript 无 UI/无文件动作 |
+| N | `productionEditEnvironment` 构造体 + 前台/终端判定/焦点窗/标题与窗口号读取/非终端 `captureTTY` 默认臂 | 不调 Terminal/iTerm2 AppleScript、不调 NSAlert、不 applyTitle |
+| 9′ | `productionToggleDispatchEnvironment` 构造体 + `setCooldown` 内存冷却表 | windowID 0 不撞真实窗，断言后立即清除 |
+| — | `DockBadgeManager.appDidBecomeActive` 观察者（进程内 post 激活通知） | 不激活 app；断言后清空徽章 |
+| F | `productionLaunchPreflightEnvironment` 构造体 + 只读/仅日志闭包（会话日志、bundle、NativeSpace 可用性、实例扫描、退出原因、AX、pid、零时长 sleep） | 不装信号/AtExit、不写退出日志与崩溃上下文、不取锁、不 spawn watcher、不 terminate |
+
+- 确定性净增 **+86 行**：`AppDelegate+LaunchPreflight` 49→**8**（−41，工厂
+  构造体一次性执行）、`TitleEditorService` 76→**44**（−32）、
+  `WindowManager+MoveWindow` 60→**54**（−6）、`DockBadgeManager` 14→**11**（−3）、
+  `SessionRestoreStore` 2→**0**、`TerminalGridStore` 2→**0**（两个 C5 文件清零）。
+- 新增断言逐条 PASS：`srsIO: NaN 几何 encode 失败 → 放弃落盘且表不变`、
+  `gridStore: NaN 几何 encode 失败 → 放弃落盘且表不变`、
+  `atomicBoundsSeam: 生产 waitUntil 首查即满足`、
+  `atomicBoundsSeam: 生产 cgWindowBounds 幻影窗口 nil`、
+  `atomicBoundsSeam: 生产 osascript 可执行（return 1 退出 0）`、
+  `toggleDispatch: 生产 setCooldown 写内存冷却表`、
+  `badge: 激活前计数 1`、`badge: 应用激活通知 → 观察者清零`、
+  `appDelegate: 生产预检 findExistingInstance 只读不崩` 等 4 条、
+  `titleEditProd: 生产 isTerminalBundle 识别 Terminal`、
+  `titleEditProd: 生产 captureTTY 非终端 bundle → nil`、
+  `titleEditProd: 生产设置窗 hide 不拉窗上屏`。
+
+## 2026-12-03 覆盖率收口第三十八轮（B373：异步生产闭包与 yabaiKnows）
+
+> 第三十七轮已覆盖大部分生产工厂构造体；本轮补三处异步/查询闭包体：
+> 网格创建的零时长睡眠与可见工作区探测、终端自动拉起的生产环境实跑、
+> `yabaiKnows` 只读判定。**测前修正**（`069e0fa`）：① `activeSpaceIndex`
+> 在无 yabai 环境返回 nil 是合法降级，断言改为「异步链跑完」（不再要求非 nil）；
+> ② 标题编辑的设置窗状态只调 `hide`，删除 `restore`——`orderFront` 会把从未
+> 显示过的 SwiftUI 全树拉上屏（B268 AttributeGraph cycle 硬崩风险 + 零窗口纪律）。
+
+### 断言与安全边界
+
+| 臂 | 覆盖分支 | 安全性 |
+|---|---|---|
+| 0′ | `productionEnvironment` 的 `sleepNanos(0)` 与 `activeSpaceIndex`（`activeSpaceIndexOffMain` 异步链） | 零时长睡眠；yabai 缺席 → nil 合法降级；只读 fork |
+| F | `ensureTerminalRunning(environment: nil)` 对不存在 bundle：进程表空表 + LS 解析失败 → 放行不拉起 | 只读进程表扫描；零 fork 拉起 |
+| — | `WindowManager.yabaiKnows` 幻影窗 ID 判定 | 只读 yabai 查询；幻影 ID 恒 false；零窗口动作 |
+
+- 确定性净增 **+16 行**：`TerminalGridController+Automation` 36→**31**（−5）、
+  `TerminalGridController+TargetResolve` 29→**23**（−6）、
+  `TerminalGridController` 16→**14**（−2）、`WindowManager+MoveWindow+AXDirect`
+  37→**34**（−3）。
+- 新增断言逐条 PASS：`gridCreate: 生产 sleepNanos 零时长可调用`、
+  `gridCreate: 生产 activeSpaceIndex 异步探测完成（yabai 缺席 nil 合法）`、
+  `terminalLaunch F: 生产环境不存在 bundle 放行且不拉起`、
+  `toggleDecide: yabaiKnows 幻影窗 false`。
+
+### 第三十六至三十八轮合并水位（run `46976272102`，`069e0fa`）
+
+- Sources 241 个文件、行 **92.04%（29950/32540）**、函数 **82.45%（3866/4689）**、
+  0 个零覆盖文件。
+- 相对第三十五轮（29844/32540，91.71%；funcs 3830/4689）：净 **+106 行 / +36 函数**，
+  其中确定性 **+105 行**（C1 −44、C2 −32、B-env −22、C5 −8），
+  环境抖动 **+1 行**（`CGWindowEntry` 2→1）。
+- 全量 run 共 **25** 条 FAIL（394 域），全部为已归因环境性断言（yabai/space 查询、
+  真实终端 comm 的 bind149 与 registry 组、overlay 查询、perf A7、hookDispatch、
+  pipeline verifyNoAXWindow）；第三十五轮的两条 `pipeline: blind` 计时抖动本轮 PASS。
+- 分母 32540 不变（三轮只改测试，零新增可计数行）。
+- 至此 CLI 可驱动的确定性前沿仍为零；剩余 **2590 行**全部落在 C1–C7 / B-env / E2E。

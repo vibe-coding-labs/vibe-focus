@@ -436,3 +436,24 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   `HotKeyManager` 264→269）+ 环境抖动 22 行（`WindowManager+Finding` 181→201、
   `WindowManager+AXRead` 84→86）；函数净 +1；新增两条断言全 PASS；27 条 FAIL
   = 25 条与上轮同集 + 2 条 `pipeline: blind` 计时抖动。
+- 2026-12-03 第三十六轮（B373）补系统驱动 doctor/diagnostics 分支：`/bin/ls`
+  的 `codesign Authority=` 解析（CI 实测 `macOS Software Signing`）、
+  `~/Applications` 下缺 Info.plist 的 VibeFocus* 目录跳过、mdfind 非法查询
+  （标识符内嵌引号）非零退出兜底。临时目录即时清理，零真实安装改动。
+- 2026-12-03 第三十七轮（B373）补 NaN 编码失败臂与六组生产工厂构造体：
+  `SessionRestoreStore`/`TerminalGridStore` 的 `JSONEncoder` 拒绝非有限浮点 →
+  save 放弃落盘且表不变（两个 C5 文件清零）；AtomicBounds（waitUntil/
+  cgWindowBounds/osascript "return 1"）、TitleEditor（只读闭包；设置窗只 hide
+  不 restore，避免 `orderFront` 把 SwiftUI 全树拉上屏）、ToggleDispatch
+  setCooldown、DockBadge 激活观察者、LaunchPreflight 只读/仅日志闭包。
+- 2026-12-03 第三十八轮（B373）补异步生产闭包与 `yabaiKnows`：网格创建
+  `sleepNanos(0)`/`activeSpaceIndex`（无 yabai → nil 合法降级）、终端自动拉起
+  生产环境对不存在 bundle 放行不拉起、幻影窗 `yabaiKnows` 恒 false。
+  测前修正 `069e0fa`：`activeSpaceIndex` 断言不再要求非 nil；TitleEditor
+  设置窗删除 `restore` 调用（零窗口纪律 + B268 硬崩风险）。
+- **第三十六至三十八轮合并终测水位**（run `46976272102`，2026-12-03，`069e0fa`）：
+  行 **92.04%（29950/32540）**、函数 **82.45%（3866/4689）**、0 个零覆盖文件。
+  相对第三十五轮净 +106 行 = 确定性 +105 行（C1 −44、C2 −32、B-env −22、
+  C5 −8）+ 环境抖动 +1 行（`CGWindowEntry`）；函数净 +36；新增断言全 PASS；
+  25 条 FAIL 全部为已归因环境性断言（第三十五轮的两条 `pipeline: blind`
+  计时抖动本轮 PASS）。B-env 九个真机域仍无自托管 Mac，如实记为「未跑」。
