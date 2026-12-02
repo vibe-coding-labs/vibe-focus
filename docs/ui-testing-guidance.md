@@ -427,3 +427,12 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   `HotKeyManager` 241→264、`HotKeyManager+CarbonHotKey` 236→245 达 100%）
   − 环境抖动 13 行；函数净 +5（确定性 +11 − 抖动 6）；HotKey 真机 E2E
   15 checks 全 PASS；25 条 FAIL 均为已归因环境性断言。
+- 2026-12-03 第三十五轮（B373）补 HotKey 两个零副作用臂：`setupCGEventTap`
+  未授权守卫早退（属性注入，零 `tapCreate`）、`resetToDefaultShortcut` 无变化
+  早退（零注册/零偏好写/零 beep，仅 CrashContext 审计）。
+- **第三十五轮终测水位**（run `46962435568`，2026-12-03，`5e0b2e2`）：行
+  **91.71%（29844/32540）**、函数 **81.68%（3830/4689）**、0 个零覆盖文件。
+  相对第三十四轮净 +32 行 = 确定性 +10（`HotKeyManager+EventTap` 144→149、
+  `HotKeyManager` 264→269）+ 环境抖动 22 行（`WindowManager+Finding` 181→201、
+  `WindowManager+AXRead` 84→86）；函数净 +1；新增两条断言全 PASS；27 条 FAIL
+  = 25 条与上轮同集 + 2 条 `pipeline: blind` 计时抖动。

@@ -2068,13 +2068,15 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 > C1–C7 豁免类或真实机器通道（B-env / E2E）。本节的分类表即发布验收口径
 > ③（物理不可达行逐项归因）的当前全量快照；以后每轮只更新数字，不再重复逐文件论证。
 > 文末附逐文件行区间清单，可对照最新 `coverage.lcov` 直接核验。第三十四轮（B373）
-> 把 HotKey 真机 E2E 接入 CI 后，数字已刷新为 **121 文件 / 2728 行**（B-env 917→840）。
+> 把 HotKey 真机 E2E 接入 CI 后，数字刷新为 121 文件 / 2728 行（B-env 917→840）；
+> 第三十五轮再打穿 `setupCGEventTap` 未授权守卫与 `resetToDefaultShortcut` 无变化
+> 早退两臂，最新为 **121 文件 / 2696 行**（B-env 840→808）。
 
 ### 分类汇总（按未覆盖行数降序）
 
 | 类别 | 文件数 | 未覆盖行 | 代表文件（未覆盖行） | 不可测原因 / 替代验证 |
 |---|---:|---:|---|---|
-| B-env 真实通道 | 36 | 840 | `HotKeyManager` 63、`WindowManager+MoveWindow` 60、`WindowManager+Layout` 49、`TitleEditorService+Channels` 47、`HotKeyManager+EventTap` 47、`ClaudeHookServer+API` 46 | 托管 runner 无 yabai / iTerm2 / 双屏；HotKey E2E 已接入 CI 并真实执行（AX=true）。其余真机 E2E 需证书签名 + TCC 授权。替代：`Tests/e2e/README.md` 登记的环境变量开关用例 |
+| B-env 真实通道 | 36 | 808 | `HotKeyManager` 58、`WindowManager+MoveWindow` 60、`WindowManager+Layout` 49、`TitleEditorService+Channels` 47、`HotKeyManager+EventTap` 42、`ClaudeHookServer+API` 46 | 托管 runner 无 yabai / iTerm2 / 双屏；HotKey E2E 已接入 CI 并真实执行（AX=true）。其余真机 E2E 需证书签名 + TCC 授权。替代：`Tests/e2e/README.md` 登记的环境变量开关用例 |
 | C6 SwiftUI 渲染 | 30 | 763 | `SettingsView+ClaudeHookSection` 81、`LANSettingsView` 73、`SettingsView+AgentAccessSection` 67、`SettingsView+TerminalGridSection` 65、`SettingsView+TerminalGridActions` 47、`SettingsView+InputBubbleSection` 46 | 视图 `body` 闭包脱离渲染树求值即崩（SIGTRAP 实证）；纯决策已抽到可测类型并在 Runner 覆盖 |
 | C1 启动/菜单/单实例 | 8 | 410 | `AppDelegate` 133、`CrashSignalHandler` 89、`AppDelegate+Menu` 67、`AppDelegate+LaunchPreflight` 49、`AppDelegate+Instance` 44、`DockBadgeManager` 14 | 进程启动/菜单动作/信号安装只能真实启动执行；重入即重复起 hook server/定时器。替代：生产日常启动 + `--diagnose` 冒烟 |
 | C3 系统授权/管理 | 5 | 248 | `SpaceController+SARecoveryAdmin` 68、`WindowManager` 61、`SettingsView+PermissionsSection` 47、`SpaceController+Recovery` 38、`LoginItemManager` 34 | 会拉起系统授权弹窗/提权框；测试规范禁止触发。替代：状态机与判定纯函数已单测，真机授权流人工验收 |
@@ -2083,7 +2085,7 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 | C2 真实模态弹窗 | 1 | 76 | `TitleEditorService` 76 | `NSAlert.runModal` 在 CLI 挂死；测试规范禁止。替代：弹窗判定分支已单测，文案真机人工核对 |
 | C4 音频 | 5 | 52 | `SettingsComponents+Audio` 28、`SoundManager` 11、`VoiceAnnouncementManager` 10、`VoiceAnnouncementManager+Queue` 2、`VoiceAnnouncementManager+LLMSummary` 1 | NSSound / AVSpeech 真实出声打扰用户。替代：选音/静默门/队列纯函数已单测，真机人工试听 |
 | E2E 真实窗口生命周期 | 2 | 29 | `ScreenOverlayManager+Rebuild` 25、`ScreenOverlayManager+Display` 4 | 需真实建窗/关窗；overlay 测试要求零窗口创建。替代：`VIBEFOCUS_OVERLAY_E2E=1` 等真机用例 |
-| **合计** | **121** | **2728** | — | — |
+| **合计** | **121** | **2696** | — | — |
 
 ### 复核方法与边界
 
@@ -2104,7 +2106,7 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
   与 `+Rebuild` 的唤醒重建/补射/可见性自审计臂。
 
 <details>
-<summary>附录：逐文件未覆盖行区间（121 文件 / 2728 行，按行数降序）</summary>
+<summary>附录：逐文件未覆盖行区间（121 文件 / 2696 行，按行数降序）</summary>
 
 | 文件 | 类别 | 未覆盖行 | 行区间 |
 |---|---|---:|---|
@@ -2117,9 +2119,9 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 | `Settings/SettingsView+AgentAccessSection.swift` | C6 | 67 | 92-95,99-114,118-121,125-140,164-172,178-184,190-200 |
 | `App/AppDelegate+Menu.swift` | C1 | 67 | 19-26,95-96,121-123,131,164-167,169-174,176-181,183-188,191-198,200-213,215-216,223-226,228-230 |
 | `Settings/SettingsView+TerminalGridSection.swift` | C6 | 65 | 20-22,27-29,33-38,48-52,83,117-157,173-175,265-267 |
-| `HotKey/HotKeyManager.swift` | B-env | 63 | 92-93,133-136,161-162,188-189,202-203,210-211,218-219,226-227,230-232,234-235,243-246,333-334,342-346,358-362,397-398,406-413,416-421,451-452,460-465 |
 | `Window/WindowManager.swift` | C3 | 61 | 105-127,145-166,177-192 |
 | `Window/WindowManager+MoveWindow.swift` | B-env | 60 | 75-76,78-81,107-110,224,256-258,278,311-315,382-383,591-593,599-601,604-617,700-717 |
+| `HotKey/HotKeyManager.swift` | B-env | 58 | 92-93,133-136,161-162,188-189,202-203,218-219,226-227,234-235,243-246,333-334,342-346,358-362,397-398,406-413,416-421,451-452,460-465 |
 | `Hook/HookEventHandler+SessionStart.swift` | C5 | 52 | 150-157,199-210,242-264,271-272,277-283 |
 | `Window/WindowManager+Layout.swift` | B-env | 49 | 50-52,78-79,95-100,111-112,132-134,166-167,173-181,203-204,215-216,230-231,239,268-276,316-321 |
 | `Overlay/ScreenIndexPreferences.swift` | C7 | 49 | 107-138,164-165,174-175,266-278 |
@@ -2127,16 +2129,15 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 | `TitleEditor/TitleEditorService+Channels.swift` | B-env | 47 | 99-100,199-212,224-225,229-256,261 |
 | `Settings/SettingsView+TerminalGridActions.swift` | C6 | 47 | 30-32,35-37,52-55,69,83-84,88-89,93-96,106-113,165-166,183-189,221-231 |
 | `Settings/SettingsView+PermissionsSection.swift` | C3 | 47 | 25-26,39-40,44,48-50,55,72-78,103-104,126-127,132-133,152-153,190-207,211-212,216-217,221 |
-| `HotKey/HotKeyManager+EventTap.swift` | B-env | 47 | 21-25,36-60,65-69,76-80,110,141-142,215-218 |
 | `Settings/SettingsView+InputBubbleSection.swift` | C6 | 46 | 62-63,74-81,86-96,111-112,126-127,144-145,159-160,179-182,196-197,221-222,246-247,261-262,277-278,287-289 |
 | `Hook/ClaudeHookServer+API.swift` | B-env | 46 | 24-30,119,123,266-277,292,301-305,313-318,332,347,349,359,364-371,377 |
 | `HotKey/HotKeyManager+Monitors.swift` | B-env | 45 | 29-30,36-38,142-149,175,201,217-221,237-241,257-262,280-293 |
 | `App/AppDelegate+Instance.swift` | C1 | 44 | 131-132,136-139,173-174,182-190,210,239-243,258-278 |
+| `HotKey/HotKeyManager+EventTap.swift` | B-env | 42 | 36-60,65-69,76-80,110,141-142,215-218 |
 | `Space/SpaceController+Recovery.swift` | C3 | 38 | 14-16,23-38,194-212 |
 | `Settings/SettingsView+CodexSection.swift` | C6 | 38 | 39-42,47-57,87-88,93-94,99-100,171-181,192-193,204-205,215-216 |
 | `Window/WindowManager+MoveWindow+AXDirect.swift` | B-env | 37 | 90-92,156-166,172-173,187-189,200,223-224,233-242,270-273,300 |
 | `TerminalGrid/TerminalGridController+Automation.swift` | B-env | 36 | 145-152,210,216-217,221,225,229,237-238,344-347,356-364,367-373 |
-| `Window/WindowManager+Finding.swift` | B-env | 34 | 73-77,80-85,95-114,161-162,181 |
 | `Settings/SettingsView+HookTest.swift` | C6 | 34 | 46-74,101-102,116-117,140 |
 | `Hook/UserNotificationPoster.swift` | B-env | 34 | 33-66 |
 | `App/LoginItemManager.swift` | C3 | 34 | 57,90-95,99-103,135-136,146-161,163-166 |
@@ -2164,9 +2165,10 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 | `Settings/SettingsView+SoundAntiDisturb.swift` | C6 | 18 | 56-61,74-79,99-104 |
 | `Bubble/InputBubbleController+Panel.swift` | C6 | 18 | 62-63,65-66,68-69,77-78,87-88,111-112,115-116,118-119,122-123 |
 | `Space/NativeSpaceBridge.swift` | B-env | 17 | 25-39,53-54 |
-| `Window/WindowManager+AXRead.swift` | B-env | 16 | 40,60,80,108-114,178-182,188 |
 | `TerminalGrid/TerminalGridController.swift` | B-env | 16 | 78-79,82-85,88-92,95-97,106-107 |
 | `Support/Support+Diagnostics.swift` | C5 | 15 | 65-66,68-69,90-91,97-98,122,138-139,145-146,148-149 |
+| `Window/WindowManager+Finding.swift` | B-env | 14 | 73-77,80-85,161-162,181 |
+| `Window/WindowManager+AXRead.swift` | B-env | 14 | 60,108-114,178-182,188 |
 | `Hook/HookEventHandler+WindowMove+Execute.swift` | C7 | 14 | 107-112,126-133 |
 | `App/DockBadgeManager.swift` | C1 | 14 | 11,51-53,67-71,79-83 |
 | `Window/WindowManager+TerminalContext.swift` | B-env | 13 | 86-89,130,136-137,161-162,184-185,205-206 |
@@ -2229,7 +2231,7 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 | `Bubble/MarkdownLiveRenderPlan.swift` | C5 | 1 | 215 |
 | `App/VoiceAnnouncementManager+LLMSummary.swift` | C4 | 1 | 163 |
 | `Api/AgentSettingsCatalog.swift` | C5 | 1 | 306 |
-合计 121 个文件 / 2728 行。
+合计 121 个文件 / 2696 行。
 
 </details>
 
@@ -2295,3 +2297,50 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
   TITLE/OVERLAY` 九个域——前置为真实 iTerm2/Terminal、双屏、yabai、存活 claude
   会话；托管 runner 不满足，且仓库无自托管 macOS runner（`gh api .../actions/runners`
   total_count=0，本机 ssh config 无 macOS 主机）。
+
+## 2026-12-03 覆盖率收口第三十五轮（B373：HotKey 未授权守卫与重置默认无变化臂）
+
+> 第三十四轮接入真机 E2E 后，`HotKeyManager+EventTap` 仅剩 7 段未覆盖。本轮复核
+> 确认其中两段不依赖真实键击/真实硬件：① `setupCGEventTap` 的
+> `accessibilityStatus == false` 守卫（属性可注入，早退零 tapCreate）；
+> ② `resetToDefaultShortcut` → `applyShortcut(.default)` 的「未变化」早退
+> （当前键已是默认值时只写状态文案 + CrashContext 审计，零 Carbon 注册、
+> 零偏好写、零 beep）。两臂均加入 `runHotKeyOfflineRouteTests`，在逐域 CI
+> 进程内真实执行。
+
+### 断言与安全边界
+
+| 臂 | 覆盖分支 | 安全性 |
+|---|---|---|
+| A3 | `setupCGEventTap` 未授权守卫早退（5 行） | 置 `accessibilityStatus=false` 后调用；不触碰 `tapCreate`，断言 `eventTap`/`runLoopSource` 均未创建，随后还原属性 |
+| A4 | `resetToDefaultShortcut` 无变化早退（5 行：函数入口 + `recordHotKeyEvent` 生产分支） | 仅当 `currentHotKey == .default` 时调用；`applyShortcut` 走 no-change 早退，零注册/零偏好写/零 beep，只写 CrashContext（/tmp） |
+
+### 第三十五轮终测水位（run `46962435568`，`5e0b2e2`）
+
+- Sources 241 个文件、行 **91.71%（29844/32540）**、函数 **81.68%（3830/4689）**、
+  0 个零覆盖文件。
+- 相对第三十四轮（29812/32540，91.62%）净 **+32 行**：确定性 **+10**
+  （`HotKeyManager+EventTap` 144→**149**：未授权守卫；`HotKeyManager`
+  264→**269**：重置默认无变化早退），环境抖动 **+22**
+  （`WindowManager+Finding` 181→**201**、`WindowManager+AXRead` 84→**86**，
+  均回到第三十二轮水平）。
+- 函数净 **+1**：`HotKeyManager` 41→**42**（`resetToDefaultShortcut` 首次命中）；
+  抖动 +1/−1（`WindowManager+AXRead` 9→**10**、`WindowManager+Toggle+Routes`
+  25→**24**）。
+- 全量 run 共 **27** 条 FAIL（394 域），全部为已归因环境性断言：25 条与第三十四轮
+  同集（yabai 探测/space 查询/真实终端 comm 的 bind149 与 registry 组/overlay
+  查询/perf A7/hookDispatch/pipeline verifyNoAXWindow），另 2 条为
+  `pipeline: blind` 粘贴落定计时抖动（第三十四轮该两条 PASS，本轮恢复为已知抖动）。
+  新增两条断言逐条 PASS：`hotkeyOffline: 未授权 → setupCGEventTap 早退 false
+  且不建 tap`、`hotkeyOffline: resetToDefaultShortcut 无变化早退`。
+- 分母 32540 不变（本轮只改测试）。
+
+### 归因复核（本轮顺带确认的不可测边界）
+
+- `HookEventHandler.finishSessionBind` 生产尾（242-264）：写生产 SQLite 审计库
+  （`WindowStateStore.shared.db`），测试纪律禁止触碰；注入分支已全覆盖。
+- `UserNotificationPoster`（33-66）：Runner 无 bundle id，
+  `UNUserNotificationCenter` 不可用，生产投递只能在真 App 内执行。
+- `ClaudeHookServer+API`（24-30）：`guard let self` 为 server 释放竞态防御臂，
+  确定性触发需在请求在途时释放 server，不可稳定复现。
+- 至此 CLI 可驱动的确定性前沿仍为零；剩余 2696 行全部落在 C1–C7 / B-env / E2E。
