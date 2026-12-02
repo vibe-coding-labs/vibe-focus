@@ -386,6 +386,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runHookInstallHomeTests") { runHookInstallHomeTests() }
         runDomain("runHookClaudeSettingsHomeTests") { runHookClaudeSettingsHomeTests() }
         runDomain("runSettingsSectionRenderTests") { runSettingsSectionRenderTests() }
+        runDomain("runInstallationsSeamTests") { runInstallationsSeamTests() }
         runDomain("runAgentAccessTests") { runAgentAccessTests() }
         runDomain("runAgentAccessLoopbackTests") { runAgentAccessLoopbackTests() }
         runDomain("runAgentAPIDispatchTests") { runAgentAPIDispatchTests() }
