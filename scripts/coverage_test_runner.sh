@@ -89,6 +89,13 @@ if [ "$PER_DOMAIN_RUN" = "1" ]; then
   UI_DOMAINS="$(grep -oE 'runDomainUIGated\("[^"]+"' Tests/Runner/main.swift \
     | sed -E 's/^runDomainUIGated\("//; s/"$//' \
     | awk '!seen[$0]++')"
+  # 真机 E2E 域中「托管 runner 可真实执行」的子集：runHotKeyRealMachineE2E 只用
+  # 进程内 Carbon RegisterEventHotKey / NSEvent monitor / 合成事件路由，无 yabai、
+  # iTerm2、多屏前置；AX 未授权时 setupCGEventTap 如实走降级分支（Tests/e2e/README
+  # 2026-09-19 实测口径：ad-hoc 无 TCC 仍覆盖 Carbon 53%/Monitors 38%/EventTap 23%）。
+  # 其余 *_E2E 域（SIZE/GRID*/AXWRITE/TITLE/OVERLAY/SESSION_RESTORE/FLOATSETTLE/
+  # BUBBLE_PANEL/REGISTRY）依赖真实终端/多屏/yabai，保持关闭。
+  HOTKEY_E2E_DOMAINS="runHotKeyRealMachineE2E"
 
   START_SECONDS="$(date +%s)"
   BUDGET_SECONDS=$(( ${WATCHDOG_MINUTES:-80} * 60 ))
@@ -127,6 +134,10 @@ if [ "$PER_DOMAIN_RUN" = "1" ]; then
     if printf '%s\n' "$UI_DOMAINS" | grep -qx -- "$domain"; then
       DOMAIN_UI_E2E=1
     fi
+    DOMAIN_HOTKEY_E2E=0
+    if printf '%s\n' "$HOTKEY_E2E_DOMAINS" | grep -qx -- "$domain"; then
+      DOMAIN_HOTKEY_E2E=1
+    fi
     DOMAIN_TIMEOUT="$PER_DOMAIN_TIMEOUT"
     if [ -n "$PER_DOMAIN_TIMEOUT_OVERRIDES" ]; then
       OVERRIDE="$(printf '%s' "$PER_DOMAIN_TIMEOUT_OVERRIDES" | tr ',' '\n' \
@@ -141,13 +152,15 @@ if [ "$PER_DOMAIN_RUN" = "1" ]; then
     LLVM_PROFILE_FILE="$RAW_DIR/${domain}-%p.profraw" \
       VIBEFOCUS_RUNNER_DOMAINS="$domain" \
       VIBEFOCUS_UI_E2E="$DOMAIN_UI_E2E" \
+      VIBEFOCUS_HOTKEY_E2E="$DOMAIN_HOTKEY_E2E" \
       run_with_timeout "$DOMAIN_TIMEOUT" "$BIN" > "$DOMAIN_LOG" 2>&1
     DOMAIN_STATUS=$?
     set -e
-    # UI 域带 VIBEFOCUS_UI_E2E=1 会触发 Runner 的真机 E2E 互斥锁（atexit 释放）。
-    # 超时被杀时 atexit 不执行，锁会把后续 UI 域全部挡成 exit 3（零 profraw）；
+    # UI/热键 E2E 域会触发 Runner 的真机 E2E 互斥锁（atexit 释放）。
+    # 超时被杀时 atexit 不执行，锁会把后续 E2E 域全部挡成 exit 3（零 profraw）；
     # 本脚本严格串行，子进程已退出，残留锁必然属于刚才这一步，直接回收。
-    if [ "$DOMAIN_UI_E2E" = "1" ] && [ -e /tmp/vibefocus-e2e.lock ]; then
+    if { [ "$DOMAIN_UI_E2E" = "1" ] || [ "$DOMAIN_HOTKEY_E2E" = "1" ]; } \
+      && [ -e /tmp/vibefocus-e2e.lock ]; then
       rm -rf /tmp/vibefocus-e2e.lock
     fi
     cat "$DOMAIN_LOG"

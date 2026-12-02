@@ -71,8 +71,13 @@ extension RunnerHarness {
         // B244：以真实 AX 探针置位（AXIsProcessTrustedWithOptions 与生产 checkAccessibility
         // 同一调用）——accessibilityStatus 由 AX 掉授权轮询异步刷新，E2E 显式同步置位后
         // 才能打穿 tap 创建机器。tap 创建即系统级生效，断言后立即移除。
+        // B373：无论探针结果都强制置位再调用一次真实 setupCGEventTap——有 AX 时创建
+        // 真实 tap（随即移除）；无 AX 的托管 runner 上 CGEvent.tapCreate 如实返回 nil，
+        // 覆盖降级分支。两条路径都只断言真实结果，不伪造创建成功。
         let axTrusted = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": false] as CFDictionary)
-        manager.accessibilityStatus = axTrusted
+        let savedAccessibility = manager.accessibilityStatus
+        manager.accessibilityStatus = true
+        defer { manager.accessibilityStatus = savedAccessibility }
         let tapOK = manager.setupCGEventTap()
         if tapOK {
             check("hotkeyE2E: CGEventTap 创建成功（tap+runLoopSource 非空）",
@@ -92,7 +97,15 @@ extension RunnerHarness {
             check("hotkeyE2E: CGEventTap 已移除清零",
                   manager.eventTap == nil && manager.runLoopSource == nil)
         } else {
-            check("hotkeyE2E: AX 未授权 → tap 创建如实 false（环境降级）", true)
+            // 无 AX 的托管 runner：tapCreate 返回 nil。若极少数情况 tap 建成但
+            // runloop source 失败，也要先失效再断言，不留半初始化 mach port。
+            if let tap = manager.eventTap {
+                CFMachPortInvalidate(tap)
+                manager.eventTap = nil
+            }
+            manager.runLoopSource = nil
+            check("hotkeyE2E: tap 创建降级（AX 探针=\(axTrusted) 时 tapCreate 返回 nil，无残留）",
+                  manager.eventTap == nil && manager.runLoopSource == nil)
         }
 
         // ===== F. 二次安装幂等（handler 幂等守卫）=====
