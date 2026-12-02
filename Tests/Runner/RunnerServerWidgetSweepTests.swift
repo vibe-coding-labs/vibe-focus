@@ -87,5 +87,15 @@ extension RunnerHarness {
         // 带修饰 keyDown：录制态之外不消费（onShortcutCaptured 未挂 → 静默）
         button.keyDown(with: keyEvent(keyCode: UInt16(kVK_ANSI_B), modifiers: [.command]))
         check("shortcut C3: 修饰键 keyDown 未挂回调安全", true)
+
+        // C4. 录制态下零修饰 keyDown → from(event:) 返回 nil → super 兜底
+        // （SettingsComponents+Shortcuts.swift:63-64）。mouseDown 置 isRecording，
+        // 无窗 makeFirstResponder 为 no-op；零修饰键不构成可录制组合键。
+        button.mouseDown(with: NSEvent.mouseEvent(
+            with: .leftMouseDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 0)!)
+        button.keyDown(with: keyEvent(keyCode: UInt16(kVK_ANSI_A), modifiers: []))
+        check("shortcut C4: 录制态零修饰 keyDown 走 super 兜底不崩", true)
     }
 }
