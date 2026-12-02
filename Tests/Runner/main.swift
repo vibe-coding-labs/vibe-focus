@@ -501,6 +501,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runHookMoveExecuteSeamTests") { runHookMoveExecuteSeamTests() }
         runDomain("runSpaceDeliverySeamTests") { runSpaceDeliverySeamTests() }
         runDomain("runTerminalCellCreateSeamTests") { runTerminalCellCreateSeamTests() }
+        runDomain("runTerminalGridCreateSeamTests") { runTerminalGridCreateSeamTests() }
         runDomain("runTitleEditorSeamTests") { runTitleEditorSeamTests() }
         runDomain("runTitleEditorEditSeamTests") { runTitleEditorEditSeamTests() }
         runDomain("runTitleEditorChannelsSeamTests") { runTitleEditorChannelsSeamTests() }

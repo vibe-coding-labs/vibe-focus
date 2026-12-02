@@ -2,6 +2,38 @@ import AppKit
 import CoreGraphics
 import Foundation
 
+// MARK: - 终端网格 · createGrid 编排依赖缝（B333 覆盖率补齐）
+/// `createGrid` 的宿主依赖缝：屏幕/终端解析、实例守卫、目标工作区切换、可用区规划、
+/// 单格建窗、CG 回读、写窗原语、保留区存取、Space 投递、TTY 回填、可见工作区探测、
+/// 偏好读取与时钟/睡眠全可注入。默认 `nil` → `productionEnvironment` 真实实现
+/// （osascript/yabai/CGWindowList 原样）；Runner 注入假实现穷尽成功/各拒绝臂/
+/// 学习重排/探测收缩/收敛轮次/投递注记（零 fork、零真实等待、零生产偏好写入）。
+struct TerminalGridCreateEnvironment {
+    var resolveTargetScreen: @MainActor () -> (screen: NSScreen, note: String?)?
+    var resolveAppBundleID: @MainActor () -> String?
+    var instanceRefusal: @MainActor (String) -> String?
+    var focusTargetSpace: @MainActor (NSScreen, String) async -> String?
+    var planWorkArea: @MainActor (NSScreen) -> ScreenWorkArea.Plan
+    var createCell: @MainActor (String, String?, CGRect, String, Set<UInt32>)
+        async -> (cgWindowID: UInt32?, corrected: Bool, appleScriptID: String?)
+    var cgWindowListAll: @MainActor () -> [CGWindowEntry]
+    var placeWindow: @MainActor (UInt32, CGRect, String) async -> Bool
+    var storeWorkArea: @MainActor (WorkAreaInsets, UInt32) -> Void
+    var deliverCells: @MainActor ([UInt32], [CGRect], NSScreen, String)
+        async -> (attempted: Int, delivered: Int, parkingUnavailable: Bool)
+    var terminalTTYMap: @MainActor () async -> [UInt32: String]
+    var exactYabaiDisplayIndex: @MainActor (NSScreen) -> Int?
+    var activeSpaceIndex: @MainActor (NSScreen) async -> Int?
+    var cgDisplayID: @MainActor (NSScreen) -> UInt32?
+    var now: @MainActor () -> Date
+    var sleepNanos: @MainActor (UInt64) async -> Void
+    var rows: @MainActor () -> Int
+    var cols: @MainActor () -> Int
+    var gap: @MainActor () -> CGFloat
+    var launchCommand: @MainActor () -> String
+    var target: @MainActor () -> String
+}
+
 // MARK: - 终端网格编排器
 /// 创建 n×m 终端网格 / 捕获当前摆法（含 Claude session）/ 恢复布局并自动 --resume。
 /// AppleScript 经 osascript 子进程在后台队列执行（Apple Events 权限首次使用会弹
@@ -34,6 +66,53 @@ final class TerminalGridController {
         self.store = store
     }
 
+    /// 生产依赖组装：全部走既有真实实现（行为与缝引入前逐行等价）。
+    static func productionEnvironment(for controller: TerminalGridController) -> TerminalGridCreateEnvironment {
+        TerminalGridCreateEnvironment(
+            resolveTargetScreen: { controller.resolveTargetScreen() },
+            resolveAppBundleID: { controller.resolveAppBundleID() },
+            instanceRefusal: {
+                controller.automationInstanceRefusal(appBundleID: $0, allowNotRunning: true)
+            },
+            focusTargetSpace: { screen, op in
+                await controller.focusTargetSpaceIfNeeded(screen: screen, op: op)
+            },
+            planWorkArea: { ScreenWorkArea.plan(for: $0) },
+            createCell: { appBundleID, command, frame, op, excluding in
+                await controller.createTerminalCell(
+                    appBundleID: appBundleID, command: command, frame: frame,
+                    op: op, excluding: excluding)
+            },
+            cgWindowListAll: { cgWindowListAll() },
+            placeWindow: { windowID, frame, op in
+                await WindowWorkExecutor.run {
+                    WindowManager.shared.placeWindow(
+                        windowID: windowID, frame: frame, operationID: op)
+                } ?? false
+            },
+            storeWorkArea: { DisplayWorkArea.store($0, displayID: $1) },
+            deliverCells: { windowIDs, frames, screen, op in
+                await controller.deliverCellsToTargetSpace(
+                    windowIDs: windowIDs, frames: frames, screen: screen, op: op)
+            },
+            terminalTTYMap: { await controller.terminalWindowTTYMap() },
+            exactYabaiDisplayIndex: {
+                SpaceController.shared.exactYabaiDisplayIndex(for: $0)
+            },
+            activeSpaceIndex: { await Self.activeSpaceIndexOffMain(for: $0) },
+            cgDisplayID: { CoordinateKit.cgDisplayID(for: $0) },
+            now: { Date() },
+            sleepNanos: { nanos in
+                _ = try? await Task.sleep(nanoseconds: nanos)
+            },
+            rows: { TerminalGridPreferences.rows },
+            cols: { TerminalGridPreferences.cols },
+            gap: { TerminalGridPreferences.gap },
+            launchCommand: { TerminalGridPreferences.launchCommand },
+            target: { TerminalGridPreferences.target }
+        )
+    }
+
     /// 建窗竞态缓冲：连续 `do script` 时 front window 语义需要窗口真正弹出
     static let interWindowDelayNanos: UInt64 = 200_000_000
 
@@ -42,17 +121,22 @@ final class TerminalGridController {
     /// - Parameters:
     ///   - rowsOverride/colsOverride: Agent 命令 API 的行列覆盖（nil=用当前网格偏好）；
     ///     参数合法性（1...8 钳制）已在 AgentApiRequestDecoder 入口把关。
-    func createGrid(rowsOverride: Int? = nil, colsOverride: Int? = nil) async -> OperationResult {
+    func createGrid(
+        rowsOverride: Int? = nil,
+        colsOverride: Int? = nil,
+        environment: TerminalGridCreateEnvironment? = nil
+    ) async -> OperationResult {
+        let env = environment ?? Self.productionEnvironment(for: self)
         PerfMonitor.shared.beginSection("grid.create")
         defer { PerfMonitor.shared.endSection() }
         let op = makeOperationID(prefix: "grid-create")
-        let rows = rowsOverride ?? TerminalGridPreferences.rows
-        let cols = colsOverride ?? TerminalGridPreferences.cols
+        let rows = rowsOverride ?? env.rows()
+        let cols = colsOverride ?? env.cols()
 
-        guard let (screen, screenNote) = resolveTargetScreen() else {
+        guard let (screen, screenNote) = env.resolveTargetScreen() else {
             return OperationResult(ok: false, message: "无法确定目标显示器")
         }
-        guard let appBundleID = resolveAppBundleID() else {
+        guard let appBundleID = env.resolveAppBundleID() else {
             return OperationResult(ok: false, message: "终端应用不可用（Terminal/iTerm2）")
         }
 
@@ -61,7 +145,7 @@ final class TerminalGridController {
         // → 放行冷拉起（建窗 AE 自会启动 app，2026-09-12 用户反馈「必须先开
         // iTerm2 才能用」即此处误拒）；网格中途副本生灭由逐格守卫兜底。
         lastScriptError = nil
-        if let refusal = automationInstanceRefusal(appBundleID: appBundleID, allowNotRunning: true) {
+        if let refusal = env.instanceRefusal(appBundleID) {
             log("[TerminalGrid] createGrid refused by instance guard", level: .warn, fields: [
                 "op": op, "app": appBundleID
             ])
@@ -69,20 +153,20 @@ final class TerminalGridController {
         }
 
         // 显式选了非当前工作区 → 先把视角切过去（切换失败不阻断，落在该屏当前工作区）
-        let spaceNote = await focusTargetSpaceIfNeeded(screen: screen, op: op)
+        let spaceNote = await env.focusTargetSpace(screen, op)
 
         // 规划可用区：visibleFrame 扣「已学习保留区」。副屏菜单栏等隐形钳制
         // 真机实证（P40UG）：visibleFrame 谎报整屏 3440×1440，但窗口写不进顶部
         // 25px——按原始 visibleFrame 规划的网格顶行必留一条空带（用户反馈的
         // "空隙"来源之一）。解算集中在 ScreenWorkArea（与 Layout 快捷键同源）。
-        let workArea = ScreenWorkArea.plan(for: screen)
+        let workArea = env.planWorkArea(screen)
         let baseVisible = workArea.visibleFrame
         let gridDisplayID = workArea.displayID
         let learnedInsets = workArea.learnedInsets
         var planningFrame = workArea.planningFrame
         var frames = TerminalGridPlanner.cells(
             visibleFrame: planningFrame,
-            spec: .init(rows: rows, cols: cols, gap: TerminalGridPreferences.gap)
+            spec: .init(rows: rows, cols: cols, gap: env.gap())
         )
         guard frames.count == rows * cols else {
             return OperationResult(ok: false, message: "网格规划失败（屏幕可视区异常）")
@@ -92,18 +176,18 @@ final class TerminalGridController {
             "op": op, "rows": String(rows), "cols": String(cols), "app": appBundleID
         ])
 
-        let launchCommand = TerminalGridPreferences.launchCommand
+        let launchCommand = env.launchCommand()
         var cells: [TerminalGridCellSnapshot] = []
         var createdWindowIDs: [UInt32] = []
         var correctedCells = 0
 
         for (index, frame) in frames.enumerated() {
-            let placement = await createTerminalCell(
-                appBundleID: appBundleID,
-                command: launchCommand.isEmpty ? nil : launchCommand,
-                frame: frame,
-                op: op,
-                excluding: Set(createdWindowIDs)
+            let placement = await env.createCell(
+                appBundleID,
+                launchCommand.isEmpty ? nil : launchCommand,
+                frame,
+                op,
+                Set(createdWindowIDs)
             )
             guard let windowID = placement.cgWindowID else {
                 let detail = lastScriptError ?? "osascript 执行失败或超时"
@@ -139,7 +223,7 @@ final class TerminalGridController {
         // 保留区学习：回读实际落点，与规划 frame 反推四边钳制（副屏菜单栏等）。
         // 学到非零 → 叠加进缓存并按新可用区整体重排。
         func readbackFrames() -> [CGRect?] {
-            let entries = cgWindowListAll()
+            let entries = env.cgWindowListAll()
             return createdWindowIDs.map { id in entries.first(where: { $0.windowID == id })?.bounds }
         }
         var insets = learnedInsets
@@ -152,7 +236,7 @@ final class TerminalGridController {
         )
         if learning.learnedNonzero {
             insets = learning.insets
-            DisplayWorkArea.store(insets, displayID: gridDisplayID)
+            env.storeWorkArea(insets, gridDisplayID)
             let fields: [String: String] = [
                 "op": op,
                 "displayID": "\(gridDisplayID)",
@@ -170,14 +254,12 @@ final class TerminalGridController {
                 spec: .init(rows: 1, cols: 1, gap: 0)
             ).first, let probeID = createdWindowIDs.first {
                 // B313：yabai fork 原语下放窗口作业队列（详见文件头注记）
-                _ = await WindowWorkExecutor.run {
-                    WindowManager.shared.placeWindow(windowID: probeID, frame: probeFrame, operationID: op)
-                } ?? false
+                _ = await env.placeWindow(probeID, probeFrame, op)
                 if let actual = readbackFrames().first ?? nil {
                     let probed = DisplayWorkArea.probedInsets(probeTarget: probeFrame, actual: actual, learned: learnedInsets)
                     if probed != learnedInsets {
                         insets = probed
-                        DisplayWorkArea.store(insets, displayID: gridDisplayID)
+                        env.storeWorkArea(insets, gridDisplayID)
                         log("[TerminalGrid] createGrid work-area probe shrunk", fields: [
                             "op": op,
                             "top": "\(insets.top)",
@@ -191,13 +273,11 @@ final class TerminalGridController {
             planningFrame = DisplayWorkArea.plannedFrame(visibleFrame: baseVisible, insets: insets)
             frames = TerminalGridPlanner.cells(
                 visibleFrame: planningFrame,
-                spec: .init(rows: rows, cols: cols, gap: TerminalGridPreferences.gap)
+                spec: .init(rows: rows, cols: cols, gap: env.gap())
             )
             for (index, windowID) in createdWindowIDs.enumerated() where index < frames.count {
                 let targetFrame = frames[index]
-                _ = await WindowWorkExecutor.run {
-                    WindowManager.shared.placeWindow(windowID: windowID, frame: targetFrame, operationID: op)
-                } ?? false
+                _ = await env.placeWindow(windowID, targetFrame, op)
             }
         }
 
@@ -210,10 +290,10 @@ final class TerminalGridController {
         var totalReCorrected = 0
         var lastUnconverged = 0
         var settleRounds = 0
-        let settleDeadline = Date().addingTimeInterval(20)
+        let settleDeadline = env.now().addingTimeInterval(20)
         while true {
             settleRounds += 1
-            let recheckEntries = cgWindowListAll()
+            let recheckEntries = env.cgWindowListAll()
             var roundCorrected = 0
             lastUnconverged = 0
             for (frame, windowID) in zip(frames, createdWindowIDs) {
@@ -222,14 +302,12 @@ final class TerminalGridController {
                     continue
                 }
                 lastUnconverged += 1
-                if await WindowWorkExecutor.run({
-                    WindowManager.shared.placeWindow(windowID: windowID, frame: frame, operationID: op)
-                }) ?? false {
+                if await env.placeWindow(windowID, frame, op) {
                     roundCorrected += 1
                 }
             }
             totalReCorrected += roundCorrected
-            if lastUnconverged == 0 || Date() >= settleDeadline {
+            if lastUnconverged == 0 || env.now() >= settleDeadline {
                 if totalReCorrected > 0 || lastUnconverged > 0 {
                     log("[TerminalGrid] createGrid convergence recheck", fields: [
                         "op": op,
@@ -240,19 +318,14 @@ final class TerminalGridController {
                 }
                 break
             }
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            await env.sleepNanos(2_500_000_000)
         }
 
         // Space 投递：AppleScript 建窗可能落进终端 app 自己的活跃 space 而非当前
         // 可见 space（真机实证 2026-09-06：视角在 Space 5，iTerm2 把 6 窗全部建进
         // 不可见的 Space 4）。逐窗校验，错的走「泊到另一屏 → 写回目标格位」跨屏
         // 往返投递（yabai --space/--sticky 在本机 v7 无 SA 环境静默失效，不可用）。
-        let delivery = await deliverCellsToTargetSpace(
-            windowIDs: createdWindowIDs,
-            frames: frames,
-            screen: screen,
-            op: op
-        )
+        let delivery = await env.deliverCells(createdWindowIDs, frames, screen, op)
 
         // 快照记录最终 frame（保留区学习可能已整体重排）
         for index in cells.indices where index < frames.count {
@@ -264,7 +337,7 @@ final class TerminalGridController {
 
         // Terminal.app：回填 tty（AppleScript window id == CGWindowNumber）
         if appBundleID == "com.apple.Terminal" {
-            let ttyMap = await terminalWindowTTYMap()
+            let ttyMap = await env.terminalTTYMap()
             for index in cells.indices where index < createdWindowIDs.count {
                 cells[index].ttyPath = ttyMap[createdWindowIDs[index]]
             }
@@ -274,8 +347,8 @@ final class TerminalGridController {
         let snapshot = TerminalGridSnapshot(
             name: name,
             appBundleID: appBundleID,
-            displayID: CoordinateKit.cgDisplayID(for: screen) ?? 0,
-            displayYabaiIndex: SpaceController.shared.exactYabaiDisplayIndex(for: screen),
+            displayID: env.cgDisplayID(screen) ?? 0,
+            displayYabaiIndex: env.exactYabaiDisplayIndex(screen),
             rows: rows,
             cols: cols,
             cells: cells,
@@ -286,7 +359,7 @@ final class TerminalGridController {
             "op": op, "windows": String(createdWindowIDs.count), "snapshot": snapshot.id
         ])
         let targetSpaceIndex: Int? = {
-            if case .displaySpace(_, let idx) = GridTargetCode.parse(TerminalGridPreferences.target) ?? .main {
+            if case .displaySpace(_, let idx) = GridTargetCode.parse(env.target()) ?? .main {
                 return idx
             }
             return nil
@@ -298,7 +371,7 @@ final class TerminalGridController {
         if let targetSpaceIndex {
             whereLabel = "「\(screen.localizedName)」 · Space \(targetSpaceIndex)"
         } else {
-            let visibleSpace = await Self.activeSpaceIndexOffMain(for: screen)
+            let visibleSpace = await env.activeSpaceIndex(screen)
             whereLabel = "「\(screen.localizedName)」" + (visibleSpace.map { " · Space \($0)" } ?? "")
         }
         var notes = [screenNote, spaceNote].compactMap { $0 }
