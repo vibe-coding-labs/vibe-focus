@@ -223,5 +223,15 @@ extension RunnerHarness {
         let i2 = run(windowIDs: [9101, 9102], frames: [cell])
         check("spaceDelivery I1: 无第二帧 → 只投递第一窗",
               i2.attempted == 1 && state.floatCalls == [9101])
+
+        // J. 写回后窗口始终未落到目标 space → 5s 轮询耗尽，不计入 delivered
+        reset()
+        state.fallbackInfo = info(space: 1, display: 2, manageable: true)
+        let j = run(windowIDs: [9101], frames: [cell])
+        check("spaceDelivery J1: 写回后 space 未收敛 → attempted=1 delivered=0",
+              j.attempted == 1 && j.delivered == 0 && !j.parkingUnavailable
+              && state.floatCalls == [9101] && state.yabaiCalls.count == 1)
+        check("spaceDelivery J2: 收敛轮询按 150ms 推进且耗尽预算",
+              state.sleeps.count >= 30 && state.sleeps.allSatisfy { $0 == 150_000_000 })
     }
 }

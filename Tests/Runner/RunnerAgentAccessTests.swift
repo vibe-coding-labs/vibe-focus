@@ -421,6 +421,10 @@ extension RunnerHarness {
                   && AgentCLICommand.settingsGet.apiBody.isEmpty)
 
             // apiEndpoint 全命令表（settings GET/POST 必须按方法精确命中）
+            check("cliH: snapshotsList 端点",
+                  AgentCLICommand.snapshotsList.apiEndpoint?.path == "/api/v1/snapshots")
+            check("cliH: float 端点",
+                  AgentCLICommand.float(windowID: 1, on: true).apiEndpoint?.path == "/api/v1/windows/float")
             check("cliH: focus 端点", AgentCLICommand.focus(windowID: 1).apiEndpoint?.path == "/api/v1/windows/focus")
             check("cliH: layout 端点", AgentCLICommand.layout(preset: "center").apiEndpoint?.path == "/api/v1/windows/layout")
             check("cliH: notify 端点", AgentCLICommand.notify(text: "x", title: nil).apiEndpoint?.path == "/api/v1/notify")
