@@ -171,7 +171,15 @@ struct ScreenIndexPreferences: Codable {
             ])
         }
         #endif
-        guard let json = WindowStateStore.shared.loadPreference(key: userDefaultsKey),
+        return loadFromSQLite(store: .shared)
+    }
+
+    /// SQLite 主源解码（B352 测试缝）：存储层参数化，生产包装恒取 `.shared`。
+    /// 注入临时 `WindowStateStore(dbPath:)` 可离线直测三条臂——有效 JSON 解码成功、
+    /// 非法 JSON 解码失败返回 nil、键缺失返回 nil；零生产库读写。
+    @MainActor
+    static func loadFromSQLite(store: WindowStateStore) -> ScreenIndexPreferences? {
+        guard let json = store.loadPreference(key: userDefaultsKey),
               let data = json.data(using: .utf8) else {
             return nil
         }
