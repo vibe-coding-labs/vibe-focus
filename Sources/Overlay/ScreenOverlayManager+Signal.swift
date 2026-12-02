@@ -2,6 +2,17 @@ import AppKit
 import SwiftUI
 import Foundation
 
+/// B356 测试缝：yabai space_changed 信号注册的宿主依赖可注入（yabai 执行、
+/// Bundle 脚本解析、工作目录文件探测）。默认 nil → 生产真实实现；Runner 注入
+/// 假结果即可离线穷尽「检查失败 / 已注册 / Bundle 命中 / 工作目录命中 / 脚本缺失」
+/// 五臂，零 fork。
+struct YabaiSignalEnvironment {
+    var run: ([String]) -> YabaiClient.YabaiResult?
+    var bundleScriptPath: () -> String?
+    var fileExists: (String) -> Bool
+    var currentDirectory: () -> String
+}
+
 extension ScreenOverlayManager {
 
     func setupSignalHandler() {
@@ -125,7 +136,7 @@ extension ScreenOverlayManager {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: workItem)
     }
 
-    func registerYabaiSignals() {
+    func registerYabaiSignals(environment: YabaiSignalEnvironment? = nil) {
         // P-INST-93: yabai space_changed 信号注册耗时（2x YabaiClient.run fork：signal --list 检查 + signal --add 注册；+ Bundle/FileManager 解析 yabai-space-changed.sh 路径；启动/overlay 初始化调用；yabai fork 已由 P-INST-37 chokepoint 内部覆盖，此为顶层聚合）。
         #if PERF_INSTRUMENT
         let rysStart = Date()
@@ -135,7 +146,13 @@ extension ScreenOverlayManager {
             ])
         }
         #endif
-        guard let checkResult = YabaiClient.run(arguments: ["-m", "signal", "--list"]),
+        let env = environment ?? YabaiSignalEnvironment(
+            run: { YabaiClient.run(arguments: $0) },
+            bundleScriptPath: { Bundle.main.path(forResource: "yabai-space-changed", ofType: "sh") },
+            fileExists: { FileManager.default.fileExists(atPath: $0) },
+            currentDirectory: { FileManager.default.currentDirectoryPath }
+        )
+        guard let checkResult = env.run(["-m", "signal", "--list"]),
               checkResult.exitCode == 0 else { return }
 
         if checkResult.stdout.contains("vibefocus-space-changed") {
@@ -143,16 +160,16 @@ extension ScreenOverlayManager {
         }
 
         let scriptPath: String
-        if let bundlePath = Bundle.main.path(forResource: "yabai-space-changed", ofType: "sh") {
+        if let bundlePath = env.bundleScriptPath() {
             scriptPath = bundlePath
-        } else if FileManager.default.fileExists(atPath: "Resources/yabai-space-changed.sh") {
-            scriptPath = (FileManager.default.currentDirectoryPath as NSString).appendingPathComponent("Resources/yabai-space-changed.sh")
+        } else if env.fileExists("Resources/yabai-space-changed.sh") {
+            scriptPath = (env.currentDirectory() as NSString).appendingPathComponent("Resources/yabai-space-changed.sh")
         } else {
             log("Could not find yabai-space-changed.sh script in Bundle or project directory")
             return
         }
 
-        let _ = YabaiClient.run(arguments: [
+        let _ = env.run([
             "-m", "signal", "--add",
             "event=space_changed",
             "action=\"\(scriptPath)\"",

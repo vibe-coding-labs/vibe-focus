@@ -317,7 +317,7 @@ final class ScreenOverlayManager: ObservableObject {
     }
 
     // MARK: - Cleanup
-    func unregisterYabaiSignals() {
+    func unregisterYabaiSignals(environment: YabaiSignalEnvironment? = nil) {
         // P-INST-127: yabai 信号注销耗时（YabaiClient.run -m signal --remove fork P-INST-37；registerYabaiSignals P-INST-93 的逆操作，禁用 overlay/卸载时调用）。
         #if PERF_INSTRUMENT
         let uysStart = Date()
@@ -327,6 +327,8 @@ final class ScreenOverlayManager: ObservableObject {
             ])
         }
         #endif
-        let _ = YabaiClient.run(arguments: ["-m", "signal", "--remove", "vibefocus-space-changed"])
+        let run: ([String]) -> YabaiClient.YabaiResult? =
+            environment?.run ?? { YabaiClient.run(arguments: $0) }
+        let _ = run(["-m", "signal", "--remove", "vibefocus-space-changed"])
     }
 }
