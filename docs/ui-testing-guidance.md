@@ -393,3 +393,13 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   （确定性 +5 + 抖动 4）；B369 六条断言在全量 run 中逐条 PASS，25 条 FAIL
   均为已归因环境性断言。剩余以 C1–C7/B-env 为主；B-env 真机通道本轮未跑，
   如实记为「未跑」。
+- 2026-12-03 第三十一轮（B370）补屏幕变化 debounce 与 toggle 后刷新：
+  `handleScreenChange` 的 debounce work item（清 display 缓存 → 取消挂起信号刷新
+  → enabled/熔断门分流）、init 崩溃循环熔断日志、`schedulePostToggleRefresh`
+  连发合并与 force refresh 落地；新域 `runOverlayScreenChangeTests` 5 条断言。
+- **第三十一轮终测水位**（run `46938721966`，2026-12-03，`7784b7e`）：行
+  **91.25%（29692/32540）**、函数 **81.36%（3815/4689）**、0 个零覆盖文件。
+  相对第三十轮净 +31 行 = 确定性 +47 行 − 环境抖动 16 行；函数净 −5
+  （确定性 +3 − 抖动 8）；`ScreenOverlayManager.swift` 行覆盖达 100%；
+  B370 五条断言在全量 run 中逐条 PASS，25 条 FAIL 与上轮逐条同集。
+  剩余以 C1–C7/B-env 为主；B-env 真机通道本轮未跑，如实记为「未跑」。

@@ -1961,3 +1961,50 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 
 本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
 如实记为「未跑」。
+
+## 2026-12-03 覆盖率收口第三十一轮（B370：屏幕变化 debounce 与 toggle 后刷新）
+
+> 第三十轮后复核，`ScreenOverlayManager` 的事件驱动臂整体零覆盖：`handleScreenChange`
+> 的 debounce work item（清 display 缓存 → 取消挂起信号刷新 → enabled/熔断门分流）、
+> init 的崩溃循环熔断日志、`schedulePostToggleRefresh` 的合并与落地。本轮只放宽
+> `handleScreenChange` 的 `private` 为 internal（`#selector` 注册点不变，生产行为零
+> 变化），Runner 直驱同步入口 + 让 debounce work item 在真实主队列上落地。
+
+### 本轮新增断言
+
+| 域 | 覆盖分支 |
+|---|---|
+| `runOverlayScreenChangeTests`（新域） | init 60s 内致命信号 → `crashLoopSuppressed` 置位；`handleScreenChange` 禁用臂清缓存后早退；启用臂清缓存 + 气泡抑制下 `updateOverlaysInPlace` no-op 仍走 finished 收尾；`schedulePostToggleRefresh` 连发两次只保留后一个 work item、0.3s 后恰一次 force refresh + 一次广播（5 条） |
+
+构造约束：`startTimerAutomatically:false` 不起 Timer/不注册信号与 observer；输入
+气泡抑制或 `crashLoopSuppressed` 保证 `showOverlays`/`updateOverlaysInPlace` 短路
+——全程零窗口创建；崩溃循环测试注入的 `previousCrashFatalAt` 测后立即还原。
+
+### 第三十一轮终测水位（run `46938721966`，`7784b7e`）
+
+- Sources 241 个文件、行 **91.25%（29692/32540）**、函数 **81.36%（3815/4689）**、
+  0 个零覆盖文件。
+- 相对第三十轮（29661/32540，91.15%）净 **+31 行**：确定性 **+47**
+  （`ScreenOverlayManager` 155→**198**：`handleScreenChange` 208-246 与熔断日志
+  136-137 全段首次执行，文件行覆盖达 **100%**；`ScreenOverlayManager+Signal`
+  92→**96**：post-toggle work item 落地臂），环境抖动 **−16**
+  （`WindowManager+Finding` 201→**181**、`YabaiClient` 167→**163**、
+  `WindowManager+AXRead` 86→**84**，另 `WindowManager+Toggle` 237→**244**、
+  `WindowManager+Toggle+Routes` 303→**305**、`SpaceController+Yabai` 247→**248**）。
+- 分母 32540 不变（`private` → internal 不新增可计数行）。
+- 函数净 **−5**：确定性 **+3**（`ScreenOverlayManager` 32→**34**、
+  `ScreenOverlayManager+Signal` 9→**10**），环境抖动 **−8**
+  （`WindowManager+Toggle` 18→**14**、`TerminalGridController+TargetResolve`
+  27→**24**、`SpaceController` 25→**24**、`WindowManager+AXRead` 10→**9**，
+  另 `WindowManager+Toggle+Routes` 23→**24**）。
+- 全量 run 共 25 条 FAIL，与第三十轮逐条同集（yabai 探测/space 查询/overlay
+  三态/真实终端 comm 的 bind149 与 registry 组/pipeline blind/hookDispatch/
+  perf A7 等环境性断言）；B370 五条断言在日志中逐条 PASS。
+- 剩余行归因不变：C1–C7 与真实 AX/yabai/iTerm2 通道（B-env）。浮层域本轮后
+  只剩 `Display` 的偏好刷新 show_overlays/弱引用/保存 work item 三臂与
+  stale-window 关闭（后者需真实窗口，E2E），留待第三十二轮。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
+如实记为「未跑」。
