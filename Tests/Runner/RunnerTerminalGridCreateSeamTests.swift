@@ -341,13 +341,22 @@ extension RunnerHarness {
         }
 
         // 9a. 收敛多轮：首轮未收敛 → 睡 2.5s；次轮收敛即止。
+        // 注意：CGWindowList 里缺失的窗口按「无偏移证据」跳过，不算未收敛；
+        // 未收敛必须提供实际 frame（偏移 > 4px）。
         do {
             let (controller, _, cleanup) = makeGridCreateFixture()
             defer { cleanup() }
             let state = GridCreateSeamState()
             fillGridCreateSuccessDefaults(state, ids: [501, 502, 503, 504])
             let converged = state.windowEntries
-            state.entriesQueue = [[], converged]
+            let offset = [
+                gridEntry(501, gridFrame(0, 20, 600, 400)),
+                gridEntry(502, gridFrame(600, 20, 600, 400)),
+                gridEntry(503, gridFrame(0, 420, 600, 400)),
+                gridEntry(504, gridFrame(600, 420, 600, 400))
+            ]
+            // 第一次回读是学习判定（收敛 → 不学习），随后两轮 settle。
+            state.entriesQueue = [converged, offset, converged]
             state.clockOffsets = [0, 0, 0]
             let env = makeGridCreateEnv(screen: screen, state: state, controller: controller)
             let result = runMainActorWait {
@@ -365,7 +374,14 @@ extension RunnerHarness {
             defer { cleanup() }
             let state = GridCreateSeamState()
             fillGridCreateSuccessDefaults(state, ids: [601, 602, 603, 604])
-            state.entriesQueue = [[], []]
+            let converged = state.windowEntries
+            let offset = [
+                gridEntry(601, gridFrame(0, 20, 600, 400)),
+                gridEntry(602, gridFrame(600, 20, 600, 400)),
+                gridEntry(603, gridFrame(0, 420, 600, 400)),
+                gridEntry(604, gridFrame(600, 420, 600, 400))
+            ]
+            state.entriesQueue = [converged, offset]
             state.clockOffsets = [0, 21]
             let env = makeGridCreateEnv(screen: screen, state: state, controller: controller)
             let result = runMainActorWait {
