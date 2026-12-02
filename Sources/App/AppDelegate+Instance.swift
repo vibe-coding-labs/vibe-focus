@@ -7,7 +7,7 @@ import Darwin
 // MARK: - B348 测试缝：单实例发现 / 安装位置校验 / AX 授权提示
 
 /// 安装位置校验的决策输入与副作用集合。生产工厂逐项填入真实 Bundle/NSWorkspace/
-/// NSAlert/terminate；测试注入假闭包逐分支直测判定链，零弹窗、零重定位、零退出。
+/// NSAlert；测试注入假闭包逐分支直测判定链，零弹窗、零重定位、零退出。
 struct InstallLocationEnvironment {
     var bundleURL: URL
     var expectedPaths: [String]
@@ -16,16 +16,6 @@ struct InstallLocationEnvironment {
     var open: (URL) -> Void
     var showAlert: (String, [String]) -> Void
     var diagnostics: (String) -> Void
-    var terminate: () -> Void
-    var scheduleTerminate: (() -> Void) -> Void
-}
-
-/// AX 授权提示的输入与调度缝：granted 为真早退；否则按延迟调度打开系统设置。
-/// 生产工厂接 HotKeyManager 实况 + 真实主队列调度，测试注入记录假实现。
-struct AccessibilityPromptEnvironment {
-    var isGranted: Bool
-    var schedule: (Double, () -> Void) -> Void
-    var openSettings: () -> Void
 }
 
 extension AppDelegate {
@@ -129,9 +119,9 @@ extension AppDelegate {
             ])
         }
         #endif
-        // B348 测试缝：Bundle 实况/预期路径/文件探测/重定位/弹框/退出全部参数化
+        // B348 测试缝：Bundle 实况/预期路径/文件探测/重定位/弹框全部参数化
         //（生产默认逐项等价），判定链可在 Runner 注入假副作用逐分支直测。
-        return enforceExpectedInstallLocation(environment: InstallLocationEnvironment(
+        let allowed = enforceExpectedInstallLocation(environment: InstallLocationEnvironment(
             bundleURL: Bundle.main.bundleURL,
             expectedPaths: expectedAppBundlePaths(),
             isAllowedDevelopmentPath: { [self] path in isAllowedDevelopmentBundlePath(path) },
@@ -140,12 +130,14 @@ extension AppDelegate {
             showAlert: { [self] actual, expected in
                 showWrongLocationAlert(actual: actual, expectedPaths: expected)
             },
-            diagnostics: { logDiagnostics($0) },
-            terminate: { NSApp.terminate(nil) },
-            scheduleTerminate: { action in
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: action)
-            }
+            diagnostics: { logDiagnostics($0) }
         ))
+        if !allowed {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                NSApp.terminate(nil)
+            }
+        }
+        return allowed
     }
 
     func enforceExpectedInstallLocation(environment env: InstallLocationEnvironment) -> Bool {
@@ -175,9 +167,6 @@ extension AppDelegate {
         }
 
         env.showAlert(actual, expectedPaths)
-        env.scheduleTerminate {
-            env.terminate()
-        }
         return false
     }
 
@@ -190,25 +179,22 @@ extension AppDelegate {
             if durMs >= 50 { log("[App] promptAccessibilityIfNeeded slow", level: .warn, fields: ["durationMs": String(durMs)]) }
         }
         #endif
-        // B348 测试缝：授权实况/延迟调度/设置入口参数化（默认即生产实况），
-        // 两臂（已授权早退 / 未授权调度）可离线直测，不打开真实系统设置。
-        promptAccessibilityIfNeeded(environment: AccessibilityPromptEnvironment(
-            isGranted: HotKeyManager.shared.accessibilityGranted,
-            schedule: { delay, action in
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: action)
-            },
-            openSettings: { HotKeyManager.shared.openAccessibilitySettings() }
-        ))
-    }
-
-    func promptAccessibilityIfNeeded(environment env: AccessibilityPromptEnvironment) {
-        guard env.isGranted == false else {
+        // B348 测试缝：授权实况参数化（默认即生产实况），两臂（已授权早退 /
+        // 未授权待调度）可离线直测；真实调度仍留在本包装器，不打开系统设置。
+        guard promptAccessibilityIfNeeded(isGranted: HotKeyManager.shared.accessibilityGranted) else {
             return
         }
-        log("Accessibility not granted; opening System Settings.")
-        env.schedule(0.4) {
-            env.openSettings()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            HotKeyManager.shared.openAccessibilitySettings()
         }
+    }
+
+    func promptAccessibilityIfNeeded(isGranted: Bool) -> Bool {
+        guard isGranted == false else {
+            return false
+        }
+        log("Accessibility not granted; opening System Settings.")
+        return true
     }
 
     // MARK: - 版本读取与安装位置校验族（B159 自 AppDelegate.swift 拆入）

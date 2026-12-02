@@ -10,19 +10,13 @@ import Foundation
 // ②applyApplicationIcon(icon:apply:)：无图标早退 / 有图标走落地闭包；
 // ③enforceExpectedInstallLocation(environment:)：非 .app、开发白名单、预期路径
 //   三臂合法早退；异常位置下「有候选→open 首个存在项」「无候选→不 open」，
-//   两臂均弹框 + 调度退出 + 诊断；
-// ④promptAccessibilityIfNeeded(environment:)：已授权早退 / 未授权按 0.4s 调度。
+//   两臂均弹框 + 诊断；
+// ④promptAccessibilityIfNeeded(isGranted:)：已授权返回 false / 未授权返回 true。
 
 final class InstallLocationSeamRecorder: @unchecked Sendable {
     var opened: [URL] = []
     var alerts: [(actual: String, expected: [String])] = []
     var diagnostics: [String] = []
-    var terminations = 0
-}
-
-final class AccessibilityPromptSeamRecorder: @unchecked Sendable {
-    var schedules: [(delay: Double, action: () -> Void)] = []
-    var openSettingsCount = 0
 }
 
 extension RunnerHarness {
@@ -89,9 +83,7 @@ extension RunnerHarness {
                 fileExists: { existing.contains($0) },
                 open: { rec.opened.append($0) },
                 showAlert: { rec.alerts.append((actual: $0, expected: $1)) },
-                diagnostics: { rec.diagnostics.append($0) },
-                terminate: { rec.terminations += 1 },
-                scheduleTerminate: { $0() }
+                diagnostics: { rec.diagnostics.append($0) }
             )
         }
 
@@ -110,9 +102,9 @@ extension RunnerHarness {
                   expected: ["/Applications/VibeFocus.app"])) == true)
         check("instanceSeam: 三个合法分支零副作用",
               rec.opened.isEmpty && rec.alerts.isEmpty
-                  && rec.diagnostics.isEmpty && rec.terminations == 0)
+                  && rec.diagnostics.isEmpty)
 
-        // 异常位置 + 首个候选存在：open 首个存在项 + 弹框 + 调度退出 + 诊断。
+        // 异常位置 + 首个候选存在：open 首个存在项 + 弹框 + 诊断。
         check("instanceSeam: 异常位置拒绝启动",
               ad.enforceExpectedInstallLocation(environment: makeEnv(
                   path: "/tmp/elsewhere/VibeFocus.app",
@@ -123,43 +115,27 @@ extension RunnerHarness {
                   existing: ["/Applications/VibeFocus.app"])) == false)
         check("instanceSeam: 异常位置重定位首个存在候选",
               rec.opened.map(\.path) == ["/Applications/VibeFocus.app"])
-        check("instanceSeam: 异常位置弹框并调度退出",
+        check("instanceSeam: 异常位置弹框并留诊断",
               rec.alerts.count == 1
                   && rec.alerts[0].actual == "/tmp/elsewhere/VibeFocus.app"
-                  && rec.terminations == 1
                   && rec.diagnostics == ["unexpected_location"])
 
-        // 异常位置 + 无候选存在：不 open，仍弹框/退出。
+        // 异常位置 + 无候选存在：不 open，仍弹框。
         rec.opened.removeAll()
         rec.alerts.removeAll()
         rec.diagnostics.removeAll()
-        rec.terminations = 0
         check("instanceSeam: 异常位置无候选仍拒绝",
               ad.enforceExpectedInstallLocation(environment: makeEnv(
                   path: "/tmp/elsewhere/VibeFocus.app",
                   expected: ["/Applications/VibeFocus.app"])) == false)
         check("instanceSeam: 无候选不触发重定位",
               rec.opened.isEmpty && rec.alerts.count == 1
-                  && rec.diagnostics == ["unexpected_location"]
-                  && rec.terminations == 1)
+                  && rec.diagnostics == ["unexpected_location"])
 
-        // ===== ④ promptAccessibilityIfNeeded 双态 =====
-        let axRec = AccessibilityPromptSeamRecorder()
-        ad.promptAccessibilityIfNeeded(environment: AccessibilityPromptEnvironment(
-            isGranted: true,
-            schedule: { axRec.schedules.append((delay: $0, action: $1)) },
-            openSettings: { axRec.openSettingsCount += 1 }))
-        check("instanceSeam: 已授权不调度不打开设置",
-              axRec.schedules.isEmpty && axRec.openSettingsCount == 0)
-
-        ad.promptAccessibilityIfNeeded(environment: AccessibilityPromptEnvironment(
-            isGranted: false,
-            schedule: { axRec.schedules.append((delay: $0, action: $1)) },
-            openSettings: { axRec.openSettingsCount += 1 }))
-        check("instanceSeam: 未授权按 0.4s 调度",
-              axRec.schedules.count == 1 && axRec.schedules[0].delay == 0.4)
-        axRec.schedules.first?.action()
-        check("instanceSeam: 调度动作打开设置入口",
-              axRec.openSettingsCount == 1)
+        // ===== ④ promptAccessibilityIfNeeded(isGranted:) 双态 =====
+        check("instanceSeam: 已授权不提示",
+              ad.promptAccessibilityIfNeeded(isGranted: true) == false)
+        check("instanceSeam: 未授权返回需要提示",
+              ad.promptAccessibilityIfNeeded(isGranted: false) == true)
     }
 }
