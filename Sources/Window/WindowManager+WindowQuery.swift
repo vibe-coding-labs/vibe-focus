@@ -101,7 +101,13 @@ extension WindowManager {
     ///   - pid: Process identifier of the target application
     ///   - windowID: CGWindowID to match (must be non-nil for any lookup)
     /// - Returns: Matching AXUIElement, or nil if not found
-    func findWindowByPID(_ pid: pid_t, windowID: UInt32?, environment: WindowLookupEnvironment? = nil) -> AXUIElement? {
+    /// 生产入口（`RestoreWindowOperating` 协议见证）：environment 恒为生产真实 AX。
+    func findWindowByPID(_ pid: pid_t, windowID: UInt32?) -> AXUIElement? {
+        findWindowByPID(pid, windowID: windowID, environment: nil)
+    }
+
+    /// 注入缝重载（B352）：`environment` 非 nil 时全部 AX 读取走注入实现。
+    func findWindowByPID(_ pid: pid_t, windowID: UInt32?, environment: WindowLookupEnvironment?) -> AXUIElement? {
         let env = environment ?? WindowLookupEnvironment(
             focusedWindow: { self.focusedWindow(for: $0) },
             windowHandle: { self.windowHandle(for: $0) },
