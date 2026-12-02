@@ -457,3 +457,15 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   C5 −8）+ 环境抖动 +1 行（`CGWindowEntry`）；函数净 +36；新增断言全 PASS；
   25 条 FAIL 全部为已归因环境性断言（第三十五轮的两条 `pipeline: blind`
   计时抖动本轮 PASS）。B-env 九个真机域仍无自托管 Mac，如实记为「未跑」。
+- 2026-12-03 第三十九至四十轮（B373）补默认参数 thunk、`init?(coder:)` 防御、
+  展开行 hitTest 滚动区、`findAppBundlePaths` spawn 失败兜底、`buildHookRequest`
+  非法端口抛错与 `sendHookRequest` 同步失败回调、录制态零修饰 keyDown、
+  省略 `pollSleep` 的默认 usleep 闭包体，以及 TerminalGrid 结果横幅/快照卡与
+  ScreenMinimap 3×4 预览的离屏渲染臂。非法 URL 臂首版（路径含空格/非法百分号）
+  CI 实测不抛错——新版 Foundation 会把它们百分号编码；改用负端口（`:-1`）后
+  PASS，临时探测工作流已删除。
+- **第三十九至四十轮合并终测水位**（run `46996322675`，2026-12-03，`86cd310`）：
+  行 **92.18%（29994/32540）**、函数 **82.79%（3882/4689）**、0 个零覆盖文件。
+  相对第三十八轮净 +44 行 / +16 函数 = 确定性 +56 行 / +14 函数 + 环境抖动
+  −12 行 / +2 函数；新增断言全 PASS；27 条 FAIL（12 域）全部为已归因环境性
+  断言。剩余 2546 行全部落在 C1–C7 / B-env / E2E。

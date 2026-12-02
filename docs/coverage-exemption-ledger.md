@@ -2437,3 +2437,73 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
   pipeline verifyNoAXWindow）；第三十五轮的两条 `pipeline: blind` 计时抖动本轮 PASS。
 - 分母 32540 不变（三轮只改测试，零新增可计数行）。
 - 至此 CLI 可驱动的确定性前沿仍为零；剩余 **2590 行**全部落在 C1–C7 / B-env / E2E。
+
+## 2026-12-03 覆盖率收口第三十九至四十轮（B373：默认参数、编码器防御与错误路径）
+
+> 第三十八轮把异步生产闭包与 `yabaiKnows` 收口后，确定性前沿仍非零：本轮继续
+> 逐文件审计剩余未覆盖行，补上 7 处「生产恒走其它分支、但直调即可安全执行」的
+> 臂——memberwise init 默认参数 thunk、`init?(coder:)` 程序化视图防御、
+> 展开行 hitTest 滚动区分流、`findAppBundlePaths` 的 spawn 失败兜底、
+> `buildHookRequest` 的非法端口抛错与 `sendHookRequest` 同步失败回调、
+> 录制态零修饰 keyDown 的 super 兜底、省略 `pollSleep` 的默认 usleep 闭包体；
+> 另补 TerminalGrid 结果横幅/快照卡与 ScreenMinimap 3×4 预览的离屏渲染臂。
+> 全部零窗口、零真实偏好写、零网络。
+
+### 断言与安全边界
+
+| 臂 | 覆盖分支 | 安全性 |
+|---|---|---|
+| A | `SettingsCard` 省略 `icon` 的默认参数 thunk（`SettingsComponents.swift:18`）+ 无徽章 body 分支 | 纯视图构建 + `ImageRenderer` 离屏出图，零窗口 |
+| B | `HistoryStatusBadge/HistoryMiniButton/HistoryRowView` 的 `init?(coder:)` 返回 nil（`InputBubbleHistoryPanelViews.swift:17/52/176`） | `NSKeyedArchiver(requiringSecureCoding: false)` 作非弃用 coder 实例；三 init 体只 `nil`，不触碰 coder |
+| C | 展开行 hitTest 命中滚动区 → 滚动区接管（`InputBubbleHistoryPanelViews.swift:223`） | 嵌入离屏容器 layout 后合成坐标，零窗口 |
+| D | 超长 bundle 标识符 → `posix_spawn` E2BIG → `ShellRunner.run` nil → `findAppBundlePaths` 空数组兜底（`Support+Diagnostics.swift:122`） | 2 MB 参数使 spawn 失败，子进程从未启动 |
+| E | 负端口 → `URL(string:)` 返回 nil → `buildHookRequest` 抛 `Invalid URL`（`SettingsView+HookTest.swift:140`）；`sendHookRequest` 在 dataTask 前同步失败回调（:101-102） | URL 构造阶段失败，零网络请求 |
+| F | 录制态（`mouseDown` 置位）下零修饰 keyDown → `from(event:)` nil → `super.keyDown` 兜底（`SettingsComponents+Shortcuts.swift:63-64`） | 无窗按钮，`makeFirstResponder` 为 no-op |
+| G | 省略 `pollSleep` → 默认 usleep 闭包体执行一次（`WindowManager+MoveWindow+AXDirect.swift:300`） | 首查 nil 逼出一个 25 ms 轮询节拍，第二查达标收敛；总真实睡眠一个节拍 |
+| H | `runGridTask` 失败链（executing→result→只读快照刷新）、结果横幅红/错误臂、`savedLayoutsCard` 行与分隔线、`ScreenMinimapView` 3×4 预览与默认高度、`TargetResolve` 函数入口 | 注入假操作与内存快照；`ImageRenderer` 离屏渲染，零窗口、零偏好写 |
+
+- **测前修正（`86cd310`）**：非法 URL 臂首版用「路径含空格」与「非法百分号转义」，
+  CI 实测 `URL(string:)` 不返回 nil——新版 Foundation 会把空格、裸 `%`、控制字符
+  全部百分号编码成合法 URL（临时探测 run `46996198935` 逐项验证）。唯一可靠
+  失败路径是 authority 的非数字端口（`:-1`）；用例改为负端口驱动，探测工作流已删除。
+- 确定性净增 **+56 行 / +14 函数**（相对第三十八轮 29950/32540）：
+  `SettingsView+TerminalGridActions` 47→**28**（−19）、
+  `ScreenMinimapView` 19→**6**（−13）、
+  `SettingsView+TerminalGridSnapshots` 22→**14**（−8）、
+  `InputBubbleHistoryPanelViews` 4→**0**（−4）、
+  `SettingsView+HookTest` 34→**31**（−3）、
+  `SettingsComponents+Shortcuts` 13→**10**（−3）、
+  `SettingsView+TerminalGridSection` 65→**62**（−3）、
+  `SettingsComponents` 12→**11**（−1）、
+  `Support+Diagnostics` 15→**14**（−1）、
+  `WindowManager+MoveWindow+AXDirect` 34→**33**（−1）、
+  `TerminalGridController+TargetResolve` 函数 26→**29**（行不变，+3 入口）。
+- 环境抖动 **−12 行 / +2 函数**：`WindowManager+Toggle` 33→40（+7）、
+  `WindowManager+Toggle+Routes` 19→21（+2）、`WindowManager` 61→63（+2）、
+  `CGWindowEntry` 1→2（+1）、`SpaceController+Yabai` 0→1（+1）、
+  `RemoteSpoolDrain` 3→2（−1）；函数侧 `Toggle` 15→19（+4）、
+  `Toggle+Routes` 25→23（−2）。同一份代码两次 run（`1334744` vs `b212606`）
+  之间 `WindowManager+Finding` 曾整体 −20 行，属 AX 查询环境抖动。
+- 新增断言逐条 PASS：`histRow: hitTest 展开滚动区→滚动区接管`、
+  `histBadge/histMini/histRow: coder 初始化返回 nil`、
+  `shortcut C4: 录制态零修饰 keyDown 走 super 兜底不崩`、
+  `axdirect: 省略 pollSleep 默认参数 → converged`、
+  `hookTest: 非法端口 → buildHookRequest 抛 Invalid URL`、
+  `hookTest: 非法 URL → sendHookRequest 同步失败回调`、
+  `diagnostics: findAppBundlePaths 结果去重有序（空索引也合法）` 等。
+
+### 第三十九至四十轮合并水位（run `46996322675`，`86cd310`）
+
+- Sources 241 个文件、行 **92.18%（29994/32540）**、函数 **82.79%（3882/4689）**、
+  0 个零覆盖文件。
+- 相对第三十八轮（29950/32540，92.04%；funcs 3866/4689）：净 **+44 行 / +16 函数**
+  = 确定性 +56 行 / +14 函数 + 环境抖动 −12 行 / +2 函数。
+- 全量 run 共 **27** 条 FAIL（12 域），全部为已归因环境性断言（yabai/space 查询、
+  真实终端 comm 的 bind149 与 registry 组、overlay 查询、perf A7、hookDispatch、
+  pipeline blind/verifyNoAXWindow 计时抖动）；本轮新增断言零 FAIL。
+- 分母 32540 不变（本轮只改测试与临时工作流，零新增可计数行）。
+- 剩余 **2546 行**全部落在 C1–C7 / B-env / E2E；本轮抽查的
+  `ScreenIndexPreferences`（三源偏好读写）、`HookEventHandler+SessionStart`
+  （真实 bind/审计）、`AppDelegate+Instance`（NSAlert/NSRunningApplication）、
+  `HotKeyManager+Monitors`（CGEventTap）、`WindowManager+Layout`（生产写帧）、
+  `SettingsView+InputBubbleSection`（控件闭包写偏好）均无 CLI 可安全驱动的新臂。
