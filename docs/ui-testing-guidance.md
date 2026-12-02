@@ -343,3 +343,13 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   相对第二十四轮净 +28 行 = 确定性 +7 行 + 环境抖动 21 行；
   确定性可测前沿已清空，后续以归因复核与抖动监控为主。
   剩余均为 C1–C7/B-env；B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-02 第二十六轮（B365）补 restore 落位复核与决策便捷包装：
+  `performSourcePreSwitch` fresh 拓扑双层通道全失败降级臂、
+  `performMoveFailureStage` clamp 重试 + `targetSpace` 可知时的落位复核、
+  `shouldRestoreCurrentWindow(store:)` 便捷包装、`MCPRegistration` 生产桥路径
+  解析臂、气泡跟随第 5 拍语音让位巡检。新增 5 条断言。
+- **第二十六轮终测水位**（run `46899325017`，2026-12-02，`4698432`）：行
+  **90.96%（29596/32538）**、函数 **81.16%（3805/4688）**、0 个零覆盖文件。
+  相对第二十五轮净 +13 行 = 确定性 +10 行 + 环境抖动 3 行；审计字段断言笔误
+  已在 `0debd09` 修正并经定向域 run 验证转 PASS。
+  剩余均为 C1–C7/B-env；B-env 真机通道本轮未跑，如实记为「未跑」。

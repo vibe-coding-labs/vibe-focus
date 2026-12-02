@@ -1716,3 +1716,51 @@ B-env/C5/C7，未新增豁免类别。
 
 本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
 如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第二十六轮（B365：restore 落位复核与决策便捷包装）
+
+> 第二十五轮声明「确定性可测前沿已清空」，本轮复核仍找到五处从未执行的确定性分支，
+> 全部在 restore/窗口切换决策层——正是用户点名要求「堆得密密麻麻」的核心逻辑：
+> - `performSourcePreSwitch`：fresh 拓扑下 `switchNeeded` 且 focus/refocus 双层通道
+>   全失败 → `spaceExact=false` 如实降级（既有夹具只覆盖成功与不可解析臂）。
+> - `performMoveFailureStage`：clamp 重试路径在 `targetSpace` 可知时执行落位复核
+>   （`landingSpaceQueries` 记一次），审计带真实落位 `spaceExact` 与 `clampedRestore`。
+> - `WindowManager.shouldRestoreCurrentWindow(store:)`：注入 store 的便捷包装
+>   （无 windowID 变体，走 AX 查询路径，不碰生产记录库）。
+> - `MCPRegistration.register`：生产桥路径解析臂（`fileExists` 注入恒 true →
+>   走 `mcpBinaryPath()` 分支，此前只测过恒 false 的报缺臂）。
+> - `InputBubbleController.followTick`：第 5 拍触发语音让位巡检
+>   （`voiceYieldScanCounter` 节拍分支此前零覆盖）。
+
+### 本轮新增断言
+
+| 域 | 覆盖分支 |
+|---|---|
+| `runRestoreStageTests` | fresh `switchNeeded` + 双层通道全失败 → `spaceExact=false`、target 屏/space 记录、源屏可见 space 保留且两条通道都调用 |
+| `runRestoreStageClampTests` | clamp 重试 + `targetSpace` 可知 → 落位复核执行一次；审计 `spaceExact=Optional(true)` 且 `clampedRestore=true` |
+| `runToggleDecisionInputTests` | `shouldRestoreCurrentWindow(store:)` 便捷包装返回布尔真值 |
+| `runMCPRegistrationTests` | 生产桥路径存在（`fileExists` 恒 true）→ 注册成功且 changed |
+| `runBubbleLifecycleArmTests` | `followTick` 第 5 拍触发语音让位巡检（计数 4→5） |
+
+### 第二十六轮终测水位（run `46899325017`，`4698432`）
+
+- Sources 241 个文件、行 **90.96%（29596/32538）**、函数 **81.16%（3805/4688）**、
+  0 个零覆盖文件。
+- 相对第二十五轮（29583/32538，90.92%）净 **+13 行**，其中确定性 **+10**：
+  `ToggleEngine+Restore+Stages` 447→**451**、`WindowManager+Toggle+Decision`
+  122→**125**、`InputBubbleController+Follow` 62→**64**、`MCPRegistration`
+  174→**175**；其余 **+3** 为环境抖动（`Toggle` 237→**244**、`Toggle+Routes`
+  303→**305** 回弹，`YabaiClient` 167→**163**、`SpaceController` 153→**151** 回落）。
+- 全量 run 共 28 条 FAIL：27 条为已知环境性断言（yabai 探测/space 查询/真实终端
+  comm 的 bind149 与 registry 组/pipeline blind/hookDispatch/perf A7），另 1 条为
+  本轮夹具断言笔误——审计字段按 `String(describing: Bool?)` 约定应为
+  `"Optional(true)"`，夹具误写 `"true"`。已在该提交后的 `0debd09` 修正，并以
+  定向域 run（`domains=runRestoreStageClampTests`）验证转 PASS；修正只动断言
+  字符串，不改变覆盖率分子分母。
+- 剩余行归因复核不变：C1–C7 与真实 AX/yabai/iTerm2 通道（B-env）。本轮补测后
+  确定性可测前沿再次清空；后续轮次以归因复核与抖动监控为主。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
+如实记为「未跑」。
