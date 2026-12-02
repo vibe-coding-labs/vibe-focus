@@ -1470,3 +1470,51 @@ B-env/C5/C7，未新增豁免类别。
 
 本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
 如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第二十轮（B352–B358：AX/CG/yabai/NSWorkspace 宿主点全注入 + 两处纯提取）
+
+> 两批合测（B352–B355 与 B356–B358），共用同一次全量采集。共同主题：把
+> 「生产入口直接摸 AX/CG/yabai/NSWorkspace」的宿主点提成可注入 environment
+> 结构（默认 nil → 生产真实实现，注入路径与生产逐行等价），Runner 注入假原语
+> 即可离线穷尽全部分支——零真实 AX 读、零 CG 枚举、零 yabai fork、零真实终端
+> 拉起。另把 `ScreenIndexPreferences` 的 SQLite 解码与 `AgentCLI` 的窗口行整形
+> 从 I/O 包装中提为可直测的纯函数/缝。新增 9 个 Runner 域、51 条断言。
+
+### 本轮新增缝与直测域
+
+| 缝/域 | 覆盖分支 |
+|---|---|
+| `ScreenIndexPreferences.loadFromSQLite(store:)`（`RunnerScreenIndexStoreSeamTests`） | SQLite 有效 JSON 解码保真 / 非法 JSON / 键缺失 / 沙箱文件缺失与非法 JSON 回退 default；临时库，零生产库写 |
+| `WindowResolutionEnvironment` + `resolveWindow(identity:environment:)`（`RunnerWindowAXResolveSeamTests`） | 聚焦快路径命中 / exactID 扫描 / windowNumber 路径 / title trim 精确匹配 / 空标题守卫与全失配 |
+| `WindowLookupEnvironment` + `findWindowByPID(_:windowID:environment:)`（同域 `runWindowLookupSeamTests`） | 聚焦快路径 / 全量 AX 列表命中 / 查询失败 / windowID 缺失早退 |
+| `TerminalLaunchEnvironment` + `ensureTerminalRunning(...)`（`RunnerTerminalLaunchSeamTests`） | 已就绪放行且零拉起零睡眠 / 多实例不拉起 / LS 解析失败放行 / 拉起后首轮就绪 / 等待耗尽 |
+| `SpaceQueryEnvironment` + `queryAllSpacesSnapshotAsync` 等（`RunnerOverlaySpaceQuerySeamTests`） | yabai 路径缺失早退 / spaces 查询失败与形状失败 / focused 命中 / displayIndex 映射与无匹配 / focused space 三态 / 全量快照缺 display 跳过 / 单 display 解析 |
+| `FocusWindowEnvironment` + `focusWindowByCGWindowID`（`RunnerWindowFocusSeamTests`） | CG 未命中且零 AX 查找 / AX 未找到 / raise+focus 成功 / focus 写失败 |
+| `YabaiSignalEnvironment` + `registerYabaiSignals`/`unregisterYabaiSignals`（`RunnerOverlaySignalRegisterSeamTests`） | 信号列表检查失败 / 已注册 / Bundle 脚本命中 / 工作目录命中 / 脚本缺失 / 注销仅发 remove |
+| `AgentCLI.windowsListRows(entries:includeAll:)`（`RunnerAgentCLIWindowsListTests`） | layer0 过滤 / 在屏与最短边 ≥80px 门槛 / `--all` 旁路 / 可选字段缺省不落键 / 缺 bounds 行形状 / 空列表 |
+| `TerminalTextWalkEnvironment` + `terminalScreenText`（`RunnerTerminalScreenTextSeamTests`） | 根即文本区 / 深层深度优先 / 空值文本区下沉 / 无子树 / 非文本区 / 40 次访问上限 |
+
+### 第二十轮终测水位（run `46851065258`，`9e24914`）
+
+- Sources 240 个文件、行 **90.46%（29395/32495）**、函数 **81.49%（3794/4656）**、
+  0 个零覆盖文件。
+- 相对第十九轮（29145/32416，89.91%）净 **+250 行**，确定性增量：
+  `WindowManager+WindowQuery` 51→**3**（−48）、`ScreenOverlayManager+SpaceQuery`
+  46→**1**（−45）、`WindowManager+WindowResolution` 27→**1**（−26）、
+  `ScreenOverlayManager+Signal` 47→**25**（−22）、`TerminalGridController+Automation`
+  57→**36**（−21）、`ScreenIndexPreferences` 58→**49**（−9）、`AgentCLI` 19→**10**
+  （−9）、`ScreenOverlayManager` 49→**45**（−4）、`WindowManager+AXRead` 18→**14**（−4）。
+  同期 `ScreenOverlayManager+Display` 35→47（+12）、`YabaiClient` 4→8、`SpaceController`
+  3→5 属 AX/显示上下文环境抖动，无业务倒退；按文件 delta 判读。函数覆盖 3765→3794
+  （+29），占比 81.60%→81.49% 的小幅回落系新增 environment 闭包计入函数总数。
+- 剩余行归因不变：启动编排（C1）、模态弹窗（C2）、系统授权/管理（C3）、音频（C4）、
+  信号处理器与不可达防御臂（C5）、SwiftUI 渲染（C6）、生产状态写入（C7），以及真实
+  AX/yabai/iTerm2 通道（B-env）。`ScreenIndexPreferences` 剩余 49 行集中在生产
+  `load()`/`save()` 的 SQLite 读写与错误回退（C7/C5），解码纯函数已由 B352 直测；
+  `WindowManager+WindowQuery` 剩 3 行、`+SpaceQuery`/`+WindowResolution` 各剩 1 行，
+  均为生产默认闭包接线（C7）。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
+如实记为「未跑」。

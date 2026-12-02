@@ -284,3 +284,18 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   确定性增量：`ClaudeHookServer+API` 53→46、`SessionWindowRegistry` 3→2、
   `+Lookup` 3→2；同期 `WindowManager+Toggle` 33→40 等为 AX/前台窗环境抖动，
   按文件 delta 判读。B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-02 第二十轮（B352–B358）把 AX/CG/yabai/NSWorkspace 宿主点系统性提成
+  注入 environment：`WindowResolutionEnvironment`（resolveWindow）、
+  `WindowLookupEnvironment`（findWindowByPID）、`FocusWindowEnvironment`
+  （focusWindowByCGWindowID）、`TerminalTextWalkEnvironment`（terminalScreenText）、
+  `SpaceQueryEnvironment`（overlay space 快照/聚焦 space 查询）、
+  `YabaiSignalEnvironment`（信号注册/注销）、`TerminalLaunchEnvironment`
+  （终端冷拉起等待链），以及 `ScreenIndexPreferences.loadFromSQLite(store:)` 与
+  `AgentCLI.windowsListRows` 两处纯提取。默认 nil 路径保持生产真实实现，注入路径
+  零真实 AX/CG/yabai 调用；新增 9 个 Runner 域、51 条断言。
+- **第二十轮终测水位**（run `46851065258`，2026-12-02，`9e24914`）：行
+  **90.46%（29395/32495）**、函数 **81.49%（3794/4656）**、0 个零覆盖文件。
+  相对第十九轮净 +250 行：`WindowQuery` 51→3、`+SpaceQuery` 46→1、
+  `+WindowResolution` 27→1、`+Signal` 47→25、`TerminalGridController+Automation`
+  57→36、`ScreenIndexPreferences` 58→49、`AgentCLI` 19→10；同期 `Overlay+Display`
+  35→47 属显示上下文环境抖动，按文件 delta 判读。B-env 真机通道本轮未跑，如实记为「未跑」。
