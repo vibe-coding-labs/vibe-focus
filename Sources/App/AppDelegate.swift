@@ -28,114 +28,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
             ])
         }
         #endif
-        // 崩溃循环熔断第一步：必须先于 installCrashSignalHandlers()（其内部归档会把
-        // /tmp/vibefocus-crash-fatal.log move 走）捕获上次致命信号的时间。
-        CrashContextRecorder.shared.capturePreviousCrashFatalDate()
-        installCrashSignalHandlers()
-        installAtExitHandler()
-        installGracefulSigtermHandler()
-        // 退出审计：本实例的存在证明（越早写，后续任何死法都能对上账；SIGKILL 类
-        // 外部击杀表现为「launch 无配对 exit」，--diagnose 报告可直接点名）。
-        ExitJournal.recordLaunch(
-            bundleID: Bundle.main.bundleIdentifier,
-            version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
-            exePath: Bundle.main.executableURL?.path ?? "?"
-        )
-        log("=== SESSION START ===", fields: [
-            "pid": String(ProcessInfo.processInfo.processIdentifier),
-            "axTrusted": String(AXIsProcessTrusted()),
-            "screens": String(NSScreen.screens.count)
-        ])
-        log("applicationDidFinishLaunching bundle=\(Bundle.main.bundleIdentifier ?? "nil") path=\(Bundle.main.bundleURL.path)")
-        logDiagnostics("launch")
-        CrashContextRecorder.shared.bootstrap()
-        NativeSpaceBridge.logAvailability()
-        // B178 常开性能监控：主线程停顿看门狗 + 区间埋点 + 计数器快照。任何卡顿
-        // 发生瞬间即落 [PERF][STALL] 归因日志（含活跃区间栈），不再事后人肉对线。
-        PerfMonitor.shared.startHeartbeatOnMain()
-
-        // 单实例处理：同版本复用现有进程，不强制重启。
-        if let existing = findExistingInstance() {
-            let currentVersion = currentAppVersion()
-            let existingVersion = existing.version ?? "unknown"
-            log("Found existing instance pid=\(existing.app.processIdentifier) version=\(existingVersion) path=\(existing.path ?? "nil")")
-            CrashContextRecorder.shared.record("existing_instance_detected pid=\(existing.app.processIdentifier) version=\(existingVersion)")
-
-            if existing.version == nil || existing.version == currentVersion {
-                log("Reusing existing same-version instance; activating and opening settings")
-                CrashContextRecorder.shared.record("reuse_existing_instance pid=\(existing.app.processIdentifier)")
-                requestExistingInstanceOpenSettings()
-                existing.app.activate(options: [.activateAllWindows])
-                ExitJournal.recordExit(reason: "reuse-existing-activate")
-                NSApp.terminate(nil)
-                return
-            }
-
-            log("Existing instance version differs (current=\(currentVersion), existing=\(existingVersion)); terminating old instance")
-            CrashContextRecorder.shared.record("terminate_old_instance pid=\(existing.app.processIdentifier)")
-            existing.app.terminate()
-            Thread.sleep(forTimeInterval: 0.3)
-            if !existing.app.isTerminated {
-                kill(existing.app.processIdentifier, SIGTERM)
-                Thread.sleep(forTimeInterval: 0.2)
-            }
-        }
-
-        // AX 竞态自愈（Sources/Support/AXSelfHeal.swift 头注释有完整实证链）：
-        // 重装后 ~1s 内拉起的新进程约半数被 tccd 误判未授权且不自愈，重启进程即恢复。
-        // 自包含闭环：派生 detached 看护进程（等死→退让→open），真实用户无 keepalive 也成立。
-        // 放在单实例处理之后：复用/接管路径已提前 return，不会对着健康实例自愈。
-        let axSelfHealPrevReason = ExitJournal.lastExitReason()
-        let axSelfHealBundlePath = Bundle.main.bundleURL.path
-        let axSelfHealDecision = AXSelfHeal.decide(
-            axTrusted: AXIsProcessTrusted(),
-            previousExitWasSelfHeal: axSelfHealPrevReason == AXSelfHeal.exitReason,
-            isBundleInstall: axSelfHealBundlePath.hasSuffix(".app")
-        )
-        switch axSelfHealDecision {
-        case .proceedTrusted:
-            break
-        case .relaunchSelf:
-            log("AX self-heal: 未授权且上轮非自愈退出 → 派生看护进程后优雅退出自拉起", level: .warn, fields: [
-                "previousExitReason": axSelfHealPrevReason ?? "nil"
-            ])
-            CrashContextRecorder.shared.record("ax_selfheal relaunch previous=\(axSelfHealPrevReason ?? "nil")")
-            let watcherOK = AXSelfHeal.spawnRelaunchWatcher(
-                pid: ProcessInfo.processInfo.processIdentifier,
-                bundlePath: axSelfHealBundlePath
-            )
-            if watcherOK {
-                ExitJournal.recordExit(reason: AXSelfHeal.exitReason)
-                NSApp.terminate(nil)
-                return
-            }
-            // 看护派生失败（罕见）：不退出（退出后无人拉起），落回人工提示路径，
-            // 且不写自愈 reason——下轮启动仍可再试自愈。
-            log("AX self-heal: 看护进程派生失败，继续启动走人工勾选提示", level: .warn, fields: [:])
-            CrashContextRecorder.shared.record("ax_selfheal watcher_spawn_failed")
-        case .giveUpPreviousHealFailed:
-            log("AX self-heal: 上一进程已自愈过仍未授权 → 真未授权，走人工勾选提示", level: .warn, fields: [:])
-            CrashContextRecorder.shared.record("ax_selfheal give_up previous_was_selfheal")
-        case .giveUpNoBundle:
-            log("AX self-heal: 未授权且非 bundle 安装（裸二进制 dev 运行），不自愈", level: .warn, fields: [:])
-            CrashContextRecorder.shared.record("ax_selfheal give_up no_bundle")
-        }
-
-        // 获取锁（不同版本替换场景下应能成功）
-        if !acquireExclusiveLock() {
-            log("Failed to acquire lock after terminating old instance, retrying...")
-            CrashContextRecorder.shared.record("lock_retry")
-            Thread.sleep(forTimeInterval: 0.5)
-            if !acquireExclusiveLock() {
-                log("Still cannot acquire lock, terminating self")
-                CrashContextRecorder.shared.record("lock_failed_terminate")
-                ExitJournal.recordExit(reason: "lock-failed-terminate")
-                NSApp.terminate(nil)
-                return
-            }
-        }
-
-        guard enforceExpectedInstallLocation() else {
+        // B359: 前置编排（崩溃处理器安装/启动审计/单实例复用与接管/AX 竞态自愈/
+        // 排他锁重试/安装位置校验）已搬入 AppDelegate+LaunchPreflight.swift 的
+        // performLaunchPreflight(environment:)。生产默认 nil → 真实实现逐行等价；
+        // Runner 注入假闭包即可穷尽全部早退分支（零信号安装、零进程终止、零睡眠）。
+        guard performLaunchPreflight() else {
             return
         }
         applyApplicationIcon()

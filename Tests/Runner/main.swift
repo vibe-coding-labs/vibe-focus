@@ -602,6 +602,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runOverlayTimerGuardTests") { runOverlayTimerGuardTests() }
         runDomain("runAppDelegateTerminateTests") { runAppDelegateTerminateTests() }
         runDomain("runAppDelegateLaunchStepTests") { runAppDelegateLaunchStepTests() }
+        runDomain("runLaunchPreflightSeamTests") { runLaunchPreflightSeamTests() }
         runDomain("runInstalledVersionTests") { runInstalledVersionTests() }
         runDomain("runHotKeyTriggerGuardTests") { runHotKeyTriggerGuardTests() }
         runDomain("runPlayAudioFileRealWavTests") { runPlayAudioFileRealWavTests() }
