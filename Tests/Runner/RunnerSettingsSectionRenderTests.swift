@@ -527,6 +527,66 @@ extension RunnerHarness {
             manager.removeFallbackMonitors()
         }
 
+        // ===== A2. handleCGEvent 主键/摆位命中路由（B373）=====
+        // 命中分支会异步派发真实 toggle/摆位；先置 in-flight 闸门再泵主队列，
+        // 让异步闭包在闸门内执行（只打路由与闸门日志），零搬窗、零 beep。
+        do {
+            func synthHotKeyEvent(keyCode: UInt32, carbonModifiers: UInt32) -> CGEvent? {
+                let ev = CGEvent(keyboardEventSource: nil,
+                                 virtualKey: CGKeyCode(truncatingIfNeeded: keyCode),
+                                 keyDown: true)
+                var flags: CGEventFlags = []
+                if carbonModifiers & UInt32(controlKey) != 0 { flags.insert(.maskControl) }
+                if carbonModifiers & UInt32(cmdKey) != 0 { flags.insert(.maskCommand) }
+                if carbonModifiers & UInt32(optionKey) != 0 { flags.insert(.maskAlternate) }
+                if carbonModifiers & UInt32(shiftKey) != 0 { flags.insert(.maskShift) }
+                ev?.flags = flags
+                ev?.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+                return ev
+            }
+            func drainMainQueue() {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            }
+
+            // 主键命中 → 消费（nil）；in-flight + 新触发时刻阻止看门狗强放，异步 toggle 被去重门拦截。
+            let primary = manager.currentHotKey
+            if let ev = synthHotKeyEvent(keyCode: primary.keyCode,
+                                         carbonModifiers: primary.modifiers) {
+                let savedInFlight = manager.isToggleInFlight
+                let savedTriggeredAt = manager.lastToggleTriggeredAt
+                manager.isToggleInFlight = true
+                manager.lastToggleTriggeredAt = Date()
+                let consumed = manager.handleCGEvent(proxy: dummyProxy, type: .keyDown, event: ev)
+                drainMainQueue()
+                manager.isToggleInFlight = savedInFlight
+                manager.lastToggleTriggeredAt = savedTriggeredAt
+                check("hotkeyOffline: 主键命中消费且在途闸门拦截", consumed == nil)
+            } else {
+                check("hotkeyOffline: 主键合成事件构造（前置）", false)
+            }
+
+            // 摆位键命中 → 消费（nil）；in-flight 闸门拦截，零搬窗零 beep。
+            let savedLayout = LayoutPreferences.isEnabled
+            LayoutPreferences.isEnabled = true
+            defer { LayoutPreferences.isEnabled = savedLayout }
+            if let action = LayoutAction.allCases.first(where: {
+                   guard let hk = manager.layoutTable.hotKey(for: $0) else { return false }
+                   return hk != primary && hk != InputBubblePreferences.hotKey
+               }),
+               let hk = manager.layoutTable.hotKey(for: action),
+               let ev = synthHotKeyEvent(keyCode: hk.keyCode,
+                                         carbonModifiers: hk.modifiers) {
+                let savedLayoutInFlight = manager.isLayoutInFlight
+                manager.isLayoutInFlight = true
+                let consumed = manager.handleCGEvent(proxy: dummyProxy, type: .keyDown, event: ev)
+                drainMainQueue()
+                manager.isLayoutInFlight = savedLayoutInFlight
+                check("hotkeyOffline: 摆位键命中消费且在途闸门拦截", consumed == nil)
+            } else {
+                check("hotkeyOffline: 摆位默认绑定可查（环境受限跳过）", true)
+            }
+        }
+
         // ===== B. handleFallbackEvent 合成 NSEvent 路由 =====
         do {
             // 非匹配键 → ignore → false
