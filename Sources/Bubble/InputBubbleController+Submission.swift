@@ -42,6 +42,12 @@ private final class AXWindowBox: @unchecked Sendable {
     init(_ window: AXUIElement) { self.window = window }
 }
 
+/// B331 屏文本读缝跨队列承载盒（同 AXWindowBox：单次读、零共享态）。
+private final class ScreenTextReaderBox: @unchecked Sendable {
+    let read: (@Sendable (AXUIElement) -> String)?
+    init(_ read: (@Sendable (AXUIElement) -> String)?) { self.read = read }
+}
+
 /// B308：粘贴落地验证的 AX 读取后台串行队列（深树遍历离开主线程，B305 教训）。
 private enum PasteSettleAXQueue {
     static let queue = DispatchQueue(label: "vibefocus.inputbubble.pasteSettleAX")
@@ -170,8 +176,9 @@ extension InputBubbleController {
             return
         }
         let box = AXWindowBox(axWindow)
+        let readerBox = ScreenTextReaderBox(submitScreenTextProvider)
         PasteSettleAXQueue.queue.async { [weak self] in
-            let screenText = WindowManager.terminalScreenText(of: box.window)
+            let screenText = readerBox.read?(box.window) ?? WindowManager.terminalScreenText(of: box.window)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.phase == .submitting else { return }
                 if InputBubblePasteSettlePlan.pasteLanded(screenText: screenText, pastedText: text) {
@@ -211,7 +218,8 @@ extension InputBubbleController {
             preferenceEnabled: InputBubblePreferences.autoRestoreOnSubmit,
             submits: true,
             hasToggleRecord: hasEligibleToggleRecord,
-            isOnMainScreen: WindowManager.shared.isWindowOnMainScreen(windowID: target.windowID)
+            isOnMainScreen: submitWindowOnMainScreenProvider?(target.windowID)
+                ?? WindowManager.shared.isWindowOnMainScreen(windowID: target.windowID)
         )
         // 双通道在途去重（决策点即占位）：注入的回车会让 claude 在 0~2.5s 内发来
         // UPS，见标记即跳过，不再背靠背跑两遍全量 restore 管线（含视角守卫 focus 链）。
@@ -278,7 +286,7 @@ extension InputBubbleController {
     }
 
     func abortSubmission(reason: String, target: Target) {
-        NSSound.beep()
+        playBeep()
         log("[InputBubble] inject aborted", level: .warn, fields: [
             "reason": reason,
             "windowID": String(target.windowID)

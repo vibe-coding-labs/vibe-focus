@@ -25,6 +25,7 @@ extension RunnerHarness {
         let drafts = InputBubbleDraftStore.shared
         let history = InputBubbleHistoryStore.shared
         let testWindowID: UInt32 = 9_880_331
+        let restoreRunWindowID = testWindowID + 7
         let ghostPID: pid_t = 999_999
 
         let savedPhase = controller.phase
@@ -45,6 +46,14 @@ extension RunnerHarness {
         let savedToggleProvider = controller.submitHasToggleRecordProvider
         let savedKeyPoster = controller.keyEventPoster
         let savedFollowBoundsProvider = controller.followWindowBoundsProvider
+        let savedScreenTextProvider = controller.submitScreenTextProvider
+        let savedOnMainScreenProvider = controller.submitWindowOnMainScreenProvider
+        let savedSummonFrontmostProvider = controller.summonFrontmostProvider
+        let savedSummonFocusedWindowProvider = controller.summonFocusedWindowProvider
+        let savedSummonWindowHandleProvider = controller.summonWindowHandleProvider
+        let savedSummonCGBoundsProvider = controller.summonCGBoundsProvider
+        let savedBeepProvider = controller.beepProvider
+        let savedAutoRestoreOnSubmit = InputBubblePreferences.autoRestoreOnSubmit
         let savedClipboardItems = controller.clipboardItems
         let savedClipboardPostWriteCount = controller.clipboardPostWriteCount
         let savedSettingsWasVisible = controller.settingsWasVisible
@@ -76,6 +85,7 @@ extension RunnerHarness {
             InputBubblePreferences.bubbleHeight = savedBubbleHeight
             InputBubblePreferences.isEnabled = savedEnabled
             InputBubblePreferences.autoHide = savedAutoHide
+            InputBubblePreferences.autoRestoreOnSubmit = savedAutoRestoreOnSubmit
             controller.stopFollowing()
             controller.removeClickMonitor()
             controller.panel?.orderOut(nil)
@@ -97,6 +107,13 @@ extension RunnerHarness {
             controller.submitHasToggleRecordProvider = savedToggleProvider
             controller.keyEventPoster = savedKeyPoster
             controller.followWindowBoundsProvider = savedFollowBoundsProvider
+            controller.submitScreenTextProvider = savedScreenTextProvider
+            controller.submitWindowOnMainScreenProvider = savedOnMainScreenProvider
+            controller.summonFrontmostProvider = savedSummonFrontmostProvider
+            controller.summonFocusedWindowProvider = savedSummonFocusedWindowProvider
+            controller.summonWindowHandleProvider = savedSummonWindowHandleProvider
+            controller.summonCGBoundsProvider = savedSummonCGBoundsProvider
+            controller.beepProvider = savedBeepProvider
             controller.clipboardItems = savedClipboardItems
             controller.clipboardPostWriteCount = savedClipboardPostWriteCount
             controller.settingsWasVisible = savedSettingsWasVisible
@@ -112,7 +129,8 @@ extension RunnerHarness {
                 defaults.removeObject(forKey: "inputBubbleUserFrame")
             }
             drafts.clear(for: testWindowID)
-            history.remove(where: { $0.windowID == testWindowID })
+            drafts.clear(for: restoreRunWindowID)
+            history.remove(where: { $0.windowID == testWindowID || $0.windowID == restoreRunWindowID })
         }
 
         func makeOpenBubble(windowID: UInt32, pid: pid_t) -> (InputBubblePanel, NSTextView) {
@@ -332,5 +350,123 @@ extension RunnerHarness {
               && controller.followBubbleOrigin != alignedBaseline
               && controller.followWindowOrigin != nil)
         controller.stopFollowing()
+
+        // 19. 提交链（AX 验证成功路）：屏文本读到粘贴尾部 → axVerified 立即发 Return。
+        let (_, tv19) = makeOpenBubble(windowID: testWindowID, pid: ghostPID)
+        controller.target = InputBubbleController.Target(
+            pid: ghostPID, bundleID: "com.googlecode.iterm2", windowID: testWindowID, title: "arm")
+        tv19.string = "arm-ax-ok"
+        let axOkMock = ArmKeyEventPoster()
+        controller.keyEventPoster = axOkMock
+        controller.submitFrontmostPIDProvider = { ghostPID }
+        controller.submitSettleAXWindowProvider = { AXUIElementCreateSystemWide() }
+        controller.submitScreenTextProvider = { _ in "arm-ax-ok" }
+        controller.submitHasToggleRecordProvider = { false }
+        controller.submit(mode: .submit)
+        let axOkDeadline = Date().addingTimeInterval(1.5)
+        while Date() < axOkDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        check("bubbleArm: AX 验证上屏后立即 Return（恰一次）",
+              controller.phase == .idle && axOkMock.returnKeyCount == 1)
+
+        // 20. 归位已占先：决策 .restore 但 RestoreInFlightRegistry 有新鲜标记 → 跳过执行。
+        InputBubblePreferences.autoRestoreOnSubmit = true
+        RestoreInFlightRegistry.shared.mark(windowID: testWindowID)
+        controller.submitWindowOnMainScreenProvider = { _ in true }
+        controller.submitHasToggleRecordProvider = { true }
+        let (_, tv20) = makeOpenBubble(windowID: testWindowID, pid: ghostPID)
+        tv20.string = "arm-restore-skip"
+        let skipMock = ArmKeyEventPoster()
+        controller.keyEventPoster = skipMock
+        controller.submitFrontmostPIDProvider = { ghostPID }
+        controller.submitFocusedWindowHandleProvider = { testWindowID }
+        controller.submit(mode: .submit)
+        let skipDeadline = Date().addingTimeInterval(1.5)
+        while Date() < skipDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        check("bubbleArm: 归位已在途时跳过执行（Return 恰一次）",
+              controller.phase == .idle && skipMock.returnKeyCount == 1)
+
+        // 21. 归位未占先：决策 .restore 且无在途标记 → 标记并执行（无记录自然落
+        //     aborted 臂，零生产 DB 写）。
+        let (_, tv21) = makeOpenBubble(windowID: restoreRunWindowID, pid: ghostPID)
+        tv21.string = "arm-restore-run"
+        let runMock = ArmKeyEventPoster()
+        controller.keyEventPoster = runMock
+        controller.submitFrontmostPIDProvider = { ghostPID }
+        controller.submitFocusedWindowHandleProvider = { restoreRunWindowID }
+        controller.submit(mode: .submit)
+        let runDeadline = Date().addingTimeInterval(2.5)
+        while Date() < runDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        check("bubbleArm: 归位未占先时执行且闭环（Return 恰一次）",
+              controller.phase == .idle && runMock.returnKeyCount == 1)
+        controller.submitWindowOnMainScreenProvider = savedOnMainScreenProvider
+        InputBubblePreferences.autoRestoreOnSubmit = savedAutoRestoreOnSubmit
+
+        // 22. 唤起捕获链（beep 注入，零真实提示音）：无前台 / 自 app 静默 / 非终端 beep /
+        //     终端无聚焦窗 beep / 终端有窗无 CG 帧 beep。
+        InputBubblePreferences.isEnabled = true
+        controller.phase = .idle
+        controller.target = nil
+        var beepCount = 0
+        controller.beepProvider = { beepCount += 1 }
+        controller.summonFrontmostProvider = { nil }
+        controller.summon()
+        check("bubbleArm: 无前台 app 唤起 beep 拒绝", beepCount == 1 && controller.phase == .idle)
+        controller.summonFrontmostProvider = {
+            InputBubbleController.FrontmostAppInfo(
+                pid: ownRunnerPID2(), bundleID: AppIdentity.bundleID, name: "VibeFocus")
+        }
+        controller.summon()
+        check("bubbleArm: 自家 app 前台静默跳过", beepCount == 1 && controller.phase == .idle)
+        controller.summonFrontmostProvider = {
+            InputBubbleController.FrontmostAppInfo(
+                pid: ghostPID, bundleID: "com.example.editor", name: "Editor")
+        }
+        controller.summon()
+        check("bubbleArm: 非终端前台 beep 拒绝", beepCount == 2 && controller.phase == .idle)
+        controller.summonFrontmostProvider = {
+            InputBubbleController.FrontmostAppInfo(
+                pid: ghostPID, bundleID: "com.googlecode.iterm2", name: "iTerm2")
+        }
+        controller.summonFocusedWindowProvider = { _ in nil }
+        controller.summon()
+        check("bubbleArm: 终端无聚焦窗 beep 拒绝", beepCount == 3 && controller.phase == .idle)
+        controller.summonFocusedWindowProvider = { _ in AXUIElementCreateSystemWide() }
+        controller.summonWindowHandleProvider = { _ in testWindowID }
+        controller.summonCGBoundsProvider = { _ in nil }
+        controller.summon()
+        check("bubbleArm: 终端窗无 CG 帧 beep 拒绝", beepCount == 4 && controller.phase == .idle)
+        controller.summonFrontmostProvider = savedSummonFrontmostProvider
+        controller.summonFocusedWindowProvider = savedSummonFocusedWindowProvider
+        controller.summonWindowHandleProvider = savedSummonWindowHandleProvider
+        controller.summonCGBoundsProvider = savedSummonCGBoundsProvider
+
+        // 23. 提交中止臂（beep 注入）：前台超时 / 目标窗柄失配（生产 AX 读回 nil）。
+        let beforeAbortBeeps = beepCount
+        controller.phase = .submitting
+        controller.submitFrontmostPIDProvider = { ghostPID }
+        controller.waitFrontmostAndInject(
+            target: InputBubbleController.Target(
+                pid: ownRunnerPID2(), bundleID: nil, windowID: testWindowID, title: "arm"),
+            text: "arm-abort",
+            mode: .submit,
+            elapsedMs: InputBubbleTiming.frontmostPollBudgetMs
+        )
+        check("bubbleArm: 前台超时中止（beep 拒绝并收尾）",
+              controller.phase == .idle && beepCount == beforeAbortBeeps + 1)
+        controller.phase = .submitting
+        controller.submitFrontmostPIDProvider = { ownRunnerPID2() }
+        controller.submitFocusedWindowHandleProvider = nil
+        controller.waitFrontmostAndInject(
+            target: InputBubbleController.Target(
+                pid: ownRunnerPID2(), bundleID: nil, windowID: testWindowID, title: "arm"),
+            text: "arm-abort2",
+            mode: .submit,
+            elapsedMs: 0
+        )
+        check("bubbleArm: 目标窗柄失配中止（beep 拒绝并收尾）",
+              controller.phase == .idle && beepCount == beforeAbortBeeps + 2)
+        controller.beepProvider = savedBeepProvider
+        controller.submitFrontmostPIDProvider = savedFrontmostProvider
+        controller.submitFocusedWindowHandleProvider = savedHandleProvider
     }
 }

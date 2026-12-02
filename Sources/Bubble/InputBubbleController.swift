@@ -51,6 +51,27 @@ final class InputBubbleController: NSObject {
     /// 直测「保偏移平移 / 夹屏 / 基线推进 / 语音巡检节拍」编排，零真窗口依赖。
     var followWindowBoundsProvider: ((UInt32) -> CGRect?)?
 
+    /// B331 粘贴落地验证读缝：nil = 生产 AX 屏文本读取（后台串行队列）；
+    /// Runner 注入屏文本直测「验证通过发 Return / 未上屏重试」两臂，零真终端依赖。
+    var submitScreenTextProvider: (@Sendable (AXUIElement) -> String)?
+    /// B331 归位判定缝：nil = 生产 CGWindowList 主屏判定；Runner 注入直测
+    /// 「归位已在途跳过 / 未在途执行」两臂（restore 本体另有域穷尽）。
+    var submitWindowOnMainScreenProvider: ((UInt32) -> Bool)?
+
+    /// B331 唤起捕获缝：nil = 生产 NSWorkspace 前台 + AX 窗柄/CG 帧现查；
+    /// Runner 注入后直测「自 app 静默 / 非终端 beep / 无聚焦窗 beep / 无 CG 帧 beep」
+    /// 编排（成功开面板走 showPanel 直测）。beepProvider 同缝，测试零真实提示音。
+    struct FrontmostAppInfo {
+        let pid: pid_t
+        let bundleID: String?
+        let name: String?
+    }
+    var summonFrontmostProvider: (() -> FrontmostAppInfo?)?
+    var summonFocusedWindowProvider: ((pid_t) -> AXUIElement?)?
+    var summonWindowHandleProvider: ((AXUIElement) -> UInt32?)?
+    var summonCGBoundsProvider: ((UInt32) -> CGRect?)?
+    var beepProvider: (() -> Void)?
+
     /// 设置窗可见性暂存（B133：气泡与设置窗都是本 app key 候选，同屏竞争时设置窗
     /// 作为 main window 会抢走 key 使气泡收不到键盘——TitleEditor 同款解法：
     /// 气泡存续期临时 orderOut 设置窗，气泡关闭后恢复可见性）
@@ -133,13 +154,32 @@ final class InputBubbleController: NSObject {
 
     // MARK: 唤起 / 关闭
 
+    /// B331 提示音缝：nil = 生产 NSSound.beep；Runner 注入计数断言，测试零真实提示音。
+    func playBeep() {
+        if let beepProvider { beepProvider() } else { NSSound.beep() }
+    }
+
     /// 快捷键唤起（默认 ⌃X）：开着则关（toggle）；没开则捕获聚焦终端窗并弹气泡。
     /// 前台不是可识别终端时 beep 拒绝（静默吞键会让用户以为失灵，与摆位热键同款反馈）。
     func summon() {
         PerfMonitor.shared.beginSection("bubble.summon")
         defer { PerfMonitor.shared.endSection() }
-        let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "nil"
-        log("[InputBubble] summon called", fields: ["phase": String(describing: phase), "frontBundle": frontBundle])
+        let front: FrontmostAppInfo?
+        if let summonFrontmostProvider {
+            front = summonFrontmostProvider()
+        } else if let app = NSWorkspace.shared.frontmostApplication {
+            front = FrontmostAppInfo(
+                pid: app.processIdentifier,
+                bundleID: app.bundleIdentifier,
+                name: app.localizedName
+            )
+        } else {
+            front = nil
+        }
+        log("[InputBubble] summon called", fields: [
+            "phase": String(describing: phase),
+            "frontBundle": front?.bundleID ?? "nil"
+        ])
         if phase == .open {
             dismiss(reactivateTarget: false, reason: "hotkeyToggle")
             return
@@ -147,14 +187,14 @@ final class InputBubbleController: NSObject {
         guard phase == .idle else { return }
         guard InputBubblePreferences.isEnabled else { return }
 
-        guard let frontApp = NSWorkspace.shared.frontmostApplication else {
+        guard let front else {
             log("[InputBubble] summon: no frontmost app")
-            NSSound.beep()
+            playBeep()
             return
         }
-        let bundleID = frontApp.bundleIdentifier
+        let bundleID = front.bundleID
         guard TerminalRegistry.isTerminalOrIDEApp(
-            appName: frontApp.localizedName,
+            appName: front.name,
             bundleIdentifier: bundleID
         ) else {
             // B164：前台是自家 app（设置窗里试键/录制）时静默退场——此刻唤起无从谈
@@ -171,24 +211,48 @@ final class InputBubbleController: NSObject {
             log("[InputBubble] summon: frontmost is not a terminal", fields: [
                 "bundleID": bundleID ?? "nil"
             ])
-            NSSound.beep()
+            playBeep()
             return
         }
-        let pid = frontApp.processIdentifier
-        guard let windowAX = WindowManager.shared.focusedWindow(for: pid),
-              let windowID = WindowManager.shared.windowHandle(for: windowAX) else {
+        let pid = front.pid
+        let windowAX: AXUIElement?
+        if let summonFocusedWindowProvider {
+            windowAX = summonFocusedWindowProvider(pid)
+        } else {
+            windowAX = WindowManager.shared.focusedWindow(for: pid)
+        }
+        guard let windowAX else {
             log("[InputBubble] summon: no focused window for terminal", level: .warn, fields: [
                 "pid": String(pid)
             ])
-            NSSound.beep()
+            playBeep()
+            return
+        }
+        let windowID: UInt32?
+        if let summonWindowHandleProvider {
+            windowID = summonWindowHandleProvider(windowAX)
+        } else {
+            windowID = WindowManager.shared.windowHandle(for: windowAX)
+        }
+        guard let windowID else {
+            log("[InputBubble] summon: no focused window for terminal", level: .warn, fields: [
+                "pid": String(pid)
+            ])
+            playBeep()
             return
         }
         // 锚点 frame 现查现用（CGWindowList 单窗读，非阻塞；与 AX 捕获同窗同源）
-        guard let cgFrame = cgWindowBounds(for: windowID) else {
+        let cgFrame: CGRect?
+        if let summonCGBoundsProvider {
+            cgFrame = summonCGBoundsProvider(windowID)
+        } else {
+            cgFrame = cgWindowBounds(for: windowID)
+        }
+        guard let cgFrame else {
             log("[InputBubble] summon: no cg bounds for window", level: .warn, fields: [
                 "windowID": String(windowID)
             ])
-            NSSound.beep()
+            playBeep()
             return
         }
 
