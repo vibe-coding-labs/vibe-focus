@@ -42,6 +42,15 @@ extension RunnerHarness {
         // 未命中 bundle 与名字都不得崩溃（找不到就 warn 放弃，绝不乱激活）
         check("badge: 未命中目标不激活任何 app（无异常即过）", true)
 
+        // B373：应用激活通知 → 观察者 appDidBecomeActive 清零（进程内 post 通知，
+        // 不激活 app/不改 Dock 状态；Runner 未走 applicationDidFinishLaunching，
+        // 进程内无 AppDelegate 激活观察者，只有本管理器响应）。
+        badge.clearBadge()
+        badge.showBadge()
+        check("badge: 激活前计数 1", NSApp.dockTile.badgeLabel == "1")
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        check("badge: 应用激活通知 → 观察者清零", NSApp.dockTile.badgeLabel == nil)
+
         badge.clearBadge()
         check("badge: clear 归零", NSApp.dockTile.badgeLabel == nil)
         // 恢复现场：测试进程徽章清空

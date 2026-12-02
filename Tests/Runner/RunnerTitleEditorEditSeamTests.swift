@@ -243,5 +243,27 @@ extension RunnerHarness {
         service.editTitle(environment: env)
         check("titleEdit M1: bundleID nil 归一为空串后拒绝",
               state.lastTerminalArg == "" && state.promptArgs.isEmpty)
+
+        // N. 生产环境工厂闭包体（B373 安全子集）：只调用只读/无副作用闭包——
+        // 前台 app / 终端判定 / 焦点窗 / 标题与窗口号读取 / 设置窗状态 hide+restore。
+        // 不调 captureTTY 的 Terminal/iTerm2 分支（会触发 AppleScript/TCC）、
+        // 不调 promptTitle（NSAlert 模态）、不调 activate*/applyTitle（真实改名）。
+        do {
+            let prod = TitleEditorService.productionEditEnvironment(for: service)
+            _ = prod.frontmostApp()
+            check("titleEditProd: 生产 isTerminalBundle 识别 Terminal",
+                  prod.isTerminalBundle("com.apple.Terminal")
+                  && !prod.isTerminalBundle("com.example.noterm"))
+            _ = prod.focusedWindow(getpid())
+            let sysWide = AXUIElementCreateSystemWide()
+            _ = prod.windowTitle(sysWide)
+            _ = prod.windowHandle(sysWide)
+            check("titleEditProd: 生产 captureTTY 非终端 bundle → nil",
+                  prod.captureTTY("com.example.noterm") == nil)
+            let settingsState = prod.settingsWindowState()
+            settingsState.hide()
+            settingsState.restore()
+            check("titleEditProd: 生产设置窗状态可安全 hide/restore（无崩溃契约）", true)
+        }
     }
 }

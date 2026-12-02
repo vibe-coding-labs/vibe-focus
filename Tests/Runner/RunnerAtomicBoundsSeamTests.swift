@@ -179,6 +179,16 @@ extension RunnerHarness {
             let prod = WindowManager.productionAtomicBoundsEnvironment(for: wm)
             _ = prod.bundleIdentifier(getpid())
             check("atomicBoundsSeam: 生产环境工厂可组装", true)
+
+            // J′. 生产闭包体真实执行（B373）：轮询首查满足零 sleep；单窗 CG 查询
+            // 幻影窗口零副作用；osascript 走无害 "return 1"（不触 UI/不写文件）。
+            let poll = prod.waitUntil(1, 10, { _ in }, { true })
+            check("atomicBoundsSeam: 生产 waitUntil 首查即满足", poll == .satisfied(checks: 1))
+            check("atomicBoundsSeam: 生产 cgWindowBounds 幻影窗口 nil",
+                  prod.cgWindowBounds(0xB373) == nil)
+            let osa = prod.runOsascript("return 1")
+            check("atomicBoundsSeam: 生产 osascript 可执行（return 1 退出 0）",
+                  osa?.exitCode == 0)
         }
     }
 }

@@ -79,6 +79,18 @@ extension RunnerHarness {
 
             // ===== remove 后 latest 跟随 =====
             check("srsIO: 删完 latest 落到剩余最新", sut.latest()?.id == "s2")
+
+            // ===== B373：NaN 几何 → JSONEncoder 默认策略拒绝非有限浮点 → save 错误臂 =====
+            // 放弃落盘（不崩溃、不写半份数据），表保持 remove 后的现状。
+            let nanWindow = SessionWindowSnapshot(
+                appBundleID: "com.apple.Terminal",
+                frame: CGRect(x: .nan, y: 0, width: 100, height: 100),
+                displayID: 1, panes: [])
+            let nanSnap = SessionRestoreSnapshot(id: "nan", name: "坏几何", windows: [nanWindow],
+                                                 launchCommand: nil)
+            sut.upsert(nanSnap)
+            check("srsIO: NaN 几何 encode 失败 → 放弃落盘且表不变",
+                  sut.snapshots().map(\.id) == ["s2"])
         }
     }
 }

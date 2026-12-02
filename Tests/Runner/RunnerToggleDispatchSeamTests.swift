@@ -181,7 +181,13 @@ extension RunnerHarness {
         }
 
         // 9) 生产依赖组装可构建（闭包体内真实动作不在 CI 触发）。
-        _ = WindowManager.productionToggleDispatchEnvironment(for: manager)
+        let prodDispatch = WindowManager.productionToggleDispatchEnvironment(for: manager)
         check("toggleDispatch: 生产环境工厂可构建", true)
+        // 9′) 生产 setCooldown 闭包体：只写进程内冷却表（windowID 0 不撞真实窗），
+        // 断言后立即清除，不残留到同进程后续域。
+        prodDispatch.setCooldown(0)
+        check("toggleDispatch: 生产 setCooldown 写内存冷却表",
+              MoveCooldownRegistry.shared.isInCooldown(windowID: 0))
+        MoveCooldownRegistry.shared.clearCooldown(windowID: 0)
     }
 }

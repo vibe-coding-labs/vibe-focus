@@ -45,6 +45,26 @@ extension RunnerHarness {
         let fallback = appDelegate.fallbackStatusBarSymbolImage()
         check("appDelegate: fallbackStatusBarSymbolImage 模板图像非 nil",
               fallback != nil)
+
+        // MARK: F. 生产启动预检工厂闭包体（B373 安全子集）：只调只读/仅日志闭包——
+        // 不装信号处理器/AtExit、不写退出日志与崩溃上下文、不激活/终止任何进程、
+        // 不取排他锁、不 spawn 自愈 watcher。
+        do {
+            let env = appDelegate.productionLaunchPreflightEnvironment()
+            env.logSessionStart()
+            env.logBundle()
+            env.logNativeSpaceAvailability()
+            _ = env.findExistingInstance()
+            check("appDelegate: 生产预检 findExistingInstance 只读不崩", true)
+            check("appDelegate: 生产预检 isTerminated(本进程) 为 false",
+                  env.isTerminated(NSRunningApplication.current) == false)
+            env.sleep(0)
+            _ = env.lastExitReason()
+            check("appDelegate: 生产预检 bundlePath 非空", !env.bundlePath().isEmpty)
+            _ = env.axTrusted()
+            check("appDelegate: 生产预检 processIdentifier 为本进程",
+                  env.processIdentifier() == getpid())
+        }
     }
 }
 
