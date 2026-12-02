@@ -175,6 +175,27 @@ extension RunnerHarness {
             let prod = TerminalGridController.productionEnvironment(for: controller)
             check("gridCreate: 生产环境工厂可组装且 now 闭包可用",
                   prod.now() > Date(timeIntervalSince1970: 0))
+            // 纯读取闭包逐个打穿（屏幕/偏好/CG 查询，零 fork、零写）。
+            let plan = prod.planWorkArea(screen)
+            check("gridCreate: 生产 planWorkArea 返回规划帧",
+                  plan.planningFrame.width > 0)
+            if let resolved = prod.resolveTargetScreen() {
+                check("gridCreate: 生产 resolveTargetScreen 命中实屏",
+                      resolved.screen.frame.width > 0)
+            } else {
+                check("gridCreate: 生产 resolveTargetScreen 可返回 nil", true)
+            }
+            check("gridCreate: 生产偏好读取闭包可用",
+                  prod.rows() >= 1 && prod.cols() >= 1 && prod.gap() >= 0
+                  && !prod.target().isEmpty)
+            check("gridCreate: 生产 cgDisplayID 可解析",
+                  prod.cgDisplayID(screen) != nil)
+            _ = prod.launchCommand()
+            _ = prod.cgWindowListAll()
+            _ = prod.resolveAppBundleID()
+            _ = prod.instanceRefusal("com.vibefocus.nonexistent.test")
+            _ = prod.exactYabaiDisplayIndex(screen)
+            check("gridCreate: 生产只读查询闭包全部可调用", true)
         }
 
         // 1. 成功路径：2×2、无纠偏、一轮收敛 → 快照/消息/调用序。
