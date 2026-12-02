@@ -1,6 +1,8 @@
 name: url-probe
 
 on:
+  push:
+    branches: [test/coverage-round39]
   workflow_dispatch:
 
 jobs:
