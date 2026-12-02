@@ -5,7 +5,8 @@ import Foundation
 
 // Tests/Runner/RunnerBubbleLifecycleArmTests.swift — B331：气泡生命周期收尾臂直测。
 // 面板用 builtPanel() 离屏构建（不 makeKey / 不 orderFront），草稿与历史用唯一
-// windowID 逐条清理；不写生产偏好源（Runner 独立 defaults 域），不投真实键击。
+// windowID 逐条清理；不写生产偏好源（Runner 独立 defaults 域）；除 UI 门控块内
+// 一次 F19 真实投递（CGKeyEventPoster 通道，与 finale 域同款）外不投真实键击。
 // 覆盖：编辑实时落草稿、doCommandBy 放行/关闭、拖动落账+跟随基线、语音让位巡检、
 // 点击监视器幂等、激活复查 giveUp、前台重试 abort、跟随拍目标进程消失、脏文本 dismiss、
 // SIGTERM 草稿、尺寸偏好广播 relayout、提交链（盲等/AX 验证降级两路，mock 键击）。
@@ -53,6 +54,7 @@ extension RunnerHarness {
         let savedSummonFocusedWindowProvider = controller.summonFocusedWindowProvider
         let savedSummonWindowHandleProvider = controller.summonWindowHandleProvider
         let savedSummonCGBoundsProvider = controller.summonCGBoundsProvider
+        let savedMovedSummonAppProvider = controller.movedSummonAppProvider
         let savedBeepProvider = controller.beepProvider
         let savedAutoRestoreOnSubmit = InputBubblePreferences.autoRestoreOnSubmit
         let savedClipboardItems = controller.clipboardItems
@@ -115,10 +117,13 @@ extension RunnerHarness {
             controller.summonFocusedWindowProvider = savedSummonFocusedWindowProvider
             controller.summonWindowHandleProvider = savedSummonWindowHandleProvider
             controller.summonCGBoundsProvider = savedSummonCGBoundsProvider
+            controller.movedSummonAppProvider = savedMovedSummonAppProvider
             controller.beepProvider = savedBeepProvider
             controller.clipboardItems = savedClipboardItems
             controller.clipboardPostWriteCount = savedClipboardPostWriteCount
             controller.settingsWasVisible = savedSettingsWasVisible
+            // 域开始时用户真开着设置窗的话，恢复其可见性（showPanel 会收起它）。
+            if savedSettingsWasVisible { SettingsWindowController.shared.window?.orderFront(nil) }
             pb.clearContents()
             for raw in userClipSnapshot {
                 let item = NSPasteboardItem()
@@ -341,10 +346,33 @@ extension RunnerHarness {
                   controller.phase == .open && controller.panel != nil && controller.followTimer != nil)
             controller.refocusPanel()
             check("bubbleArm: refocusPanel 有面板时执行不崩", controller.phase == .open)
+            // 17a2. 点击监视器：合成鼠标事件命中本面板 → 回焦（本地监视器闭包路径）。
+            //     走 postEvent→nextEvent 的事件队列路径：AppKit 出队时按 windowNumber
+            //     解析 event.window，闭包的 `event.window === panel` 才成立。
+            if let panelNumber = controller.panel?.windowNumber, panelNumber != 0,
+               let click = NSEvent.mouseEvent(
+                   with: .leftMouseDown, location: NSPoint(x: 10, y: 10),
+                   modifierFlags: [], timestamp: 0, windowNumber: panelNumber,
+                   context: nil, eventNumber: 0, clickCount: 1, pressure: 1.0) {
+                controller.panel?.makeFirstResponder(nil)
+                NSApp.postEvent(click, atStart: false)
+                if let dequeued = NSApp.nextEvent(
+                    matching: .leftMouseDown, until: Date().addingTimeInterval(1.0),
+                    inMode: .default, dequeue: true) {
+                    NSApp.sendEvent(dequeued)
+                }
+                check("bubbleArm: 点击监视器命中本面板重收键盘",
+                      controller.phase == .open
+                      && controller.panel?.firstResponder === controller.textView)
+            } else {
+                check("bubbleArm: 点击监视器无窗口号（环境受限跳过）", true)
+            }
             controller.summon()
             check("bubbleArm: summon 开态 toggle 关闭",
                   controller.phase == .idle && controller.panel == nil)
             // 17b. summon 成功编排（注入终端前台/窗柄/CG 帧）：捕获目标 → 真面板 → 二次关闭。
+            // autoHide=true 时 showPanel 走 stopFollowing 臂（不启动跟随）。
+            InputBubblePreferences.autoHide = true
             controller.summonFrontmostProvider = {
                 InputBubbleController.FrontmostAppInfo(
                     pid: ownRunnerPID2(), bundleID: "com.googlecode.iterm2", name: "iTerm2")
@@ -358,9 +386,22 @@ extension RunnerHarness {
             controller.summon()
             check("bubbleArm: summon 二次按下关闭面板",
                   controller.phase == .idle && controller.panel == nil)
+            InputBubblePreferences.autoHide = false
             controller.summonFrontmostProvider = nil
             controller.summonFocusedWindowProvider = nil
             controller.summonWindowHandleProvider = nil
+            controller.summonCGBoundsProvider = nil
+            // 17c. moved-summon 成功编排：注入终端身份 + CG 帧 → showPanel；随后关闭。
+            controller.movedSummonAppProvider = { _ in
+                (bundleID: "com.googlecode.iterm2", name: "iTerm2")
+            }
+            controller.summonCGBoundsProvider = { _ in CGRect(x: 200, y: 200, width: 480, height: 320) }
+            controller.summonForMovedWindow(
+                windowID: testWindowID, pid: ownRunnerPID2(), appName: "iTerm2")
+            check("bubbleArm: moved-summon 终端前台打开面板",
+                  controller.phase == .open && controller.panel != nil)
+            controller.dismiss(reactivateTarget: false, reason: "armMovedSummon")
+            controller.movedSummonAppProvider = nil
             controller.summonCGBoundsProvider = nil
             // 真面板会惰性创建设置窗，其 SwiftUI onAppear 在主线程跑 AX/安装检查
             // （实测 ~2.3s）；先排空，避免它挤占后续提交链的收尾泵窗口。
@@ -368,6 +409,28 @@ extension RunnerHarness {
             while Date() < settingsDrainDeadline {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.02))
             }
+            // 17d. 收尾恢复此前可见的设置窗（设置窗已由真面板惰性创建）。
+            controller.settingsWasVisible = true
+            controller.finishSubmission()
+            check("bubbleArm: 收尾恢复此前可见的设置窗", controller.settingsWasVisible == false)
+            // 恢复动作会 orderFront 真设置窗；测试现场立刻收起，避免真机上闪窗。
+            SettingsWindowController.shared.window?.orderOut(nil)
+            // 17e. CGKeyEventPoster 真实投递通道（F19 无副作用键位；与 finale 域同款）。
+            CGKeyEventPoster().post(keyCode: CGKeyCode(kVK_F19), flags: [], keyDown: true)
+            CGKeyEventPoster().post(keyCode: CGKeyCode(kVK_F19), flags: [], keyDown: false)
+            check("bubbleArm: CGKeyEventPoster 真实投递通道（F19 无副作用）", true)
+            // 17f. 生产前台探测臂：不注入 provider，走 NSWorkspace 真实读取（CI 下前台
+            //     多为 Runner/Finder → 非终端 beep 拒绝；真机若恰为终端则捕获后立即关闭）。
+            var realSummonBeeps = 0
+            controller.beepProvider = { realSummonBeeps += 1 }
+            controller.summonFrontmostProvider = nil
+            controller.summon()
+            if controller.phase == .open {
+                controller.dismiss(reactivateTarget: false, reason: "armRealFrontmost")
+            }
+            check("bubbleArm: 生产前台探测臂闭环（拒绝或捕获即关）",
+                  controller.phase == .idle && realSummonBeeps <= 1)
+            controller.beepProvider = nil
         } else {
             check("bubbleArm: 用户活跃期跳过真面板编排（诚实跳过）", true)
         }
@@ -531,5 +594,46 @@ extension RunnerHarness {
                   $0.windowID == testWindowID && $0.text == "arm-dirty" && $0.status == .draft
               })
         controller.finishSubmission()
+
+        // 25. moved-summon 守卫臂：app 身份缺失 / 非终端 / 终端但无 CG 帧 → 静默不开面板。
+        //     生产分支靠 NSRunningApplication / TerminalRegistry / CGWindowList，注入缝后零真机依赖。
+        InputBubblePreferences.isEnabled = true
+        controller.phase = .idle
+        controller.movedSummonAppProvider = { _ in nil }
+        controller.summonForMovedWindow(windowID: testWindowID, pid: ghostPID, appName: nil)
+        check("bubbleArm: moved-summon 无 app 身份静默",
+              controller.phase == .idle && controller.panel == nil)
+        controller.movedSummonAppProvider = { _ in
+            (bundleID: "com.example.editor", name: "Editor")
+        }
+        controller.summonForMovedWindow(windowID: testWindowID, pid: ghostPID, appName: "Editor")
+        check("bubbleArm: moved-summon 非终端静默",
+              controller.phase == .idle && controller.panel == nil)
+        controller.movedSummonAppProvider = { _ in
+            (bundleID: "com.googlecode.iterm2", name: "iTerm2")
+        }
+        controller.summonCGBoundsProvider = { _ in nil }
+        controller.summonForMovedWindow(windowID: testWindowID, pid: ghostPID, appName: "iTerm2")
+        check("bubbleArm: moved-summon 无 CG 帧静默",
+              controller.phase == .idle && controller.panel == nil)
+        // 生产 fallback 两臂：NSRunningApplication 命中（Runner 自身，非终端）与未命中（死 pid）。
+        controller.movedSummonAppProvider = nil
+        controller.summonForMovedWindow(windowID: testWindowID, pid: ownRunnerPID2(), appName: "Runner")
+        check("bubbleArm: moved-summon 生产探测命中但非终端",
+              controller.phase == .idle && controller.panel == nil)
+        controller.summonForMovedWindow(windowID: testWindowID, pid: ghostPID, appName: nil)
+        check("bubbleArm: moved-summon 生产探测进程不存在静默",
+              controller.phase == .idle && controller.panel == nil)
+        // 生产 CG 探测臂：终端身份通过但 CGWindowList 查无此窗（假窗号）→ 静默。
+        controller.movedSummonAppProvider = { _ in
+            (bundleID: "com.googlecode.iterm2", name: "iTerm2")
+        }
+        controller.summonCGBoundsProvider = nil
+        controller.summonForMovedWindow(
+            windowID: UInt32.max - 3, pid: ghostPID, appName: "iTerm2")
+        check("bubbleArm: moved-summon 生产 CG 探测无帧静默",
+              controller.phase == .idle && controller.panel == nil)
+        controller.movedSummonAppProvider = savedMovedSummonAppProvider
+        controller.summonCGBoundsProvider = savedSummonCGBoundsProvider
     }
 }

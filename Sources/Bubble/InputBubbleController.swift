@@ -74,6 +74,10 @@ final class InputBubbleController: NSObject {
     var summonFocusedWindowProvider: ((pid_t) -> AXUIElement?)?
     var summonWindowHandleProvider: ((AXUIElement) -> UInt32?)?
     var summonCGBoundsProvider: ((UInt32) -> CGRect?)?
+    /// B332 定向唤起 app 信息缝：nil = 生产 NSRunningApplication；Runner 注入直测
+    /// 「无 app 身份 / 非终端 / 无 CG 帧」拒绝臂与成功开面板（CG 帧复用
+    /// summonCGBoundsProvider），零真终端依赖。
+    var movedSummonAppProvider: ((pid_t) -> (bundleID: String?, name: String?)?)?
     var beepProvider: (() -> Void)?
 
     /// 设置窗可见性暂存（B133：气泡与设置窗都是本 app key 候选，同屏竞争时设置窗
@@ -270,20 +274,35 @@ final class InputBubbleController: NSObject {
     /// 身份兜底校验（终端判定/窗口还在屏上）通过后复用 showPanel。
     func summonForMovedWindow(windowID: UInt32, pid: pid_t, appName: String?) {
         guard InputBubblePreferences.isEnabled, phase == .idle else { return }
-        guard let app = NSRunningApplication(processIdentifier: pid),
-              TerminalRegistry.isTerminalOrIDEApp(appName: app.localizedName, bundleIdentifier: app.bundleIdentifier) else {
+        let appInfo: (bundleID: String?, name: String?)?
+        if let movedSummonAppProvider {
+            appInfo = movedSummonAppProvider(pid)
+        } else if let app = NSRunningApplication(processIdentifier: pid) {
+            appInfo = (app.bundleIdentifier, app.localizedName)
+        } else {
+            appInfo = nil
+        }
+        guard let appInfo,
+              TerminalRegistry.isTerminalOrIDEApp(
+                  appName: appInfo.name, bundleIdentifier: appInfo.bundleID) else {
             log("[InputBubble] moved-window summon: app not terminal", level: .debug, fields: [
                 "windowID": String(windowID), "pid": String(pid)
             ])
             return
         }
-        guard let cgFrame = cgWindowBounds(for: windowID) else {
+        let cgFrame: CGRect?
+        if let summonCGBoundsProvider {
+            cgFrame = summonCGBoundsProvider(windowID)
+        } else {
+            cgFrame = cgWindowBounds(for: windowID)
+        }
+        guard let cgFrame else {
             log("[InputBubble] moved-window summon: window not onscreen", level: .debug, fields: [
                 "windowID": String(windowID)
             ])
             return
         }
-        let target = Target(pid: pid, bundleID: app.bundleIdentifier, windowID: windowID, title: appName)
+        let target = Target(pid: pid, bundleID: appInfo.bundleID, windowID: windowID, title: appName)
         showPanel(target: target, cgFrame: cgFrame)
         CrashContextRecorder.shared.record("input_bubble_summon_moved windowID=\(windowID) pid=\(pid)")
     }
