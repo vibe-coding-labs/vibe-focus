@@ -38,9 +38,32 @@ func pickFallbackFrontWindow(
     }
 }
 
+/// 兜底解析的宿主依赖缝（B340 覆盖率补齐）：CGWindowList 快照、自身 pid、
+/// 激活策略与运行中 app 元信息可注入。默认 nil → 生产真实实现；Runner 穷尽
+/// 无候选 / 无 bounds / 属主 app 已退出 / 命中四条分支（零真实窗口依赖）。
+struct ToggleFallbackEnvironment {
+    var cgWindowListAll: () -> [CGWindowEntry]
+    var ownPID: () -> pid_t
+    var activationPolicy: (pid_t) -> NSApplication.ActivationPolicy?
+    var runningApp: (pid_t) -> (bundleIdentifier: String?, localizedName: String?)?
+}
+
 // B191：@MainActor 摘除——体内只有 CGWindowList 读 + NSWorkspace 快照读，
 // 无主线程专属依赖；调用者 performToggleCore 已下放 WindowWorkExecutor。
 extension WindowManager {
+
+    /// 生产依赖组装：全部走既有真实实现（行为与缝引入前逐行等价）。
+    static func productionFallbackEnvironment() -> ToggleFallbackEnvironment {
+        ToggleFallbackEnvironment(
+            cgWindowListAll: { cgWindowListAll() },
+            ownPID: { ProcessInfo.processInfo.processIdentifier },
+            activationPolicy: { NSRunningApplication(processIdentifier: $0)?.activationPolicy },
+            runningApp: { pid in
+                guard let app = NSRunningApplication(processIdentifier: pid) else { return nil }
+                return (app.bundleIdentifier, app.localizedName)
+            }
+        )
+    }
 
     /// 无窗口前台兜底解析：`resolveFocusedWindowForToggle` 全空且前台 app 无候选窗口时，
     /// 用 `pickFallbackFrontWindow` 构造 toggle 目标。命中与否都写入 toggleContext
@@ -53,16 +76,18 @@ extension WindowManager {
     ///   但日志已有 fallbackRequested=false 归因。
     func resolveFallbackWindowForToggle(
         cachedMainScreen: NSScreen?,
-        toggleContext: inout [String: String]
+        toggleContext: inout [String: String],
+        environment: ToggleFallbackEnvironment? = nil
     ) -> ToggleWindowResolution? {
+        let env = environment ?? Self.productionFallbackEnvironment()
         toggleContext["fallbackRequested"] = "true"
         let probeStart = Date()
-        let snapshot = cgWindowListAll()
-        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let snapshot = env.cgWindowListAll()
+        let ownPID = env.ownPID()
         guard let entry = pickFallbackFrontWindow(
             snapshot: snapshot,
             ownPID: ownPID,
-            activationPolicyOf: { NSRunningApplication(processIdentifier: $0)?.activationPolicy }
+            activationPolicyOf: { env.activationPolicy($0) }
         ) else {
             toggleContext["fallbackUsed"] = "false"
             toggleContext["fallbackReason"] = "no_regular_window_in_zorder"
@@ -77,7 +102,7 @@ extension WindowManager {
             return nil
         }
         guard let frame = entry.bounds,
-              let app = NSRunningApplication(processIdentifier: entry.ownerPID) else {
+              let app = env.runningApp(entry.ownerPID) else {
             toggleContext["fallbackUsed"] = "false"
             toggleContext["fallbackReason"] = "owner_app_gone"
             return nil
