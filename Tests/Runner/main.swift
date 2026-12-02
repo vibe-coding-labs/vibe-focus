@@ -375,6 +375,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runTerminalDialectTests") { runTerminalDialectTests() }
         runDomain("runSoundVoiceHookTests") { runSoundVoiceHookTests() }
         runDomain("runRegistryStoreTests") { runRegistryStoreTests() }
+        runDomain("runRegistryBindingFallbackTests") { runRegistryBindingFallbackTests() }
         runDomain("runStorePreferenceKVTests") { runStorePreferenceKVTests() }
         runDomain("runCGWindowEntryEdgeTests") { runCGWindowEntryEdgeTests() }
         runDomain("runRegistryPurgeTests") { runRegistryPurgeTests() }
@@ -493,6 +494,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runRemoteResolvedSweepTests") { runRemoteResolvedSweepTests() }
         runDomain("runOverlayQuerySweepTests") { runOverlayQuerySweepTests() }
         runDomain("runOverlayPreferenceRefreshTests") { runOverlayPreferenceRefreshTests() }
+        runDomain("runOverlayGuardTests") { runOverlayGuardTests() }
         runDomain("runOverlaySpaceQuerySeamTests") { runOverlaySpaceQuerySeamTests() }
         runDomain("runOverlaySignalRegisterSeamTests") { runOverlaySignalRegisterSeamTests() }
         runDomain("runSignalNavTailTests") { runSignalNavTailTests() }

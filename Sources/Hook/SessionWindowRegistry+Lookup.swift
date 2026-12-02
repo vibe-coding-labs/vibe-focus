@@ -11,7 +11,13 @@ extension SessionWindowRegistry {
 
     /// 按 sessionID 查找窗口状态（扫描，低频操作）
     /// 优先返回 PID 有效的绑定，避免返回损坏数据
-    func binding(for sessionID: String) -> WindowState? {
+    /// - Parameter isTerminalPID: B368 测试缝：有效/损坏绑定判定注入（默认生产
+    ///   `TerminalRegistry.isTerminalPID`）。CI runner 无终端宿主进程，注入恒真/
+    ///   恒假谓词即可离线直测 DB 兜底「命中有效绑定回填」与「损坏绑定清理」两臂。
+    func binding(
+        for sessionID: String,
+        isTerminalPID: (Int32) -> Bool = TerminalRegistry.isTerminalPID
+    ) -> WindowState? {
         // P-INST-158: sessionID→窗口绑定查找耗时（内存 windowStates.values.filter 扫描 + alias 查 + DB fallback findWindowStateBySession P-INST-68 + 损坏绑定 deleteWindowState；hook UserPromptSubmit/Stop/SessionEnd 路径主查找）。
         #if PERF_INSTRUMENT
         let bfsStart = Date()
@@ -24,7 +30,7 @@ extension SessionWindowRegistry {
         #endif
         // 1. Direct lookup: binding has this sessionID
         let candidates = windowStates.values.filter { $0.sessionID == sessionID }
-        if let valid = candidates.first(where: { TerminalRegistry.isTerminalPID($0.pid) }) {
+        if let valid = candidates.first(where: { isTerminalPID($0.pid) }) {
             return valid
         }
         if let first = candidates.first {
@@ -44,7 +50,7 @@ extension SessionWindowRegistry {
 
         // 3. DB fallback
         if let state = store.findWindowStateBySession(sessionID: sessionID) {
-            if !TerminalRegistry.isTerminalPID(state.pid) {
+            if !isTerminalPID(state.pid) {
                 log("[SessionWindowRegistry] binding(for:) loaded corrupt binding from DB, cleaning up", level: .warn, fields: [
                     "windowID": String(state.windowID),
                     "pid": String(state.pid),
