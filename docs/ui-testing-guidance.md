@@ -197,3 +197,21 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   79 行未覆盖，CI runner 的 AX 授信/前台窗身份守卫所致），不是业务回归。做棘轮
   对比请按文件 delta 判读。`CGKeyEventPoster` 5 行因 finale 域本轮「无 iTerm2
   真实身份」诚实跳过仍计入剩余；B-env 真机通道本轮仍未重跑，如实记为「未跑」。
+- 2026-12-02 第十一轮把跨屏切换周边的分支选择逻辑拆成可注入缝：focus 解析候选
+  （截断/聚焦被拒/未落位/display 缺失）、原子帧跨屏闸门（放行/拒绝）、move-to-main
+  壳编排（成功/失败/回滚/已在上屏）、toggle fallback（无候选/空帧/owner 消失/自身
+  pid 排除/命中/主屏缓存）与网格生产工厂只读闭包。决策分支全部 CLI 直测，真实
+  CGWindowList/AX 写仍归 B-env。
+- **第十一轮终测水位**（run `46803288421`，2026-12-02，`2cef4f8`）：行
+  **88.48%（28668/32399）**、函数 **81.07%（3692/4554）**、0 个零覆盖文件。
+  确定性增量：`+Toggle+FocusResolution` 63→0、`TerminalGridController` 282→20、
+  `CarbonHotKey` 121→9。B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-02 第十二轮把 `WindowManager+Toggle+Routes` 的三个入口从
+  「注入/生产」双份代码改成入口一次解析 `env = environment ?? productionRoutesEnvironment`，
+  删除约 95 行重复分支；注入测试从此执行唯一的实现路径。剩余 19 行全部是生产
+  工厂里四条真实操作闭包体（float/settle、yabai 写帧、主屏管线、单屏落库），
+  归因 B-env。
+- **第十二轮终测水位**（run `46805733243`，2026-12-02，`e2d4d69`）：行
+  **88.81%（28697/32313）**、函数 **80.88%（3705/4581）**。`Toggle+Routes`
+  84→19（+65）；同期 `MoveWindow` 100→60、`WindowManager+Toggle` 74→67 属
+  AX/前台窗守卫的环境抖动，不是业务回归，棘轮对比按文件 delta 判读。

@@ -1162,3 +1162,67 @@ B-env/C5/C7，未新增豁免类别。
 
 
 
+
+## 2026-12-02 覆盖率收口第十一轮（跨屏分支缝 / 网格工厂 smoke）
+
+> 第十轮后跨屏切换周边仍有多处「分支选择逻辑只能靠真机状态撞」的缺口。本轮把
+> focus 解析候选、原子帧跨屏闸门、move-to-main 壳编排、toggle fallback 与网格
+> 生产工厂只读闭包逐个拆成可注入缝，用假 IO 穷尽分支。
+
+### 本轮新增缝与直测域
+
+| 缝/域 | 覆盖分支 |
+|---|---|
+| `WindowManager+Toggle+FocusResolution` 分支缝 | 候选截断/聚焦被拒/未落位/display 缺失各臂 |
+| `AtomicBoundsEnvironment` 跨屏闸门缝 | 跨屏原子写放行/拒绝两路 |
+| `MoveToMainShellEnvironment` 编排缝 | 管线成功/失败/回滚/已在上屏的壳汇总 |
+| `ToggleFallbackEnvironment`（`RunnerToggleFallbackSeamTests`） | 无候选/空帧过滤/owner 消失/自身 pid 排除/命中/主屏缓存 |
+| `ToggleRoutesEnvironment`（`RunnerToggleRoutesSeamTests`） | 三入口路由的分支与生产工厂只读闭包 smoke |
+| 网格生产工厂只读闭包（`RunnerTerminalGridCreateSeamTests`） | `planWorkArea`/偏好读取/`cgDisplayID`/launch/list/bundle 解析 |
+
+### 第十一轮终测水位（run `46803288421`，`2cef4f8`）
+
+- Sources 240 个文件、行 **88.48%（28668/32399）**、函数 **81.07%（3692/4554）**、
+  0 个零覆盖文件。
+- 确定性增量：`WindowManager+Toggle+FocusResolution` 63→**0**、
+  `TerminalGridController` 282→**20**、`CarbonHotKey` 121→**9**。
+- `MoveWindow` 141→141、`Toggle+Routes` 68→84（后者为环境抖动，下一轮被
+  单环境重构消掉）。
+- 气泡两文件维持 `InputBubbleController` 8、`+Submission` 10。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2）；
+上述缝把「决策分支」转成了 CLI 直测，但真实 CGWindowList/AX 写/真实移动的
+生产闭包体仍只能由真机 E2E 覆盖，如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第十二轮（Toggle+Routes 单环境收口）
+
+> 第十一轮 `WindowManager+Toggle+Routes` 的 84 行缺口里，大部分不是生产分支，
+> 而是三个入口各自重复的 `if let environment { ... } else { 生产 }` 双份代码——
+> 注入测试只覆盖前半，后半整段计为未覆盖。本轮改成入口处一次解析
+> `let env = environment ?? productionRoutesEnvironment(...)`，删除全部双份块，
+> 让注入测试直接执行唯一的实现路径。
+
+### 改动与效果
+
+- `WindowManager+Toggle+Routes.swift`：新增
+  `productionRoutesEnvironment(for:operationID:)` 工厂；三个入口统一 `env` 单路径；
+  净删约 95 行重复分支。剩余 19 行全部是生产工厂里四条真实操作闭包体
+  （`floatAndSettle`/`moveFrame`/`moveToMainPipeline`/`saveSingleDisplayRecord`），
+  归因 **B-env**。
+- `RunnerToggleRoutesSeamTests` 增加生产工厂只读闭包 smoke（screens/mainScreen/
+  quartzVisibleFrame/displayID/displayIndex）。
+
+### 第十二轮终测水位（run `46805733243`，`e2d4d69`）
+
+- Sources 240 个文件、行 **88.81%（28697/32313）**、函数 **80.88%（3705/4581）**。
+- 确定性增量：`Toggle+Routes` 84→**19**（+65）；`MoveWindow` 100→60、
+  `WindowManager+Toggle` 74→67 为环境条件臂抖动，不做回归判读。
+- 总行数 +29（28668→28697），其中 Routes 的 +65 被同期 Window/AX 抖动部分抵消；
+  棘轮对比仍按文件 delta 判读。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道。Routes 剩余 19 行即生产工厂真实操作闭包体，
+只能在真机执行移动/落库时覆盖，如实记为「未跑」。
