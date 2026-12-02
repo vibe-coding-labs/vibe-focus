@@ -1674,3 +1674,45 @@ B-env/C5/C7，未新增豁免类别。
 
 本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
 如实记为「未跑」。
+
+## 2026-12-02 覆盖率收口第二十五轮（B364：默认闭包体与关闭门）
+
+> 收口确定性前沿的最后一类：生产默认参数闭包体与显式关闭门。这些代码一直存在，
+> 但既有夹具全部显式注入替代闭包或先开偏好，默认体从未执行。
+> - `RemoteSpoolDrainer.replayDeferred`：hook 关闭时的早退丢弃臂（积压诚实丢弃）。
+> - `FrameConvergence.convergeFramePolling`：省略 `sleep` 参数 + 非收敛输入 →
+>   默认 `usleep` 闭包体真实执行。
+> - `FrameWriteExecutor`：省略 `pollSleep` 参数 → 默认 `usleep` 实现跑完整轮询。
+> - `YabaiEnvironmentProbe.probe`：省略 `fileExists` 参数 → 默认真实文件系统检查。
+> - `frontmostAppDescriptor`：真实 NSWorkspace 直读的形状契约（该函数已被既有
+>   夹具覆盖，本断言只补契约，不新增行）。
+
+### 本轮新增断言
+
+| 域 | 覆盖分支 |
+|---|---|
+| `runSpoolDrainSeamTests` | `replayDeferred` hook 关闭 → 积压丢弃且零回灌调用 |
+| `runRestoreOrchestrationTests` | `convergeFramePolling` 省略 sleep + 非收敛 → 默认 usleep 体 |
+| `runConvergencePipelineTests` | `FrameWriteExecutor` 省略 pollSleep → 默认 usleep 路径可跑 |
+| `runPureSweepATests` | `probe` 省略 fileExists → 默认闭包路径；`frontmostAppDescriptor` 非空 |
+
+### 第二十五轮终测水位（run `46890219927`，`4681fd2`）
+
+- Sources 241 个文件、行 **90.92%（29583/32538）**、函数 **81.23%（3808/4688）**、
+  0 个零覆盖文件。
+- 相对第二十四轮（29555/32538，90.83%）净 **+28 行**，其中确定性 **+7**：
+  `RemoteSpoolDrain` 353→**357**、`FrameConvergence` 111→**112**、
+  `FrameWriteExecutor` 116→**117**、`YabaiEnvironmentProbe` 56→**57**；
+  其余 **+21** 为环境抖动（`WindowManager+Finding` 181→**201** 回弹、
+  `WindowManager+AXRead` 84→**86**、`SpaceController+Yabai` 248→**247**）。
+  `frontmostAppDescriptor` 无行增量（既有夹具已覆盖）。
+- 本轮 27 条 FAIL 均为已知环境性断言（yabai 探测/space 查询/真实终端 comm 的
+  bind149 与 registry 组/pipeline blind/hookDispatch/perf A7），与 B364 断言无关；
+  B364 五条断言在日志中逐条 PASS。
+- 剩余行归因不变：C1–C7 与真实 AX/yabai/iTerm2 通道（B-env）；确定性可测前沿
+  在本轮后已清空，后续轮次以归因复核与抖动监控为主。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
+如实记为「未跑」。

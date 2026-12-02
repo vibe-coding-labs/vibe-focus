@@ -334,3 +334,12 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   相对第二十三轮净 −27 行 = 确定性 +15 行 − 环境抖动 42 行；
   `AuditLogger`、`WindowStateStore+Bindings` 已全文件覆盖。
   剩余均为 C1–C7/B-env；B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-02 第二十五轮（B364）补生产默认闭包体与关闭门：
+  `replayDeferred` hook 关闭早退、`convergeFramePolling` 默认 `usleep` 体（非收敛输入）、
+  `FrameWriteExecutor` 默认 `pollSleep` 全轮询、`YabaiEnvironmentProbe` 默认
+  `fileExists` 闭包，以及 `frontmostAppDescriptor` 形状契约。新增 5 条断言。
+- **第二十五轮终测水位**（run `46890219927`，2026-12-02，`4681fd2`）：行
+  **90.92%（29583/32538）**、函数 **81.23%（3808/4688）**、0 个零覆盖文件。
+  相对第二十四轮净 +28 行 = 确定性 +7 行 + 环境抖动 21 行；
+  确定性可测前沿已清空，后续以归因复核与抖动监控为主。
+  剩余均为 C1–C7/B-env；B-env 真机通道本轮未跑，如实记为「未跑」。
