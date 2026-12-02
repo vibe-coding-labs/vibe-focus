@@ -220,7 +220,7 @@ extension RunnerHarness {
               && store.latest()?.id == "b")
         // B373：NaN 几何 → JSONEncoder 默认策略拒绝非有限浮点 → save 错误臂放弃落盘
         // （不崩溃、不写半份数据），快照表保持原样。
-        let nanCell = TerminalGridCellSnapshot(index: 0, x: .nan, y: 0, width: 100, height: 50,
+        let nanCell = TerminalGridCellSnapshot(index: 0, x: CGFloat.nan, y: 0, width: 100, height: 50,
                                                ttyPath: nil, sessionID: nil, cwd: nil, title: nil)
         store.upsert(TerminalGridSnapshot(id: "nan", name: "坏几何", appBundleID: "com.apple.Terminal",
                                           displayID: 1, displayYabaiIndex: nil, rows: 1, cols: 1,

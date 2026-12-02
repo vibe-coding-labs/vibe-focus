@@ -84,7 +84,7 @@ extension RunnerHarness {
             // 放弃落盘（不崩溃、不写半份数据），表保持 remove 后的现状。
             let nanWindow = SessionWindowSnapshot(
                 appBundleID: "com.apple.Terminal",
-                frame: CGRect(x: .nan, y: 0, width: 100, height: 100),
+                frame: CGRect(x: CGFloat.nan, y: 0, width: 100, height: 100),
                 displayID: 1, panes: [])
             let nanSnap = SessionRestoreSnapshot(id: "nan", name: "坏几何", windows: [nanWindow],
                                                  launchCommand: nil)
