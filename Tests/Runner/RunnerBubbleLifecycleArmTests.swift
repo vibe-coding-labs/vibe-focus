@@ -46,6 +46,7 @@ extension RunnerHarness {
         let savedToggleProvider = controller.submitHasToggleRecordProvider
         let savedKeyPoster = controller.keyEventPoster
         let savedFollowBoundsProvider = controller.followWindowBoundsProvider
+        let savedVoiceBubblePresentProvider = controller.voiceBubblePresentProvider
         let savedScreenTextProvider = controller.submitScreenTextProvider
         let savedOnMainScreenProvider = controller.submitWindowOnMainScreenProvider
         let savedSummonFrontmostProvider = controller.summonFrontmostProvider
@@ -107,6 +108,7 @@ extension RunnerHarness {
             controller.submitHasToggleRecordProvider = savedToggleProvider
             controller.keyEventPoster = savedKeyPoster
             controller.followWindowBoundsProvider = savedFollowBoundsProvider
+            controller.voiceBubblePresentProvider = savedVoiceBubblePresentProvider
             controller.submitScreenTextProvider = savedScreenTextProvider
             controller.submitWindowOnMainScreenProvider = savedOnMainScreenProvider
             controller.summonFrontmostProvider = savedSummonFrontmostProvider
@@ -168,7 +170,14 @@ extension RunnerHarness {
               InputBubblePreferences.userPlacedOrigin == panel3.frame.origin
               && controller.followBubbleOrigin == panel3.frame.origin)
 
-        // 4. 语音让位巡检：两次调用覆盖 restore/none（或 yield），状态位与层级恒一致。
+        // 4. 语音让位巡检：注入「录音气泡在屏」走 yield 降层臂，再走 restore/none 臂；
+        //    状态位与层级恒一致。
+        controller.voiceBubblePresentProvider = { true }
+        controller.voiceYielded = false
+        controller.updateVoiceYield()
+        check("bubbleArm: voiceYield 录音气泡在屏 → 降层让位",
+              controller.voiceYielded && panel3.level == .floating)
+        controller.voiceBubblePresentProvider = nil
         controller.voiceYielded = true
         controller.updateVoiceYield()
         controller.voiceYielded = false
@@ -474,10 +483,13 @@ extension RunnerHarness {
         controller.summon()
         check("bubbleArm: 终端无聚焦窗 beep 拒绝", beepCount == 3 && controller.phase == .idle)
         controller.summonFocusedWindowProvider = { _ in AXUIElementCreateSystemWide() }
+        controller.summonWindowHandleProvider = { _ in nil }
+        controller.summon()
+        check("bubbleArm: 终端窗无窗柄 beep 拒绝", beepCount == 4 && controller.phase == .idle)
         controller.summonWindowHandleProvider = { _ in testWindowID }
         controller.summonCGBoundsProvider = { _ in nil }
         controller.summon()
-        check("bubbleArm: 终端窗无 CG 帧 beep 拒绝", beepCount == 4 && controller.phase == .idle)
+        check("bubbleArm: 终端窗无 CG 帧 beep 拒绝", beepCount == 5 && controller.phase == .idle)
         controller.summonFrontmostProvider = savedSummonFrontmostProvider
         controller.summonFocusedWindowProvider = savedSummonFocusedWindowProvider
         controller.summonWindowHandleProvider = savedSummonWindowHandleProvider

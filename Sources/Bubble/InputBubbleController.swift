@@ -51,6 +51,10 @@ final class InputBubbleController: NSObject {
     /// 直测「保偏移平移 / 夹屏 / 基线推进 / 语音巡检节拍」编排，零真窗口依赖。
     var followWindowBoundsProvider: ((UInt32) -> CGRect?)?
 
+    /// B331 语音气泡判定缝：nil = 生产 CGWindowList 全表扫描；Runner 注入直测
+    /// 「录音气泡在屏 → 降层让位 / 消失 → 恢复层级」两臂，零真实录音气泡依赖。
+    var voiceBubblePresentProvider: (() -> Bool)?
+
     /// B331 粘贴落地验证读缝：nil = 生产 AX 屏文本读取（后台串行队列）；
     /// Runner 注入屏文本直测「验证通过发 Return / 未上屏重试」两臂，零真终端依赖。
     var submitScreenTextProvider: (@Sendable (AXUIElement) -> String)?
@@ -485,7 +489,8 @@ final class InputBubbleController: NSObject {
     /// 现仅 B186 yield 巡检在用。不筛 layer：LazyTyper 录音气泡实测 layer=5
     /// （floating 域），按 owner+尺寸识别。
     func voiceBubblePresentNow() -> Bool {
-        cgWindowListAll().contains { entry in
+        if let voiceBubblePresentProvider { return voiceBubblePresentProvider() }
+        return cgWindowListAll().contains { entry in
             entry.isOnScreen
                 && InputBubbleLayout.isVoiceBubbleWindow(
                     ownerName: entry.ownerName,
