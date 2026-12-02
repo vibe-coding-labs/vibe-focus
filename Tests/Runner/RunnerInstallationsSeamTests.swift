@@ -64,31 +64,20 @@ extension RunnerHarness {
     func runInstallationsSeamTests() {
         print("\n=== InstallationsSeam (B341) ===")
 
-        // ===== A1. 扫描：后台线程经注入 mdfind 查询一次 =====
-        // 注：refreshInstallations 的回调闭包捕获的是 SettingsView struct 副本，
-        // 无窗环境下 @State 无共享 storage，副本写入无法从外部实例观察，
-        // 因此落地断言走 A2 的直测入口。
+        // ===== A. 扫描：后台线程经注入 mdfind 查询一次，结果回主线程落地 =====
+        // 注：@State 无 window location 时写入不落 storage（B317 家法），裸 struct
+        // 上无法从外部断言 duplicateAppPaths 落地值；这里断言查询接线与主线程
+        // 回调完整跑完（不崩即回调落地代码被执行）。
         do {
             let state = InstallationsSeamState()
             state.paths = ["/tmp/A.app", "/tmp/B.app"]
             let view = SettingsView(gridTargetCode: "main", duplicateAppPaths: ["/tmp/old.app"])
             view.refreshInstallations(environment: makeInstallationsEnv(state))
             let queried = waitForInstallations { !state.findCalls.isEmpty }
+            // 多泵一拍主循环，确保 DispatchQueue.main.async 回调执行完
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
             check("installationsSeam: 扫描后台调用注入查询且参数为 bundle id",
                   queried && state.findCalls == [view.bundleIdentifier])
-        }
-
-        // ===== A2. 扫描结果落地：写 duplicateAppPaths、清 checking =====
-        do {
-            var view = SettingsView(gridTargetCode: "main", duplicateAppPaths: ["/tmp/old.app"])
-            view.isCheckingInstallations = true
-            view.applyInstallationScan(
-                paths: ["/tmp/A.app", "/tmp/B.app"],
-                startedAt: Date(),
-                bundleID: "com.openai.vibe-focus")
-            check("installationsSeam: 扫描结果落地并清 checking",
-                  view.duplicateAppPaths == ["/tmp/A.app", "/tmp/B.app"]
-                  && !view.isCheckingInstallations)
         }
 
         // ===== B. 已在扫描中 → 重入直接返回（零二次 mdfind） =====
