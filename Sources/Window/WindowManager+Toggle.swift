@@ -258,17 +258,91 @@ extension WindowManager {
         // coreOpMs：核心操作（restore / moveToMain / moveStuck）净耗时，与 snapshotMs/ctxMs（决策前置）区分。
         // 路由 = route 唯一映射（见上方 route 注释与 ToggleRouteTests 分支穷尽锁定）。
         let coreOpStart = Date()
+        // B344：四路分发提取为可注入方法（见 dispatchToggleRoute），生产路径
+        // environment=nil 走真实动作，行为与提取前逐行等价。
+        dispatchToggleRoute(
+            route: route,
+            operationID: op,
+            triggerSource: triggerSource,
+            resolvedWindowID: resolvedWindowID,
+            resolvedIdentity: resolvedIdentity,
+            resolvedWindowAX: resolvedWindowAX,
+            windowFrame: resolution.windowFrame,
+            windowIDField: toggleContext["windowID"] ?? "nil"
+        )
+        let coreOpMs = elapsedMilliseconds(since: coreOpStart)
+        return ToggleCoreOutcome(mode: mode, coreOpMs: coreOpMs, context: toggleContext)
+    }
+}
+
+// MARK: - 四路分发缝（B344 覆盖率补齐）
+
+/// toggle 核心四路动作与两个副作用的宿主依赖缝：restore / stuck 解堵 /
+/// 移主屏 / 单屏最大化，以及冷却登记与审计落账全部可注入。
+/// 默认 nil → `productionToggleDispatchEnvironment` 调真实实现（逐行等价）；
+/// Runner 注入记录假实现直测分发编排（零真实窗口移动、零生产审计库写入）。
+struct ToggleDispatchEnvironment {
+    var restore: (String, String, UInt32?) -> Void
+    var moveStuck: (String, String, UInt32?) -> Void
+    var moveToMain: (String, String, WindowIdentity?, AXUIElement?, CGRect?) -> Void
+    var maximize: (String, String, WindowIdentity?, CGRect?) -> Void
+    var setCooldown: (UInt32) -> Void
+    var recordAudit: (String, UInt32, [String: String]) -> Void
+}
+
+extension WindowManager {
+    /// 生产依赖组装：全部走既有真实实现（行为与缝引入前逐行等价）。
+    static func productionToggleDispatchEnvironment(
+        for manager: WindowManager
+    ) -> ToggleDispatchEnvironment {
+        ToggleDispatchEnvironment(
+            restore: { op, src, wid in
+                manager.restore(operationID: op, triggerSource: src, windowID: wid)
+            },
+            moveStuck: { op, src, wid in
+                manager.moveStuckWindowToSecondaryScreen(
+                    operationID: op, triggerSource: src, windowID: wid)
+            },
+            moveToMain: { op, src, identity, ax, frame in
+                manager.moveToMainScreen(
+                    operationID: op, triggerSource: src, knownIdentity: identity,
+                    knownWindowAX: ax, knownOrigFrame: frame)
+            },
+            maximize: { op, src, identity, frame in
+                manager.maximizeFocusedWindowOnSingleDisplay(
+                    operationID: op, triggerSource: src, knownIdentity: identity,
+                    knownOrigFrame: frame)
+            },
+            setCooldown: { MoveCooldownRegistry.shared.setCooldown(windowID: $0) },
+            recordAudit: { eventType, wid, details in
+                AuditLogger.shared.record(eventType: eventType, windowID: wid, details: details)
+            }
+        )
+    }
+
+    /// 按 route 分发到四路动作。windowIDField 仅用于日志字段（保持与
+    /// toggleContext 同源），不影响分发语义。
+    nonisolated func dispatchToggleRoute(
+        route: ToggleRoute,
+        operationID op: String,
+        triggerSource: String,
+        resolvedWindowID: UInt32?,
+        resolvedIdentity: WindowIdentity?,
+        resolvedWindowAX: AXUIElement?,
+        windowFrame: CGRect?,
+        windowIDField: String,
+        environment: ToggleDispatchEnvironment? = nil
+    ) {
+        let env = environment ?? Self.productionToggleDispatchEnvironment(for: self)
         switch route {
         case .restore:
-            restore(operationID: op, triggerSource: triggerSource, windowID: resolvedWindowID)
+            env.restore(op, triggerSource, resolvedWindowID)
             // 设置冷却期：防止 Stop 事件立即把刚恢复的窗口再次拉到主屏
             if let winID = resolvedWindowID {
-                MoveCooldownRegistry.shared.setCooldown(windowID: winID)
-                AuditLogger.shared.record(
-                    eventType: "toggle_restore",
-                    windowID: winID,
-                    details: ["mode": "restore", "source": triggerSource]
-                )
+                env.setCooldown(winID)
+                env.recordAudit(
+                    "toggle_restore", winID,
+                    ["mode": "restore", "source": triggerSource])
             }
         case .moveSecondaryStuck:
             // Window is on main screen but has no valid toggle record → stuck state.
@@ -276,30 +350,20 @@ extension WindowManager {
             log(
                 "[WindowManager] toggle: window stuck on main screen with no toggle record, moving to secondary",
                 level: .info,
-                fields: ["op": op, "windowID": toggleContext["windowID"] ?? "nil"]
+                fields: ["op": op, "windowID": windowIDField]
             )
-            moveStuckWindowToSecondaryScreen(operationID: op, triggerSource: triggerSource, windowID: resolvedWindowID)
+            env.moveStuck(op, triggerSource, resolvedWindowID)
             if let winID = resolvedWindowID {
-                AuditLogger.shared.record(
-                    eventType: "toggle_move_to_secondary",
-                    windowID: winID,
-                    details: ["mode": "move_to_secondary_stuck", "source": triggerSource]
-                )
+                env.recordAudit(
+                    "toggle_move_to_secondary", winID,
+                    ["mode": "move_to_secondary_stuck", "source": triggerSource])
             }
         case .moveToMain:
-            moveToMainScreen(
-                operationID: op,
-                triggerSource: triggerSource,
-                knownIdentity: resolvedIdentity,
-                knownWindowAX: resolvedWindowAX,
-                knownOrigFrame: resolution.windowFrame
-            )
+            env.moveToMain(op, triggerSource, resolvedIdentity, resolvedWindowAX, windowFrame)
             if let winID = resolvedWindowID {
-                AuditLogger.shared.record(
-                    eventType: "toggle_move_to_main",
-                    windowID: winID,
-                    details: ["mode": "move_to_main", "source": triggerSource]
-                )
+                env.recordAudit(
+                    "toggle_move_to_main", winID,
+                    ["mode": "move_to_main", "source": triggerSource])
             }
         case .singleDisplayMaximize:
             // 单屏机无跨屏可去：同屏最大化（有有效 record 的窗口在 .restore 分支
@@ -308,23 +372,14 @@ extension WindowManager {
             log(
                 "[WindowManager] toggle: single display, maximizing focused window in place",
                 level: .info,
-                fields: ["op": op, "windowID": toggleContext["windowID"] ?? "nil"]
+                fields: ["op": op, "windowID": windowIDField]
             )
-            maximizeFocusedWindowOnSingleDisplay(
-                operationID: op,
-                triggerSource: triggerSource,
-                knownIdentity: resolvedIdentity,
-                knownOrigFrame: resolution.windowFrame
-            )
+            env.maximize(op, triggerSource, resolvedIdentity, windowFrame)
             if let winID = resolvedWindowID {
-                AuditLogger.shared.record(
-                    eventType: "toggle_single_display_maximize",
-                    windowID: winID,
-                    details: ["mode": "single_display_maximize", "source": triggerSource]
-                )
+                env.recordAudit(
+                    "toggle_single_display_maximize", winID,
+                    ["mode": "single_display_maximize", "source": triggerSource])
             }
         }
-        let coreOpMs = elapsedMilliseconds(since: coreOpStart)
-        return ToggleCoreOutcome(mode: mode, coreOpMs: coreOpMs, context: toggleContext)
     }
 }
