@@ -119,6 +119,35 @@ extension RunnerHarness {
             let (rows, _, _) = auditQuery(memdb, "SELECT COUNT(*), NULL, NULL FROM window_audit_log")
             check("audit: 并发轰炸 \(total) 事件零丢失（快照+清空须同一临界区）", rows == total)
         }
+
+        // ===== B363: insertEventSync step 失败臂 =====
+        // 预建同名表（标准列 + 多一列 req NOT NULL）：prepare 通过、step 约束失败，
+        // 记日志后安全返回、零落行。
+        do {
+            let dir = NSTemporaryDirectory() + "ut100-audit-stepfail-\(UUID().uuidString)"
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(atPath: dir) }
+            let store = WindowStateStore(dbPath: dir + "/audit.db")
+            if let db = store.db {
+                sqlite3_exec(db, """
+                    CREATE TABLE window_audit_log (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        event_type TEXT NOT NULL,
+                        window_id INTEGER NOT NULL,
+                        pid INTEGER,
+                        session_id TEXT,
+                        details TEXT,
+                        created_at REAL NOT NULL,
+                        req TEXT NOT NULL
+                    );
+                    """, nil, nil, nil)
+            }
+            let logger = AuditLogger(db: store.db)
+            logger.record(eventType: "step_fail", windowID: 7)
+            logger.flushPendingEvents()
+            let (rows, _, _) = auditQuery(store.db, "SELECT COUNT(*), NULL, NULL FROM window_audit_log")
+            check("audit B363: step 约束失败 → 记日志安全返回且零落行", rows == 0)
+        }
     }
 }
 

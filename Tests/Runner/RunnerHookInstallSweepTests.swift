@@ -18,6 +18,70 @@ extension RunnerHarness {
         runRestoreModelStats()
         runCGWindowAndToggleGuards()
         runCodexHookDocumentTransforms()
+        runHookWriteFailureArms()
+    }
+
+    // MARK: - B363 写入失败臂：helper 脚本目录/写入、Claude 安装与卸载、Codex 卸载
+
+    private func runHookWriteFailureArms() {
+        let dir = NSTemporaryDirectory() + "ut100-hookwrite-\(UUID().uuidString)"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer {
+            // 只读目录先恢复权限再删，避免残留
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir + "/ro")
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir + "/ro2")
+            try? FileManager.default.removeItem(atPath: dir)
+        }
+
+        // A. helper 脚本：父目录不可创建（/dev/null 下）→ 明示失败
+        let a = ClaudeHookPreferences.installHelperScript(
+            content: "#!/bin/sh\n", to: "/dev/null/ut100-b363/hook-forwarder.sh")
+        check("hookWrite A1: helper 脚本目录不可创建 → 明示失败",
+              !a.0 && a.1.contains("无法创建目录"))
+
+        // B. helper 脚本：写入路径是目录 → 原子写失败
+        try? FileManager.default.createDirectory(atPath: dir + "/as-dir", withIntermediateDirectories: true)
+        let b = ClaudeHookPreferences.installHelperScript(
+            content: "#!/bin/sh\n", to: dir + "/as-dir")
+        check("hookWrite B1: helper 脚本写入失败 → 明示失败",
+              !b.0 && b.1.contains("安装辅助脚本失败"))
+
+        // C. Claude 安装：home 是普通文件 → 辅助脚本目录创建失败，安装早退
+        let homeFile = dir + "/home-is-file"
+        try? Data("x".utf8).write(to: URL(fileURLWithPath: homeFile))
+        let c = ClaudeHookPreferences.installHookToClaudeSettings(home: homeFile)
+        check("hookWrite C1: home 非目录 → 辅助脚本安装失败早退",
+              !c.0 && c.1.contains("无法创建目录"))
+
+        // D. Claude 卸载：父目录只读 → 原子写失败
+        let ro = dir + "/ro"
+        try? FileManager.default.createDirectory(atPath: ro, withIntermediateDirectories: true)
+        let claudePath = ro + "/settings.json"
+        let seed = try? JSONSerialization.data(withJSONObject: [
+            "hooks": ["Stop": [["matcher": "", "hooks": [
+                ["type": "command", "command": "bash \"/tmp/x.sh\""]]]]],
+            "model": "opus",
+        ], options: [.sortedKeys])
+        try? seed?.write(to: URL(fileURLWithPath: claudePath))
+        try? FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: ro)
+        let d = ClaudeHookPreferences.uninstallHookFromClaudeSettings(
+            at: claudePath, removesHelpers: false)
+        check("hookWrite D1: 只读父目录 → Claude 卸载写入失败明示", !d.0 && d.1.contains("写入失败"))
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: ro)
+
+        // E. Codex 卸载：父目录只读 → 原子写失败
+        let ro2 = dir + "/ro2"
+        try? FileManager.default.createDirectory(atPath: ro2, withIntermediateDirectories: true)
+        let codexPath = ro2 + "/hooks.json"
+        let codexSeed = try? JSONSerialization.data(withJSONObject: [
+            "hooks": ["Stop": [["matcher": "", "hooks": [
+                ["type": "command", "command": "bash \"/tmp/x.sh\""]]]]],
+        ], options: [.sortedKeys])
+        try? codexSeed?.write(to: URL(fileURLWithPath: codexPath))
+        try? FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: ro2)
+        let e = CodexHookPreferences.uninstallHookFromCodexSettings(at: codexPath)
+        check("hookWrite E1: 只读父目录 → Codex 卸载写入失败明示", !e.0 && e.1.contains("写入失败"))
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: ro2)
     }
 
     // MARK: - Codex hooks.json 纯变换（B130 双形状安装/卸载）

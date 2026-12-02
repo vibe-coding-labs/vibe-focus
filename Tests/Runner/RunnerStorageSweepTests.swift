@@ -149,6 +149,47 @@ extension RunnerHarness {
                 check("bind F1: /dev/null 路径 sqlite 打开未失败（环境相关，跳过断言）", true)
             }
         }
+
+        // G. saveWindowState step 失败臂（B363）：列齐全 + CHECK(pid<0)，
+        //    prepare 通过、step 约束失败 → 记日志返回，零落行。
+        do {
+            let dir = NSTemporaryDirectory() + "ut100-bind-stepfail-\(UUID().uuidString)"
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(atPath: dir) }
+            let store = WindowStateStore(dbPath: dir + "/stepfail.db")
+            guard let db = store.db else {
+                check("bind G0: step 失败夹具库可开（前置）", false)
+                return
+            }
+            sqlite3_exec(db, "DROP TABLE IF EXISTS windows;", nil, nil, nil)
+            sqlite3_exec(db, """
+                CREATE TABLE windows (
+                    window_id INTEGER PRIMARY KEY, pid INTEGER, tty TEXT,
+                    ax_window_number INTEGER, app_name TEXT, bundle_id TEXT, title TEXT,
+                    term_session_id TEXT, iterm_session_id TEXT, kitty_window_id TEXT,
+                    wezterm_pane TEXT, env_window_id TEXT, session_id TEXT, cwd TEXT, model TEXT,
+                    orig_x REAL, orig_y REAL, orig_w REAL, orig_h REAL,
+                    target_x REAL, target_y REAL, target_w REAL, target_h REAL,
+                    source_space INTEGER, source_display INTEGER, source_yabai_disp INTEGER,
+                    source_disp_space INTEGER, target_display INTEGER, toggle_reason TEXT,
+                    toggled_at REAL, is_completed INTEGER, created_at REAL, updated_at REAL,
+                    completed_at REAL,
+                    CHECK(pid < 0)
+                );
+                """, nil, nil, nil)
+            store.saveWindowState(WindowState(
+                windowID: 801, pid: 1, tty: nil, axWindowNumber: nil, appName: "T",
+                bundleIdentifier: "b", title: "t", termSessionID: nil, itermSessionID: nil,
+                sessionID: "s", bindingType: .local, isCompleted: false,
+                createdAt: Date(), updatedAt: Date()))
+            var stmt: OpaquePointer?
+            var rows = -1
+            if sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM windows;", -1, &stmt, nil) == SQLITE_OK {
+                if sqlite3_step(stmt) == SQLITE_ROW { rows = Int(sqlite3_column_int64(stmt, 0)) }
+                sqlite3_finalize(stmt)
+            }
+            check("bind G1: step 约束失败 → 记日志安全返回且零落行", rows == 0)
+        }
     }
 
     // MARK: - PerfMonitor 实例域：section 栈/计数器/measure/journal（不启动心跳线程）
