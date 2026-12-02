@@ -167,9 +167,17 @@ extension RunnerHarness {
         controller.settleActivationKeyboard(elapsedMs: InputBubbleTiming.activationBudgetMs + 1)
         check("bubbleArm: 激活预算耗尽 giveUp 不改状态", controller.phase == .open)
 
-        // 7. 前台未到位逐拍重试 → 预算耗尽 abort（目标 pid 为幽灵，activate 零副作用）。
-        controller.submitFrontmostPIDProvider = { ownRunnerPID2() }
+        // 7. 前台未到位 → 逐拍重试；第二拍命中后注入收尾（mock 键击，零真实 HID；
+        //    不走 abort 臂，避免 C4 beep 打扰真机）。
+        let retryMock = ArmKeyEventPoster()
+        controller.keyEventPoster = retryMock
+        var frontmostCalls = 0
+        controller.submitFrontmostPIDProvider = {
+            frontmostCalls += 1
+            return frontmostCalls == 1 ? ownRunnerPID2() : ghostPID
+        }
         controller.submitFocusedWindowHandleProvider = { testWindowID }
+        controller.submitHasToggleRecordProvider = { false }
         controller.phase = .submitting
         controller.waitFrontmostAndInject(
             target: InputBubbleController.Target(
@@ -180,7 +188,8 @@ extension RunnerHarness {
         )
         let retryDeadline = Date().addingTimeInterval(1.0)
         while Date() < retryDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
-        check("bubbleArm: 前台重试预算耗尽 abort 收尾", controller.phase == .idle)
+        check("bubbleArm: 前台重试命中后注入收尾（Return 恰一次）",
+              controller.phase == .idle && retryMock.returnKeyCount == 1)
 
         // 8. 跟随拍：目标进程消失 → 关闭气泡（同时覆盖 0.2s 定时器闭包）。
         _ = makeOpenBubble(windowID: testWindowID, pid: ghostPID)
