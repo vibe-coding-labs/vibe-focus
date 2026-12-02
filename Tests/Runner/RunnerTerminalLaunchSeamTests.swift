@@ -111,5 +111,23 @@ extension RunnerHarness {
               run() == false && state.openCalls == 1
               && state.sleeps == TerminalAutomationScript.terminalLaunchRetryDelaysNanos
               && state.instancesCalls == TerminalAutomationScript.terminalLaunchRetryDelaysNanos.count + 1)
+
+        // F. 生产环境工厂（environment nil）实跑（B373）：不存在的 bundle →
+        // 进程表实例空表 + LS 解析不到应用 → 放行且不拉起（只读扫描，零 fork 拉起）。
+        let prodBox = SendableBox<Bool>()
+        let prodSem = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            prodBox.value = await TerminalGridController.shared.ensureTerminalRunning(
+                appBundleID: "com.vibefocus.b373.no-such-terminal",
+                op: "ut-launch-prod", environment: nil)
+            prodSem.signal()
+        }
+        let prodDeadline = Date().addingTimeInterval(15)
+        while Date() < prodDeadline {
+            if prodSem.wait(timeout: .now() + 0.05) == .success { break }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        check("terminalLaunch F: 生产环境不存在 bundle 放行且不拉起",
+              prodBox.value == true)
     }
 }

@@ -196,6 +196,13 @@ extension RunnerHarness {
             _ = prod.instanceRefusal("com.vibefocus.nonexistent.test")
             _ = prod.exactYabaiDisplayIndex(screen)
             check("gridCreate: 生产只读查询闭包全部可调用", true)
+
+            // 0′. 生产异步闭包体（B373）：零时长睡眠 + 可见工作区探测
+            //（yabai 查询失败 → nil 降级；只读 fork，零窗口动作）。
+            _ = runMainActorWait { await prod.sleepNanos(0) }
+            check("gridCreate: 生产 sleepNanos 零时长可调用", true)
+            let spaceResult = runMainActorWait { await prod.activeSpaceIndex(screen) }
+            check("gridCreate: 生产 activeSpaceIndex 异步探测完成", spaceResult != nil)
         }
 
         // 1. 成功路径：2×2、无纠偏、一轮收敛 → 快照/消息/调用序。

@@ -244,5 +244,10 @@ extension RunnerHarness {
         let sharedDirect = wm.shouldRestoreCurrentWindow(windowID: nil, store: ToggleEngine.shared)
         let sharedWrapper = wm.shouldRestoreCurrentWindow()
         check("toggleDecide: 无参包装与 ToggleEngine.shared 直调一致", sharedWrapper == sharedDirect)
+
+        // B373：yabaiKnows 只读判定（当前无生产调用方）——幻影窗 ID 必为 false；
+        // 查询失败/窗口不存在都是合法 false，不产生任何窗口动作。
+        check("toggleDecide: yabaiKnows 幻影窗 false",
+              wm.yabaiKnows(windowID: 0xB373_0001) == false)
     }
 }
