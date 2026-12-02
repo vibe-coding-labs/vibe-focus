@@ -71,6 +71,9 @@ extension RunnerHarness {
                 check("termCtx: Dock PID 窗口扫描贯通（列表或空均不炸）",
                       windows.allSatisfy { $0.pid == dockPID || $0.pid == 0 })
             }
+            // 幽灵 PID：NSRunningApplication 解析失败 → ps -o comm= 兜底命名（B366）
+            let ghostWindows = wm.findWindowsForPID(999_999)
+            check("termCtx: 幽灵 PID 走 ps 兜底命名且无匹配窗口", ghostWindows.isEmpty)
         }
     }
 }
