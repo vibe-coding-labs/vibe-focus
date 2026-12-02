@@ -383,3 +383,13 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   相对第二十八轮净 +47 行 = 确定性 +15 行 + 环境抖动 32 行；函数净 −3
   （确定性 +1 − 抖动 4）；B368 八条断言在全量 run 中逐条 PASS，27 条 FAIL
   与上轮逐条同集。剩余均为 C1–C7/B-env；B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-03 第三十轮（B369）补浮层刷新 fast path 编排：`refreshSpaceIndices`
+  加 `environment` 注入缝（贯通全量/焦点/分屏查询），fast path 单次全量查询、
+  按 display 分组回写、屏数不符补窗熔断、force 清缓存；新域
+  `runOverlayRefreshOrchestrationTests` 6 条断言。
+- **第三十轮终测水位**（run `46935128015`，2026-12-03，`78bbdb8`）：行
+  **91.15%（29661/32540）**、函数 **81.47%（3820/4689）**、0 个零覆盖文件。
+  相对第二十九轮净 +6 行 = 确定性 +29 行 − 环境抖动 23 行；函数净 +9
+  （确定性 +5 + 抖动 4）；B369 六条断言在全量 run 中逐条 PASS，25 条 FAIL
+  均为已归因环境性断言。剩余以 C1–C7/B-env 为主；B-env 真机通道本轮未跑，
+  如实记为「未跑」。

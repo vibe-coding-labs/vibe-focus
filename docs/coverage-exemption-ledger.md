@@ -1915,3 +1915,49 @@ B-env/C5/C7，未新增豁免类别。
 
 本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
 如实记为「未跑」。
+
+## 2026-12-03 覆盖率收口第三十轮（B369：浮层刷新 fast path 编排）
+
+> 第二十九轮后复核，`refreshSpaceIndices` 的 fast path 与结果回写编排整体零覆盖
+> （`SpaceQueryEnvironment` 缝此前只服务 SpaceQuery 层）。本轮把 environment
+> 贯通到编排层：`refreshSpaceIndices(force:environment:)` 新增注入缝（默认 nil =
+> 生产），线程化到 `queryAllSpacesSnapshotAsync` / `queryFocusedSpaceIndexAsync` /
+> `getPerScreenSpaceIndexAsync`；`SpaceQueryEnvironment` 收紧为严格 `Sendable`
+> （闭包 `@Sendable`），因为 environment 会被送进 fallback 的 task group 子任务
+> （Swift 6 零警告门禁要求）。
+
+### 本轮新增断言
+
+| 域 | 覆盖分支 |
+|---|---|
+| `runOverlayRefreshOrchestrationTests`（新域） | 禁用门/挂起门早退、fast path 单次全量查询、按 display 分组回写 displayIndex+spaceIndex、屏数不符补窗走熔断、force 清缓存后继续刷新（6 条） |
+
+构造约束：注入假 yabai 结果（零 fork）；`startTimerAutomatically:false` 不起
+Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径早退——全程
+零窗口创建。
+
+### 第三十轮终测水位（run `46935128015`，`78bbdb8`）
+
+- Sources 241 个文件、行 **91.15%（29661/32540）**、函数 **81.47%（3820/4689）**、
+  0 个零覆盖文件。
+- 相对第二十九轮（29655/32539，91.14%）净 **+6 行**：确定性 **+29**
+  （`ScreenOverlayManager+Refresh` 139→**168**：fast path 76-99 全段首次执行，
+  fallback 的分查/回主线程应用亦随注入缝稳定执行），环境抖动 **−23**
+  （`ScreenOverlayManager+Display` 207→**195**、`WindowManager+Toggle` 244→**237**、
+  `WindowManager+Toggle+Routes` 305→**303**、`RemoteSpoolDrain` 358→**357**、
+  `SpaceController+Yabai` 248→**247**）。
+- 分母 32539→32540：`refreshSpaceIndices` 新增 `environment` 参数签名一行。
+- 函数净 **+9**：确定性 **+5**（`ScreenOverlayManager+Refresh` 13→**18**，fast path
+  的 map/grouping 与 applyRefreshResults 路径首次执行），环境抖动 **+4**
+  （`TerminalGridController+TargetResolve` +3、`WindowManager+Toggle` +4、
+  `ScreenOverlayManager+Display` −1、`WindowManager+Toggle+Routes` −2）。
+- 全量 run 共 25 条 FAIL，均为已知环境性断言（yabai 探测/space 查询/overlay
+  三态/真实终端 comm 的 bind149 与 registry 组/pipeline blind/hookDispatch/
+  perf A7）；B369 六条断言在日志中逐条 PASS。
+- 剩余行以 C1–C7 与真实 AX/yabai/iTerm2 通道（B-env）为主，另有少量浮层偏好
+  编排臂（`applyPreferenceRefresh` 的 show_overlays 分支等）留待后续轮次。
+
+### B-env 通道状态（诚实声明）
+
+本轮仍未重跑 B-env 真机通道（无自托管 Mac，托管 runner 无 yabai/AX/iTerm2），
+如实记为「未跑」。
