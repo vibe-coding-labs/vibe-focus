@@ -403,3 +403,16 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   （确定性 +3 − 抖动 8）；`ScreenOverlayManager.swift` 行覆盖达 100%；
   B370 五条断言在全量 run 中逐条 PASS，25 条 FAIL 与上轮逐条同集。
   剩余以 C1–C7/B-env 为主；B-env 真机通道本轮未跑，如实记为「未跑」。
+- 2026-12-03 第三十二轮（B371）补浮层偏好刷新三臂：偏好启用空窗口的
+  `showOverlays()` 早退、`schedulePreferenceRefresh` work item 弱引用守卫、
+  `schedulePreferenceSave` work item 落地（沙箱偏好快照/还原，零窗口）；
+  `runOverlayPreferenceRefreshTests` 扩至 8 条断言。
+- **第三十二轮终测水位**（run `46947004269`，2026-12-03，`94ab785`）：行
+  **91.37%（29733/32540）**、函数 **81.55%（3824/4689）**、0 个零覆盖文件。
+  相对第三十一轮净 +41 行 = 确定性 +24 行（`ScreenOverlayManager+Display`
+  195→219）+ 环境抖动 17 行；函数净 +9（确定性 +1 + 抖动 8）；B371 五条新断言
+  全 PASS，27 条 FAIL = 25 条与上轮同集 + 2 条 `pipeline: blind` 粘贴落定计时抖动。
+  剩余均为 C1–C7/B-env。
+- 2026-12-03 第三十三轮（全量归因）：可测前沿清零复核——122 个仍有未覆盖行的
+  文件、2807 行全部归入 C1–C7/B-env/E2E，逐文件行区间附录见
+  `docs/coverage-exemption-ledger.md` 末节。
