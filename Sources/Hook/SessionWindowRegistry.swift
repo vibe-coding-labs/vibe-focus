@@ -22,10 +22,6 @@ final class SessionWindowRegistry: ObservableObject {
         windowStates.values.filter { !$0.isCompleted }.count
     }
 
-    private var completedBindingCount: Int {
-        windowStates.values.filter(\.isCompleted).count
-    }
-
     private let completedRetention: TimeInterval = 4 * 60 * 60
     private let activeRetention: TimeInterval = 24 * 60 * 60
 

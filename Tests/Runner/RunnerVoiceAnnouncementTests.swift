@@ -79,6 +79,7 @@ extension RunnerHarness {
         check("voicePreview: audioFile 文件缺失回退朗读",
               mock.synthesizer.startedText == "对话完成")
         voice.stopAll()
+        mock.synthesizer.resetRecording()
 
         // ===== B347：announceCompletion(config:) 分发（注入配置，不写生产偏好） =====
         let payload = ClaudeHookPayload(
