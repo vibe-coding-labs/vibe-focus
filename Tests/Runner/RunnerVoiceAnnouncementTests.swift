@@ -112,6 +112,30 @@ extension RunnerHarness {
               mock.synthesizer.startedText == "对话完成")
         voice.stopAll()
 
+        // ===== B366：audioFile 非空路径入队 + 待问收尾追加等待提示 =====
+        // transcript 尾部是问句 → pendingQuestion=true：音频入队后补一条等待提示
+        // （音频无法插话，只能追加）；缺文件回落「对话完成」朗读。
+        let qDir = NSTemporaryDirectory() + "vf-b366-q-\(UUID().uuidString.prefix(8))"
+        try? FileManager.default.createDirectory(atPath: qDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: qDir) }
+        let qPath = qDir + "/session.jsonl"
+        let qLine = #"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"要继续吗？"}]}}"#
+        FileManager.default.createFile(atPath: qPath, contents: Data(qLine.utf8))
+        let qPayload = ClaudeHookPayload(
+            event: .stop, sessionID: "b366-q", source: "test", timestamp: nil,
+            cwd: "/tmp/vf-b366", model: nil, terminalCtx: nil,
+            lastAssistantMessage: nil, transcriptPath: qPath)
+        var qConfig = VoiceAnnouncementPreferences.default
+        qConfig.mode = .audioFile
+        qConfig.audioFilePath = "/nonexistent/vf-b366-audio.wav"
+        mock.synthesizer.resetRecording()
+        voice.announceCompletion(payload: qPayload, config: qConfig)
+        check("voiceAnnounce: audioFile 非空路径入队且缺文件回落朗读",
+              mock.synthesizer.startedText == "对话完成")
+        check("voiceAnnounce: 待问收尾在音频后追加等待提示入队",
+              voice.pendingAnnouncements.count == 1)
+        voice.stopAll()
+
         // ===== B366：speakFallback 末端兜底（空消息 + 空模板 → 念「对话完成」） =====
         // 该行此前零覆盖：LLM 失败、lastAssistantMessage 为空、模板也被用户清空时，
         // 兜底链最后一跳保证任何路径都有声音反馈。
