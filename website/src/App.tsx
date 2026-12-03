@@ -305,61 +305,108 @@ function useGitHubStars() {
 /* ---------------------------------- 首屏窗口流动动画 ---------------------------------- */
 
 /**
- * 高对比度两屏示意：窗口从副屏飞到主屏铺满（Stop 事件 / ⌃Q），
- * 停顿展示后精确飞回原位——把产品核心动作在首屏讲清楚。
- * 纯 CSS 循环动画，所有子元素共用同一 7.5s 时长保持同步。
+ * 三块实体屏（副屏 1 / 副屏 2 / 主屏）的桌面全景：
+ * 副屏 1 里跑着 Claude 的终端窗口 → 响应完成/⌃Q → 窗口沿弧线飞到主屏铺满
+ * → 停顿 → 精确飞回副屏原格。主屏只放一块大窗口，不铺窗口方阵。
+ * 纯 CSS 循环动画，所有子元素共用同一 8s 时长保持同步。
  */
 function WindowFlowAnim() {
   return (
-    <div className="wf" role="img" aria-label="演示动画：副屏的终端窗口自动移动到主屏铺满，随后精确恢复原位">
+    <div className="wf" role="img" aria-label="演示动画：副屏 1 的 Claude 终端在响应完成后自动移动到主屏铺满，随后精确回到副屏原位">
       <div className="wf-stage">
-        <div className="wf-screen wf-screen-secondary">
-          <span className="wf-screen-label">副屏 1</span>
-          <span className="wf-disp">1</span>
-          <span className="wf-tabs"><i className="is-on">工作区 1</i><i>工作区 2</i></span>
-          <div className="wf-grid">
-            <i className="wf-c-term" /><i className="wf-c-doc" /><i className="wf-c-code" />
-            <i className="wf-c-code" />
-            <i className="wf-cell-claude">
-              <span className="wf-mini"><b /><u /></span>
-            </i>
-            <i className="wf-c-term" />
+        <span className="wf-mon-label wf-label-s1">副屏 1</span>
+        <span className="wf-mon-label wf-label-s2">副屏 2</span>
+        <span className="wf-mon-label wf-label-main">主屏</span>
+
+        {/* 副屏 1：日常多窗口工作区，Claude 终端在第 5 格 */}
+        <div className="wf-mon wf-mon-s1">
+          <div className="wf-screen">
+            <span className="wf-menubar" aria-hidden="true">
+              <i className="wf-apple" />
+              <i className="wf-menu" /><i className="wf-menu" /><i className="wf-menu" />
+              <span className="wf-status"><i /><i /><i /></span>
+            </span>
+            <i className="wf-tile wf-c-term wf-t1" />
+            <i className="wf-tile wf-c-doc wf-t2" />
+            <i className="wf-tile wf-c-code wf-t3" />
+            <i className="wf-tile wf-c-code wf-t4" />
+            <i className="wf-tile wf-slot wf-t5" />
+            <i className="wf-tile wf-c-term wf-t6" />
+            <span className="wf-mini">
+              <span className="wf-mini-bar"><i /><i /><i /><em>claude</em></span>
+              <span className="wf-mini-out" />
+            </span>
+            <span className="wf-pulse" aria-hidden="true" />
+            <span className="wf-dock" aria-hidden="true"><i /><i /><i /><i /></span>
           </div>
         </div>
-        <div className="wf-screen wf-screen-secondary wf-screen-s2">
-          <span className="wf-screen-label">副屏 2</span>
-          <span className="wf-disp">2</span>
-          <span className="wf-tabs"><i>工作区 1</i><i className="is-on">工作区 2</i></span>
-          <div className="wf-grid">
-            <i className="wf-c-doc" /><i className="wf-c-term" /><i className="wf-c-doc" />
-            <i className="wf-c-code" /><i className="wf-c-doc" /><i className="wf-c-term" />
+
+        {/* 副屏 2：另一块副屏，保持多窗口，不参与动画 */}
+        <div className="wf-mon wf-mon-s2">
+          <div className="wf-screen">
+            <span className="wf-menubar" aria-hidden="true">
+              <i className="wf-apple" />
+              <i className="wf-menu" /><i className="wf-menu" /><i className="wf-menu" />
+              <span className="wf-status"><i /><i /><i /></span>
+            </span>
+            <i className="wf-tile wf-c-doc wf-t1" />
+            <i className="wf-tile wf-c-term wf-t2" />
+            <i className="wf-tile wf-c-doc wf-t3" />
+            <i className="wf-tile wf-c-code wf-t4" />
+            <i className="wf-tile wf-c-doc wf-t5" />
+            <i className="wf-tile wf-c-term wf-t6" />
+            <span className="wf-dock" aria-hidden="true"><i /><i /><i /><i /></span>
           </div>
         </div>
-        <div className="wf-screen wf-screen-primary">
-          <span className="wf-screen-label">主屏</span>
-          <span className="wf-disp wf-disp-main">主</span>
-          <div className="wf-grid wf-grid-main">
-            <i className="wf-c-term" /><i className="wf-c-doc" /><i className="wf-c-code" />
-            <i className="wf-c-code" /><i className="wf-c-doc" /><i className="wf-c-term" />
+
+        {/* 主屏：始终只有一块大窗口（编辑器），终端飞过来后铺满同一位置 */}
+        <div className="wf-mon wf-mon-main">
+          <div className="wf-screen">
+            <span className="wf-menubar" aria-hidden="true">
+              <i className="wf-apple" />
+              <i className="wf-menu" /><i className="wf-menu" /><i className="wf-menu" />
+              <span className="wf-status"><i /><i /><i /></span>
+            </span>
+            <span className="wf-main-win">
+              <span className="wf-main-bar"><i /><i /><i /><em>main.swift — vibe-focus</em></span>
+              <span className="wf-main-code" aria-hidden="true">
+                <i>import AppKit</i>
+                <i><b>final class</b> FocusController {'{'}</i>
+                <i className="in1"><b>func</b> focus(_ win: Window) {'{'}</i>
+                <i className="in2">move(win, to: .main)</i>
+                <i className="in2">store(win.frame)</i>
+                <i className="in1">{'}'}</i>
+                <i className="in1"><b>func</b> restore() {'{ ... }'}</i>
+                <i>{'}'}</i>
+              </span>
+            </span>
+            <span className="wf-dock wf-dock-main" aria-hidden="true"><i /><i /><i /><i /><i /></span>
           </div>
+          <span className="wf-stand" aria-hidden="true" />
         </div>
+
+        {/* 飞行窗口：起始矩形 = 副屏 1 第 5 格，落位 = 主屏大窗口 */}
         <div className="wf-win">
           <span className="wf-win-bar">
             <i /><i /><i />
             <em>claude</em>
           </span>
-          <span className="wf-win-mini-line" />
           <span className="wf-win-prompt"><b>$</b>claude "重构这个模块"</span>
-          <span className="wf-win-out" />
-          <span className="wf-win-cursor" />
+          <span className="wf-win-out">
+            <i>✓ 分析完成 · 12 个文件</i>
+            <i>→ 重构 WindowManager.swift</i>
+            <i>→ 补全 FocusController.swift</i>
+            <i>✓ 构建通过 · 0 errors</i>
+            <i className="wf-win-last">&gt; 等待下一条指令</i>
+          </span>
           <span className="wf-win-input"><i />⏎</span>
         </div>
-        <div className="wf-badge">✓ 响应完成 · 窗口自动到主屏</div>
+
         <div className="wf-key wf-key-focus">⌃Q</div>
         <div className="wf-key wf-key-restore">⌃Q</div>
-        <svg className="wf-arrow" viewBox="0 0 40 100" aria-hidden="true">
-          <path d="M12 4 C 34 28, 34 62, 14 88" />
-          <polygon points="14,96 7,81 20,82" />
+        <svg className="wf-arrow" viewBox="0 0 100 100" aria-hidden="true">
+          <path d="M84 6 C 38 22, 16 62, 32 92" vectorEffect="non-scaling-stroke" />
+          <polygon points="32,99 22,82 43,84" />
         </svg>
       </div>
       <div className="wf-captions">
@@ -622,7 +669,7 @@ function Automation() {
           <div className="flow-screen flow-screen-primary">
             <span className="flow-screen-label">主屏</span>
             <span className="flow-disp">主</span>
-            <div className="flow-grid flow-grid-main"><i className="flow-c-term" /><i className="flow-c-doc" /><i className="flow-c-code" /><i className="flow-c-code" /><i className="flow-c-doc" /><i className="flow-c-term" /></div>
+            <span className="flow-main-hint">专注主屏</span>
             <div className="flow-window flow-window-main">
               <span className="flow-window-dots"><i /><i /><i /></span>
               <span className="flow-window-title">claude — 响应完成</span>
