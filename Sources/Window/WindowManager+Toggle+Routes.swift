@@ -51,6 +51,10 @@ extension WindowManager {
             focusedWindow: { manager.focusedWindow(for: $0) },
             windowHandle: { manager.windowHandle(for: $0) },
             queryWindow: { SpaceController.shared.queryWindow(windowID: $0) },
+            // B377 提缝审计契约注记：nil 收敛 [] 使「查询失败」与「无 space」经此缝
+            // 不可区分——当前唯一消费者 ToggleFocusBranching.stuckTargetYabaiDisplay
+            // 对两态同返回 nil 故等价；未来消费者若需区分 nil/空，须改缝形状
+            // （不可直接消费本 env 的 querySpaces 结果判失败）。
             querySpaces: { SpaceController.shared.querySpaces() ?? [] },
             nsScreen: { SpaceController.shared.exactNSScreen(forYabaiDisplayIndex: $0) },
             cgWindowBounds: { cgWindowBounds(for: $0) },

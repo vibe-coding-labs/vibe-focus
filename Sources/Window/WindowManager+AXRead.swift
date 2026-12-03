@@ -163,6 +163,10 @@ extension WindowManager {
     ) -> String? {
         let env: TerminalTextWalkEnvironment
         if let environment {
+            // B377 提缝审计契约注记：注入分支跳过下方 0.15s AX 超时帽（缝内闭包
+            // 自带行为，注入方须自行保证预算）——生产恒 nil 不受影响；未来生产
+            // 代码传非 nil env 时必须在注入前自行 SetMessagingTimeout，否则静默
+            // 丢失耗时封顶。
             env = environment
         } else {
             // 单次 AX 调用耗时封顶：读不到快速失败走降级，不拖死验证循环
