@@ -140,8 +140,11 @@ extension RunnerHarness {
             await om.queryDisplayIndexAsync(
                 displayID: 42, environment: env())
         }
+        // B374：runSpaceQueryWait 返回 T?，而 T 本身是 Optional（queryXxx 的失败臂）→
+        // 双层可选。`.some(nil) == nil` 恒 false（Task 完成时断言恒红）、外层 nil 时恒绿
+        // （CI 竞速假绿）——断言必须先 `?? nil` 展平一层再比较（探针三态实证）。
         check("overlaySpaceQuery H: display 映射三态",
-              displaysFail == nil && displaysShape == nil && displaysOK == 5)
+              (displaysFail ?? nil) == nil && (displaysShape ?? nil) == nil && (displaysOK ?? nil) == 5)
 
         // I. queryFocusedSpaceIndexAsync：失败 / 非法 JSON / 正常
         reset(results: [fail()])
@@ -157,7 +160,7 @@ extension RunnerHarness {
             await om.queryFocusedSpaceIndexAsync(environment: env())
         }
         check("overlaySpaceQuery I: focused space 三态",
-              focusFail == nil && focusShape == nil && focusOK == 8)
+              (focusFail ?? nil) == nil && (focusShape ?? nil) == nil && (focusOK ?? nil) == 8)
 
         // J. queryAllSpacesSnapshotAsync：失败 / 非法 JSON / 正常（缺 display 条目被跳过）
         reset(results: [fail()])
@@ -176,9 +179,10 @@ extension RunnerHarness {
             await om.queryAllSpacesSnapshotAsync(environment: env())
         }
         // 双可选展开：runSpaceQueryWait 返回 T?，T 本身是 [AllSpaceSnapshot]?。
+        // B374：失败臂的 == nil 判断同样要展平（.some(nil) == nil 恒 false）。
         let allOKValue = allOK ?? nil
         check("overlaySpaceQuery J: 全量快照三态（缺 display 跳过）",
-              allFail == nil && allShape == nil
+              (allFail ?? nil) == nil && (allShape ?? nil) == nil
               && allOKValue?.count == 1 && allOKValue?.first?.index == 1
               && allOKValue?.first?.display == 1)
 

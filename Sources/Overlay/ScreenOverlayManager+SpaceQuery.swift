@@ -46,7 +46,18 @@ extension ScreenOverlayManager {
         focusedSpaceIndex: Int?,
         environment: SpaceQueryEnvironment? = nil
     ) async -> (displayIndex: Int?, spaceIndex: Int?) {
-        let yabaiPath = environment?.yabaiPath() ?? getYabaiPath()
+        // B374：注入 environment 时信其 yabaiPath 闭包——闭包返回 nil 即「yabai 缺失」，
+        // 不回退真实解析。旧形态 `environment?.yabaiPath() ?? getYabaiPath()` 在注入方
+        // 模拟「路径缺失」（闭包返 nil）时会静默 fallback 到真实 PATH 探测：装了 yabai
+        // 的真机上「路径缺失早退且零 fork」臂实际打穿注入缝 fork 了真实 yabai（Runner
+        // overlaySpaceQuery A 场景真机确定性红 ×2 轮实锤；CI 无 yabai 两路同 nil 碰巧绿）。
+        // 生产恒不注入 environment → 走 else 臂与旧行为逐字节一致。
+        let yabaiPath: String?
+        if let environment {
+            yabaiPath = environment.yabaiPath()
+        } else {
+            yabaiPath = getYabaiPath()
+        }
         guard yabaiPath != nil else { return (nil, nil) }
 
         let displayIndex: Int?
