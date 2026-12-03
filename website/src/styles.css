@@ -287,7 +287,7 @@ code {
 .hero {
   position: relative;
   overflow: hidden;
-  padding: 150px 24px 0;
+  padding: 130px 24px 0;
 }
 
 .hero-blob {
@@ -329,10 +329,25 @@ code {
 .hero-inner {
   max-width: 1180px;
   margin: 0 auto;
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-  gap: 56px;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 34px;
+}
+
+.hero-copy {
+  max-width: 880px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.hero-copy .hero-sub {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.hero-copy .hero-actions,
+.hero-copy .hero-stats {
+  justify-content: center;
 }
 
 .hero-badge {
@@ -391,14 +406,14 @@ code {
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
-  margin-top: 32px;
+  margin-top: 26px;
 }
 
 .hero-stats {
   display: flex;
   flex-wrap: wrap;
   gap: 12px 36px;
-  margin-top: 40px;
+  margin-top: 28px;
 }
 
 .hero-stat {
@@ -476,637 +491,55 @@ code {
   position: relative;
 }
 
-.demo-video {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  background: #000;
+/* 首屏 3D 桌面场景：Three.js 渲染，Canvas 叠在暖色面板上 */
+
+.hero-scene {
+  display: flex;
+  flex-direction: column;
 }
 
-/* 首屏桌面全景：三块实体屏 + 窗口从副屏 1 飞到主屏铺满（8s 循环全员同步） */
-
-.wf-stage {
+.hero-scene-panel {
   position: relative;
-  container-type: inline-size;
-  aspect-ratio: 10 / 9;
-  background:
-    radial-gradient(ellipse at 50% 70%, rgba(244, 154, 74, 0.14), transparent 60%),
-    linear-gradient(135deg, #fbf7ef 0%, #f4ead6 100%);
-  border: 1px solid var(--line);
+  width: 100%;
+  aspect-ratio: 2.2 / 1;
   border-radius: 26px;
-  box-shadow: var(--shadow-md);
+  border: 1px solid var(--line);
   overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 64%, rgba(255, 247, 233, 0.95), rgba(248, 234, 210, 0.6) 55%, rgba(242, 220, 188, 0.35) 100%),
+    linear-gradient(180deg, #fbf6ec 0%, #f1e4cd 100%);
+  box-shadow: var(--shadow-md);
 }
 
-/* 屏幕标签：放在屏体上方，不遮挡菜单栏 */
-
-.wf-mon-label {
-  position: absolute;
-  z-index: 5;
-  font-size: clamp(9px, 1.79cqw, 11px);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--muted);
-  background: rgba(255, 253, 248, 0.92);
-  border: 1px solid var(--line-soft);
-  padding: 1px 8px;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.wf-label-s1 { left: 25%; top: 2.2%; transform: translateX(-50%); }
-.wf-label-s2 { left: 75%; top: 2.2%; transform: translateX(-50%); }
-.wf-label-main {
-  left: 50%; top: 92.8%;
-  transform: translateX(-50%);
-  color: var(--coral);
-  border-color: rgba(230, 74, 51, 0.3);
-}
-
-/* 实体显示器：深色窄边框 + 屏幕；主屏带底座 */
-
-.wf-mon {
-  position: absolute;
-  isolation: isolate;
-  background: #2b2723;
-  border-radius: 12px;
-  padding: 5px;
-  box-shadow: 0 3px 10px rgba(64, 54, 43, 0.16), 0 14px 30px rgba(64, 54, 43, 0.12);
-}
-
-.wf-mon-s1 { left: 3%; top: 5.5%; width: 44%; height: 27.5%; }
-.wf-mon-s2 { left: 53%; top: 5.5%; width: 44%; height: 27.5%; }
-
-.wf-mon-main {
-  left: 4%; top: 40.5%; width: 92%; height: 47%;
-  padding: 6px;
-  border-radius: 14px;
-  animation: wf-main-focus 8s ease infinite;
-}
-
-.wf-screen {
-  position: relative;
+.hero-scene-canvas {
+  display: block;
   width: 100%;
   height: 100%;
-  border-radius: 7px;
-  overflow: hidden;
-  background:
-    radial-gradient(ellipse at 28% 16%, rgba(255, 255, 255, 0.95), transparent 58%),
-    linear-gradient(150deg, #e9dfcc 0%, #d7c9b2 100%);
-}
-
-.wf-mon-main .wf-screen {
-  border-radius: 9px;
-  background:
-    radial-gradient(ellipse at 26% 14%, rgba(255, 255, 255, 0.98), transparent 60%),
-    linear-gradient(150deg, #e7ddca 0%, #d3c4aa 100%);
-}
-
-/* 主屏落位时的珊瑚色聚焦光晕 */
-
-@keyframes wf-main-focus {
-  0%, 27% {
-    box-shadow: 0 3px 10px rgba(64, 54, 43, 0.16), 0 14px 30px rgba(64, 54, 43, 0.12);
-  }
-  30%, 57% {
-    box-shadow: 0 0 0 3px rgba(230, 74, 51, 0.16), 0 20px 44px rgba(230, 74, 51, 0.26);
-  }
-  62%, 100% {
-    box-shadow: 0 3px 10px rgba(64, 54, 43, 0.16), 0 14px 30px rgba(64, 54, 43, 0.12);
-  }
-}
-
-/* macOS 菜单栏 */
-
-.wf-menubar {
-  position: absolute;
-  left: 0; top: 0; right: 0;
-  height: 9%;
-  display: flex;
-  align-items: center;
-  gap: 1.6%;
-  padding: 0 2.6%;
-  background: rgba(255, 253, 248, 0.8);
-  border-bottom: 1px solid rgba(64, 54, 43, 0.08);
-  z-index: 4;
-}
-
-.wf-apple {
-  width: 4px; height: 4px;
-  border-radius: 50%;
-  background: rgba(64, 54, 43, 0.6);
-  flex: none;
-}
-
-.wf-menu {
-  width: 7%; height: 1.5px;
-  border-radius: 1px;
-  background: rgba(64, 54, 43, 0.3);
-  flex: none;
-}
-
-.wf-status { margin-left: auto; display: flex; gap: 2px; }
-.wf-status i { width: 3px; height: 3px; border-radius: 50%; background: rgba(64, 54, 43, 0.38); }
-
-/* Dock */
-
-.wf-dock {
-  position: absolute;
-  left: 50%; bottom: 2%;
-  transform: translateX(-50%);
-  width: 28%; height: 4.6%;
-  min-height: 5px;
-  border-radius: 3px;
-  background: rgba(255, 253, 248, 0.62);
-  border: 1px solid rgba(64, 54, 43, 0.14);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  z-index: 4;
-}
-
-.wf-dock i { width: 3px; height: 3px; border-radius: 1.5px; background: rgba(64, 54, 43, 0.4); }
-.wf-dock-main { width: 17%; bottom: 1.6%; }
-.wf-dock-main i { width: 4px; height: 4px; }
-
-/* 副屏窗口方阵：3 列 × 2 行（第 5 格是 Claude 终端） */
-
-.wf-tile {
-  position: absolute;
-  width: 26.07%;
-  height: 36.8%;
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.wf-t1 { left: 3%; top: 14%; }
-.wf-t2 { left: 31.47%; top: 14%; }
-.wf-t3 { left: 59.94%; top: 14%; }
-.wf-t4 { left: 3%; top: 53.2%; }
-.wf-t5 { left: 31.47%; top: 53.2%; }
-.wf-t6 { left: 59.94%; top: 53.2%; }
-
-/* 终端窗口块：暖深底 + 绿色等宽文字纹理 */
-
-.wf-c-term { background: #35291f; border: 1px solid rgba(64, 54, 43, 0.5); }
-
-.wf-c-term::before {
-  content: '';
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 18%;
-  background: linear-gradient(90deg, #e06c60 0 12%, transparent 12% 20%, #e0b34f 20% 32%, transparent 32% 40%, #58b558 40% 52%, transparent 52%);
-}
-
-.wf-c-term::after {
-  content: '';
-  position: absolute;
-  top: 28%; left: 12%; right: 12%; bottom: 12%;
-  background: repeating-linear-gradient(0deg, rgba(122, 182, 96, 0.42) 0 2px, transparent 2px 7px);
-  border-radius: 1px;
-}
-
-/* 代码编辑器窗口块：浅底 + 蓝灰代码行纹理 */
-
-.wf-c-code { background: #f3efe4; border: 1px solid rgba(138, 123, 104, 0.35); }
-
-.wf-c-code::before {
-  content: '';
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 18%;
-  background: linear-gradient(90deg, #9db8d9 0 3px, transparent 3px 6px, #d9b39d 6px 9px, transparent 9px 12px, #a9d0b0 12px 15px, transparent 15px);
-  opacity: 0.8;
-}
-
-.wf-c-code::after {
-  content: '';
-  position: absolute;
-  top: 28%; left: 12%; right: 12%; bottom: 12%;
-  background: repeating-linear-gradient(0deg, rgba(107, 138, 179, 0.35) 0 2px, transparent 2px 7px);
-}
-
-/* 文档/浏览器窗口块：白底 + 灰段落纹理 */
-
-.wf-c-doc { background: #fffdf8; border: 1px solid rgba(138, 123, 104, 0.3); }
-
-.wf-c-doc::before {
-  content: '';
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 18%;
-  background: rgba(138, 123, 104, 0.12);
-  border-bottom: 1px solid rgba(138, 123, 104, 0.14);
-}
-
-.wf-c-doc::after {
-  content: '';
-  position: absolute;
-  top: 28%; left: 12%; right: 30%; bottom: 12%;
-  background: repeating-linear-gradient(0deg, rgba(138, 123, 104, 0.24) 0 2px, transparent 2px 8px);
-}
-
-/* Claude 格：窗口离开后留下虚线空位 */
-
-.wf-slot {
-  background: rgba(230, 74, 51, 0.05);
-  border: 1.5px dashed rgba(230, 74, 51, 0.5);
   opacity: 0;
-  animation: wf-slot 8s ease infinite;
+  transition: opacity 0.4s ease;
 }
 
-@keyframes wf-slot {
-  0%, 6.6% { opacity: 0; }
-  8.5%, 82% { opacity: 1; }
-  84.5%, 100% { opacity: 0; }
+.hero-scene-canvas.is-ready {
+  opacity: 1;
 }
 
-/* 副屏原格里的 Claude 迷你窗口（静止态；飞行窗口接管时交接） */
-
-.wf-mini {
+.hero-scene-fallback {
   position: absolute;
-  left: 31.47%; top: 53.2%;
-  width: 26.07%; height: 36.8%;
-  z-index: 3;
-  background: #2b2119;
-  border: 1px solid rgba(230, 74, 51, 0.55);
-  border-radius: 4px;
-  overflow: hidden;
-  box-shadow: 0 2px 8px rgba(64, 54, 43, 0.22);
-  animation: wf-mini-show 8s ease infinite;
-}
-
-.wf-mini-bar {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 22%;
-  padding: 0 3px;
-  background: rgba(255, 255, 255, 0.09);
-}
-
-.wf-mini-bar i { width: 2px; height: 2px; border-radius: 50%; background: #e06c60; flex: none; }
-.wf-mini-bar i:nth-child(2) { background: #e0b34f; }
-.wf-mini-bar i:nth-child(3) { background: #58b558; }
-
-.wf-mini-bar em {
-  margin-left: 2px;
-  font-style: normal;
-  font-size: 5px;
-  font-weight: 700;
-  color: #d8c9b4;
-}
-
-.wf-mini-out {
-  position: absolute;
-  left: 8%; right: 8%; top: 33%; bottom: 8%;
-  border-radius: 1px;
-  background: repeating-linear-gradient(0deg, rgba(122, 182, 96, 0.8) 0 1px, transparent 1px 4px);
-}
-
-@keyframes wf-mini-show {
-  0%, 6.5% { opacity: 1; }
-  7.6%, 82.5% { opacity: 0; }
-  84.5%, 100% { opacity: 1; }
-}
-
-/* 起飞/回位前的高亮脉冲圈 */
-
-.wf-pulse {
-  position: absolute;
-  left: 30.6%; top: 52.4%;
-  width: 27.8%; height: 38.3%;
-  border: 1.5px solid var(--coral);
-  border-radius: 6px;
-  opacity: 0;
-  z-index: 3;
-  animation: wf-pulse 8s ease-out infinite;
-}
-
-@keyframes wf-pulse {
-  0%, 1.5% { opacity: 0; transform: scale(0.96); }
-  3.5%, 5.5% { opacity: 0.9; transform: scale(1.03); }
-  7%, 53% { opacity: 0; transform: scale(1.08); }
-  55%, 57% { opacity: 0.9; transform: scale(1.03); }
-  59%, 100% { opacity: 0; transform: scale(1.08); }
-}
-
-/* 主屏：始终只有一块大窗口（编辑器），终端飞过来后覆盖同一矩形 */
-
-.wf-main-win {
-  position: absolute;
-  left: 2%; top: 10%;
-  width: 96%; height: 80%;
-  border-radius: 5px;
-  background: #fffdf8;
-  border: 1px solid rgba(138, 123, 104, 0.35);
-  box-shadow: 0 6px 18px rgba(64, 54, 43, 0.14);
-  overflow: hidden;
-  z-index: 2;
-}
-
-.wf-main-bar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 13%;
-  padding: 0 2.2%;
-  background: #f1e9d9;
-  border-bottom: 1px solid rgba(64, 54, 43, 0.08);
-}
-
-.wf-main-bar i { width: 0.82cqw; height: 0.82cqw; min-width: 3px; min-height: 3px; border-radius: 50%; background: #e06c60; flex: none; }
-.wf-main-bar i:nth-child(2) { background: #e0b34f; }
-.wf-main-bar i:nth-child(3) { background: #58b558; }
-
-.wf-main-bar em {
-  margin-left: 1cqw;
-  font-style: normal;
-  font-size: clamp(6px, 1.47cqw, 9px);
-  font-weight: 600;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+  font-size: 14px;
   color: var(--muted);
-  white-space: nowrap;
 }
 
-.wf-main-code {
-  position: absolute;
-  left: 6%; right: 10%; top: 22%; bottom: 10%;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.33cqw;
-  padding-left: 1.6cqw;
-  border-left: 1px solid rgba(64, 54, 43, 0.08);
-  font-family: 'SF Mono', ui-monospace, Menlo, monospace;
-  font-size: clamp(5px, 1.3cqw, 8px);
-  line-height: 1.7;
-  color: #7a8798;
-}
-
-.wf-main-code i {
-  display: block;
-  font-style: normal;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.wf-main-code i.in1 { padding-left: 2.4ch; }
-.wf-main-code i.in2 { padding-left: 4.8ch; }
-.wf-main-code b { font-weight: 700; color: #c0644a; }
-.wf-main-code i:nth-child(5) { color: #5d8a6a; }
-
-/* 主屏底座 */
-
-.wf-stand {
-  position: absolute;
-  left: 50%; top: 100%;
-  width: 16%; height: 9%;
-  transform: translateX(-50%);
-  background: #2b2723;
-  clip-path: polygon(42% 0, 58% 0, 72% 72%, 100% 78%, 100% 100%, 0 100%, 0 78%, 28% 72%);
-}
-
-/* 飞行窗口：起始矩形 = 副屏 1 第 5 格，落位 = 主屏大窗口矩形 */
-
-.wf-win {
-  position: absolute;
-  left: 6.8%; top: 46.1%; width: 86.4%; height: 35.8%;
-  transform-origin: 0 0;
-  will-change: transform, opacity;
-  background: #2b2119;
-  border: 1.5px solid rgba(230, 74, 51, 0.55);
-  border-radius: 6px;
-  overflow: hidden;
-  box-shadow: 0 14px 34px rgba(64, 54, 43, 0.22), 0 0 0 4px rgba(230, 74, 51, 0.12);
-  z-index: 3;
-  opacity: 0;
-  animation: wf-fly 8s linear infinite;
-}
-
-/* AUTO-GENERATED: 该命名会随几何常量一起由 scripts/check_hero_motion.mjs 校验 */
-@keyframes wf-fly {
-  0%, 6% {
-    transform: translate(12.00%, -72.71%) scale(0.1278, 0.2642);
-    opacity: 0;
-  }
-  7.5% {
-    transform: translate(11.86%, -71.9%) scale(0.1290, 0.2651);
-    opacity: 1;
-    animation-timing-function: cubic-bezier(0.5, 0.05, 0.2, 1);
-  }
-  17% {
-    transform: translate(6.3%, -44.8%) scale(0.49, 0.57);
-    opacity: 1;
-    animation-timing-function: cubic-bezier(0.4, 0.05, 0.2, 1);
-  }
-  30% {
-    transform: translate(0, 0) scale(1, 1);
-    opacity: 1;
-    animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
-  }
-  33%, 58.5% {
-    transform: translate(0, 0) scale(1, 1);
-    opacity: 1;
-  }
-  60.5% {
-    transform: translate(0.4%, -1.4%) scale(0.988, 0.988);
-    opacity: 1;
-    animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
-  }
-  70% {
-    transform: translate(4.9%, -35.2%) scale(0.52, 0.59);
-    opacity: 1;
-    animation-timing-function: cubic-bezier(0.4, 0.05, 0.2, 1);
-  }
-  82.5% {
-    transform: translate(12.00%, -72.71%) scale(0.1278, 0.2642);
-    opacity: 1;
-  }
-  84.5%, 100% {
-    transform: translate(12.00%, -72.71%) scale(0.1278, 0.2642);
-    opacity: 0;
-  }
-}
-
-/* 终端窗口内部：标题栏 + 提示符 + 输出 + 输入行 */
-
-.wf-win-bar {
-  position: absolute;
-  left: 0; right: 0; top: 0;
-  height: 11%;
-  display: flex;
-  align-items: center;
-  gap: 0.8cqw;
-  padding: 0 2.4%;
-  background: rgba(255, 255, 255, 0.07);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  z-index: 2;
-}
-
-.wf-win-bar i { width: 1.14cqw; height: 1.14cqw; min-width: 3px; min-height: 3px; border-radius: 50%; background: #e06c60; flex: none; }
-.wf-win-bar i:nth-child(2) { background: #e0b34f; }
-.wf-win-bar i:nth-child(3) { background: #58b558; }
-
-.wf-win-bar em {
-  margin-left: 1.3cqw;
-  font-style: normal;
-  font-size: clamp(7px, 1.79cqw, 11px);
-  font-weight: 700;
-  color: #e8dccb;
-}
-
-.wf-win-prompt {
-  position: absolute;
-  left: 3%; right: 3%; top: 17%;
-  font-size: clamp(8px, 1.96cqw, 12px);
-  font-weight: 600;
-  color: #e8dccb;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.wf-win-prompt b {
-  color: var(--coral-soft);
-  margin-right: 1cqw;
-  font-family: 'SF Mono', ui-monospace, Menlo, monospace;
-}
-
-.wf-win-out {
-  position: absolute;
-  left: 3%; right: 3%; top: 28%; bottom: 19%;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.5cqw;
-  padding: 0.8cqw 1.3cqw;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.03);
-  overflow: hidden;
-}
-
-.wf-win-out i {
-  display: block;
-  font-style: normal;
-  font-size: clamp(6px, 1.71cqw, 10.5px);
-  line-height: 1.7;
-  color: #9ec98a;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.wf-win-out i:nth-child(2),
-.wf-win-out i:nth-child(3) {
-  color: #d8c9b4;
-}
-
-.wf-win-last::after {
-  content: '';
-  display: inline-block;
-  width: 1cqw; height: 1.8cqw;
-  min-width: 4px; min-height: 7px;
-  margin-left: 0.8cqw;
-  vertical-align: -1px;
-  background: rgba(158, 201, 138, 0.85);
-  animation: wf-cursor-blink 1s steps(1) infinite;
-}
-
-@keyframes wf-cursor-blink {
-  0%, 49% { opacity: 0.9; }
-  50%, 100% { opacity: 0; }
-}
-
-.wf-win-input {
-  position: absolute;
-  left: 3%; right: 3%; bottom: 4%;
-  height: 12%;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 0 2%;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(230, 74, 51, 0.3);
-  font-size: clamp(7px, 1.79cqw, 11px);
-  font-weight: 700;
-  color: var(--coral-soft);
-}
-
-.wf-win-input i {
-  width: 38%;
-  height: 0.8cqw;
-  min-height: 3px;
-  margin-right: auto;
-  border-radius: 2px;
-  background: rgba(230, 74, 51, 0.35);
-}
-
-/* ⌃Q 键帽：起飞前 / 回位前两次脉冲 */
-
-.wf-key {
-  position: absolute;
-  left: 27%; top: 33.6%;
-  z-index: 4;
-  background: #fff;
-  border: 1.5px solid rgba(64, 54, 43, 0.24);
-  border-bottom-width: 3px;
-  border-radius: 8px;
-  font-size: clamp(10px, 1.96cqw, 12px);
-  font-weight: 800;
-  color: var(--ink);
-  padding: 3px 10px;
-  box-shadow: 0 3px 8px rgba(64, 54, 43, 0.14);
-  opacity: 0;
-}
-
-.wf-key-focus { animation: wf-key-focus 8s ease infinite; }
-.wf-key-restore { animation: wf-key-restore 8s ease infinite; }
-
-@keyframes wf-key-focus {
-  0%, 1% { opacity: 0; transform: translateY(5px) scale(0.9); }
-  3%, 6% { opacity: 1; transform: none; }
-  8%, 100% { opacity: 0; transform: translateY(-5px); }
-}
-
-@keyframes wf-key-restore {
-  0%, 53% { opacity: 0; transform: translateY(5px) scale(0.9); }
-  55%, 58% { opacity: 1; transform: none; }
-  60%, 100% { opacity: 0; transform: translateY(-5px); }
-}
-
-/* 飞行方向箭头：副屏 → 主屏 */
-
-.wf-arrow {
-  position: absolute;
-  left: 5%; top: 31.5%;
-  width: 14%; height: 9.5%;
-  z-index: 2;
-  overflow: visible;
-  opacity: 0;
-  stroke: var(--coral);
-  fill: none;
-  stroke-width: 2.6;
-  stroke-linecap: round;
-  filter: drop-shadow(0 2px 4px rgba(230, 74, 51, 0.22));
-  animation: wf-arrow 8s ease infinite;
-}
-
-.wf-arrow polygon { fill: var(--coral); stroke: none; }
-
-@keyframes wf-arrow {
-  0%, 5% { opacity: 0; transform: translateY(-4px); }
-  9%, 26% { opacity: 0.95; transform: none; }
-  31%, 100% { opacity: 0; }
-}
-
-.wf-captions {
+.hero-scene-captions {
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
   gap: 12px;
-  margin-top: 14px;
+  margin-top: 16px;
 }
 
 .wf-caption {
@@ -2007,6 +1440,13 @@ code {
   box-shadow: 0 18px 38px rgba(64, 54, 43, 0.16);
 }
 
+.demo-video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
 /* 显示器电源灯呼吸（播放中，MonitorFrame 内 .monitor-led 的激活态） */
 .monitor-frame.active .monitor-led {
   animation: led-breathe 2.4s ease-in-out infinite;
@@ -2308,8 +1748,7 @@ code {
   }
 
   .hero-inner {
-    grid-template-columns: 1fr;
-    gap: 44px;
+    gap: 38px;
   }
 
   .hero-sub {
@@ -2367,7 +1806,12 @@ code {
     display: none;
   }
 
-  .wf-captions {
+  .hero-scene-panel {
+    aspect-ratio: 4 / 3;
+    border-radius: 20px;
+  }
+
+  .hero-scene-captions {
     gap: 8px;
   }
 

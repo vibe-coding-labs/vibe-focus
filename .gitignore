@@ -53,3 +53,6 @@ __pycache__/
 *.pyc
 /coverage.lcov
 /coverage-report.txt
+
+# 局域网/状态栏服务地址（含内网信息，不入库）
+server-url.txt

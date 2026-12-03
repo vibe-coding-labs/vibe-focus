@@ -1,20 +1,22 @@
 #!/usr/bin/env node
 /**
- * check_hero_motion.mjs — 首屏动画的确定性门禁（只读）。
+ * check_hero_motion.mjs — 首屏 3D 桌面演示的确定性门禁（只读）。
  *
- * 检查五件事，任何一条不满足即 exit 1：
- *   0) 结构：@keyframes 必须位于顶层。2026-12-04 实锤——生成器把 wf-motion
- *      写进了 .wf-win 规则内部，整段 keyframes 被浏览器丢弃，飞行窗口永远 opacity:0，
- *      用户「看不到窗口在切换」的根因。嵌套 keyframes 一律判失败。
- *   1) 合成通道约束：wf-fly 之外的视觉元素不得动画 left/top/width/height/margin
- *      （布局属性每帧重排 = 卡顿根因，见 commit 4b85ec1）。
- *   2) 唯一性：wf-fly 只能有一份，且 .wf-win 必须真的引用它（防止动画静默失效）。
- *   3) 端点覆盖：rest（副屏 1 第 5 格）与 landing（主屏大窗口）两端都必须有关键帧，
- *      且 rest 不可见、landing 完全可见——保证「窗口确实飞过来」能看见。
- *   4) 几何一致：rest 的 translate/scale 必须与 rest/landing 矩形换算一致
- *      （防止改了布局却忘记回填 keyframes，见 commit f7914e6 的归位偏移事故）。
+ * 首屏已从纯 CSS 动画迁移到 Three.js（2026-12-04）：书桌 + MacBook + 两块
+ * 2×3 外接屏，窗口从副屏飞到 MacBook 铺满、再按 ⌃Q 飞回。CSS 关键帧时代
+ * 的 wf-fly 几何校验随之退场，改为守护 3D 场景的结构与关键行为：
  *
- * 用法：node website/scripts/check_hero_motion.mjs [styles.css 路径]
+ *   0) @keyframes 必须位于顶层。2026-12-04 实锤过生成器把 keyframes 写进
+ *      选择器规则内部、整段被浏览器丢弃的事故；页面其余 CSS 动画仍受此约束。
+ *   1) 关键帧不得动画 left/top/width/height/margin 等布局属性（逐帧重排）。
+ *   2) 首屏必须渲染 <HeroScene>（不再回退到旧 CSS 舞台）。
+ *   3) 场景模块必须包含：WebGL 渲染器、11.6s 五阶段时间轴、2×3 平铺
+ *      （cols=3 / rows=2）、MacBook 全屏窗口贴图、reduced-motion 静态帧。
+ *   4) 画布必须每次挂载新建、卸载时移除。React StrictMode 会双调用 effect，
+ *      复用同一 <canvas> 会让已 dispose 的 WebGL 上下文进入第二次初始化，
+ *      线上表现为面板空白（开发态实锤）——这条防止回归。
+ *
+ * 用法：node website/scripts/check_hero_motion.mjs
  */
 
 import { readFileSync } from 'node:fs';
@@ -22,8 +24,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const cssPath = process.argv[2] ?? join(ROOT, 'src', 'styles.css');
-const css = readFileSync(cssPath, 'utf-8');
+const css = readFileSync(join(ROOT, 'src', 'styles.css'), 'utf-8');
+const app = readFileSync(join(ROOT, 'src', 'App.tsx'), 'utf-8');
+const scene = readFileSync(join(ROOT, 'src', 'three', 'heroScene.ts'), 'utf-8');
+const host = readFileSync(join(ROOT, 'src', 'components', 'HeroScene.tsx'), 'utf-8');
 
 const failures = [];
 const notes = [];
@@ -48,76 +52,84 @@ const notes = [];
   notes.push('@keyframes 顶层结构检查');
 }
 
-/* ---------- 1) 合成通道约束 ---------- */
-const kfBlocks = [...css.matchAll(/@keyframes\s+([A-Za-z0-9_-]+)\s*\{([\s\S]*?)\n\}/g)];
-const LAYOUT_PROPS = /\b(left|top|right|bottom|width|height|margin[a-z-]*|padding[a-z-]*)\s*:/;
-for (const [, name, body] of kfBlocks) {
-  const offending = LAYOUT_PROPS.exec(body);
-  if (offending) {
-    failures.push(`@keyframes ${name} 动画了布局属性 "${offending[1]}"（应走 transform/opacity）`);
-  }
-}
-notes.push(`扫描 ${kfBlocks.length} 组 @keyframes 的动画属性`);
-
-/* ---------- 2) wf-fly 唯一且被 .wf-win 引用 ---------- */
+/* ---------- 1) 关键帧不得动画布局属性 ---------- */
 {
-  const dupes = [...css.matchAll(/@keyframes\s+wf-fly\s*\{/g)].length;
-  if (dupes !== 1) {
-    failures.push(`@keyframes wf-fly 出现 ${dupes} 次（必须恰好 1 次）`);
+  const kfBlocks = [...css.matchAll(/@keyframes\s+([A-Za-z0-9_-]+)\s*\{([\s\S]*?)\n\}/g)];
+  const LAYOUT_PROPS = /\b(left|top|right|bottom|width|height|margin[a-z-]*|padding[a-z-]*)\s*:/;
+  for (const [, name, body] of kfBlocks) {
+    const offending = LAYOUT_PROPS.exec(body);
+    if (offending) {
+      failures.push(`@keyframes ${name} 动画了布局属性 "${offending[1]}"（应走 transform/opacity）`);
+    }
   }
-  if (!/\.wf-win\s*\{[^}]*animation:\s*wf-fly\b/.test(css)) {
-    failures.push('.wf-win 没有引用 animation: wf-fly（飞行窗口不会动）');
-  }
+  notes.push(`扫描 ${kfBlocks.length} 组 @keyframes 的动画属性`);
 }
 
-/* ---------- 3) + 4) 解析关键帧，校验端点与几何 ---------- */
-const wf = css.match(/@keyframes\s+wf-fly\s*\{([\s\S]*?)\n\}/);
-if (!wf) {
-  failures.push('未找到 @keyframes wf-fly（首屏主动画）');
-} else {
-  const body = wf[1];
-  const frames = [];
-  for (const m of body.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const selectors = m[1].split(',').map((s) => parseFloat(s)).filter((n) => Number.isFinite(n));
-    const tf = /transform:\s*translate\(\s*([-\d.]+)%?\s*,\s*([-\d.]+)%?\s*\)\s*scale\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\)/.exec(m[2]);
-    const op = /opacity:\s*([\d.]+)/.exec(m[2]);
-    if (!tf || !op) {
-      failures.push(`wf-fly 关键帧缺少 translate/scale/opacity：${m[0].slice(0, 60).replace(/\s+/g, ' ')}`);
-      continue;
-    }
-    for (const pct of selectors) {
-      frames.push({ pct, tx: +tf[1], ty: +tf[2], sx: +tf[3], sy: +tf[4], op: +op[1] });
+/* ---------- 2) 首屏必须使用 3D 场景组件 ---------- */
+{
+  if (!/import\s*\{\s*HeroScene\s*\}\s*from\s*['"]\.\/components\/HeroScene['"]/.test(app)) {
+    failures.push('App.tsx 没有引入 <HeroScene>（首屏 3D 场景缺失）');
+  }
+  if (!/<HeroScene\s*\/>/.test(app)) {
+    failures.push('App.tsx 没有渲染 <HeroScene />');
+  }
+  if (/WindowFlowAnim|wf-stage|wf-fly/.test(app)) {
+    failures.push('App.tsx 仍残留旧 CSS 首屏动画（WindowFlowAnim / wf-stage / wf-fly）');
+  }
+  notes.push('首屏组件接线检查');
+}
+
+/* ---------- 3) 3D 场景结构 ---------- */
+{
+  const required = [
+    [/new THREE\.WebGLRenderer\s*\(/, 'WebGLRenderer 初始化'],
+    [/requestAnimationFrame\s*\(/, 'requestAnimationFrame 渲染循环'],
+    [/prefers-reduced-motion/, 'reduced-motion 静态帧'],
+    [/cols:\s*3/, '外接屏 3 列平铺'],
+    [/rows:\s*2/, '外接屏 2 行平铺'],
+    [/function drawMacScreenTexture/, 'MacBook 全屏窗口贴图'],
+    [/function drawTerminalTexture/, '飞行窗口（claude 终端）贴图'],
+    [/webglcontextrestored/, 'WebGL 上下文恢复重绘'],
+  ];
+  for (const [re, label] of required) {
+    if (!re.test(scene)) failures.push(`heroScene.ts 缺少${label}`);
+  }
+
+  // 五阶段时间轴：select → fly → hold（含 ⌃Q 提示）→ back → idle
+  for (const phase of ['select', 'fly', 'hold', 'back', 'idle']) {
+    if (!new RegExp(`${phase}:\\s*\\[`).test(scene)) {
+      failures.push(`heroScene.ts 时间轴缺少阶段 "${phase}"`);
     }
   }
-  if (frames.length < 6) {
-    failures.push(`wf-fly 关键帧样本过少（${frames.length}）`);
-  } else {
-    const near = (a, b, eps) => Math.abs(a - b) <= eps;
-    // 新几何（与 styles.css 中的 .wf-mon / .wf-main-win 对应）
-    const REST = { tx: 12.0, ty: -72.71, sx: 0.1278, sy: 0.2642 };
-    const rest = frames.find((f) => near(f.tx, REST.tx, 0.15) && near(f.ty, REST.ty, 0.2));
-    const land = frames.find((f) => near(f.tx, 0, 0.001) && near(f.ty, 0, 0.001));
-    if (!rest) {
-      failures.push('wf-fly 缺少 rest 端点（translate ≈ (12.00%, -72.71%)，副屏 1 第 5 格）');
-    } else {
-      if (!near(rest.sx, REST.sx, 0.002) || !near(rest.sy, REST.sy, 0.002)) {
-        failures.push(`wf-fly rest 尺寸 ${rest.sx}/${rest.sy} 与布局换算值 ${REST.sx}/${REST.sy} 不一致`);
-      }
-      if (rest.op > 0.05) failures.push(`wf-fly rest 端点 opacity=${rest.op}（静止态应不可见，由 .wf-mini 顶上）`);
-    }
-    if (!land) {
-      failures.push('wf-fly 缺少 landing 端点（translate ≈ 0，主屏大窗口）');
-    } else {
-      if (!near(land.sx, 1, 0.02) || !near(land.sy, 1, 0.02)) {
-        failures.push(`wf-fly landing 尺寸 ${land.sx}/${land.sy}（应铺满主屏大窗口，scale≈1）`);
-      }
-      if (land.op < 0.95) failures.push(`wf-fly landing 端点 opacity=${land.op}（落到主屏时必须可见）`);
-    }
-    // 可见性：飞行中至少有一帧 opacity≈1 且处于两端点之间
-    const midVisible = frames.some((f) => f.pct > 8 && f.pct < 30 && f.op > 0.95);
-    if (!midVisible) failures.push('wf-fly 飞行段没有任何 opacity≈1 的帧（窗口在途中隐身）');
-    notes.push(`wf-fly ${frames.length} 帧，rest/landing 端点与几何一致`);
+  if (!/cycle:\s*11\.6/.test(scene)) {
+    failures.push('heroScene.ts 循环时长应为 11.6s（与门禁约定一致）');
   }
+  notes.push('场景结构 / 时间轴 / 2×3 平铺检查');
+}
+
+/* ---------- 4) 每次挂载使用全新画布 ---------- */
+{
+  if (!/document\.createElement\(\s*['"]canvas['"]\s*\)/.test(host)) {
+    failures.push('HeroScene.tsx 没有在挂载时新建 <canvas>（StrictMode 下复用旧画布会导致空白）');
+  }
+  if (!/canvas\.remove\(\)/.test(host)) {
+    failures.push('HeroScene.tsx 卸载时没有移除画布');
+  }
+  if (!/handle\?\.dispose\(\)|handle\.dispose\(\)/.test(host)) {
+    failures.push('HeroScene.tsx 卸载时没有释放 3D 场景资源');
+  }
+  notes.push('画布生命周期（StrictMode 双挂载）检查');
+}
+
+/* ---------- 5) 3D 面板样式 ---------- */
+{
+  if (!/\.hero-scene-panel\s*\{[^}]*aspect-ratio:/.test(css)) {
+    failures.push('styles.css 缺少 .hero-scene-panel 的 aspect-ratio（3D 画布没有确定高度）');
+  }
+  if (!/\.hero-scene-canvas\s*\{[^}]*width:\s*100%/.test(css)) {
+    failures.push('styles.css 缺少 .hero-scene-canvas 的宽度铺满规则');
+  }
+  notes.push('3D 面板样式检查');
 }
 
 /* ---------- 输出 ---------- */
@@ -127,4 +139,4 @@ if (failures.length) {
   for (const f of failures) console.error(`  ✗ ${f}`);
   process.exit(1);
 }
-console.log('\nPASS check_hero_motion: 顶层结构 + 合成通道 + 可见性 + 端点几何 全部满足');
+console.log('\nPASS check_hero_motion: 组件接线 + 五阶段时间轴 + 2×3 平铺 + 画布生命周期 全部满足');
