@@ -192,9 +192,19 @@ final class AuditLogger: @unchecked Sendable {
             return
         }
 
+        // B374 并发审计：insertCount 原为锁外裸 check-then-set（自增→比对→清零），
+        // 类头注释只声称「缓冲区/防抖标志锁串行化」，本计数不在其列——安全完全依赖
+        // 「flushPendingEvents 只经主队列 scheduleFlush 进入」的隐式约定，而它是
+        // internal（B323 回归测试的专职 flusher 线程已直调；出现第二个并发 flusher
+        // 即竞态：计数丢失/双 trim）。收进 stateLock：计数段原子化，trimOldRecords
+        // （SQLite DELETE，IO）留锁外——叶子锁纪律。竞态下最坏 = 两次过阈值各 trim
+        // 一次（幂等 DELETE，无害）。
+        stateLock.lock()
         insertCount += 1
-        if insertCount >= cleanupInterval {
-            insertCount = 0
+        let shouldTrim = insertCount >= cleanupInterval
+        if shouldTrim { insertCount = 0 }
+        stateLock.unlock()
+        if shouldTrim {
             trimOldRecords()
         }
     }

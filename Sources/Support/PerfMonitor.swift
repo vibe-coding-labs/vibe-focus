@@ -241,7 +241,11 @@ final class PerfMonitor: @unchecked Sendable {
         lock.unlock()
         DispatchQueue.global(qos: .utility).async {
             guard let data = try? JSONEncoder().encode(snapshot) else { return }
-            try? data.write(to: URL(fileURLWithPath: Self.snapshotPath))
+            // B374 并发审计：周期快照与停顿触发快照可能并发写同一文件（两个写者：
+            // scheduleSnapshot 的 utility 队列 work item + checkForStall 看门狗线程），
+            // 非原子 write 交错时可产出截断/损坏 JSON → loadSnapshotFile 解码静默失败、
+            // --diagnose 丢证据。.atomic 走临时文件+rename，读者永远看到完整旧版或新版。
+            try? data.write(to: URL(fileURLWithPath: Self.snapshotPath), options: .atomic)
             _ = reason
         }
     }

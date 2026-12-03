@@ -310,11 +310,16 @@ extension SpaceController {
     /// 禁止直接消费 CoordinateKit.yabaiDisplayIndex(for:) 猜序版。
     /// B327：表读写收 stateLock；rebuild（真 fork + NSScreen 读）留锁外——先锁内快照判过期，
     /// 锁外重建后锁内写回。并发双 rebuild 只是重复一次 fork，写回后取值与单线程语义一致。
+    /// B374：写回带代际校验——rebuild 期间若发生拓扑失效（displayMatchEpoch 递增），
+    /// 陈旧表不再写回复活，由下一个读者的过期判定自愈。
     func exactYabaiDisplayIndex(for screen: NSScreen) -> Int? {
         var table = withStateLock { displayMatchTable }
         if table == nil || Date().timeIntervalSince(table!.mappedAt) > 1.0 {
+            let rebuildEpoch = withStateLock { displayMatchEpoch }
             table = rebuildDisplayMatchTable()
-            withStateLock { displayMatchTable = table }
+            withStateLock {
+                if displayMatchEpoch == rebuildEpoch { displayMatchTable = table }
+            }
         }
         if let table, let yabai = table.yabaiIndexByCGDisplayID[screen.cgDirectDisplayID ?? 0] {
             return yabai
@@ -325,11 +330,15 @@ extension SpaceController {
     /// yabai display index → NSScreen（几何精确，1s 缓存；yabai 不可用回退猜序版）。
     /// B327：同 exactYabaiDisplayIndex 的锁纪律（本方法 nonisolated，restore 链/grid 链
     /// 从 WindowWorkExecutor 队列调用，与主线程 overlay/toggle 路径并发）。
+    /// B374：写回同带代际校验。
     nonisolated func exactNSScreen(forYabaiDisplayIndex index: Int) -> NSScreen? {
         var table = withStateLock { displayMatchTable }
         if table == nil || Date().timeIntervalSince(table!.mappedAt) > 1.0 {
+            let rebuildEpoch = withStateLock { displayMatchEpoch }
             table = rebuildDisplayMatchTable()
-            withStateLock { displayMatchTable = table }
+            withStateLock {
+                if displayMatchEpoch == rebuildEpoch { displayMatchTable = table }
+            }
         }
         if let table, let cgID = table.cgDisplayIDByYabaiIndex[index],
            let screen = CoordinateKit.nsScreen(forCGDisplayID: cgID) {
@@ -347,7 +356,12 @@ extension SpaceController {
     }
 
     /// 拓扑变化（didChangeScreenParameters）即时失效几何匹配表。
+    /// B374：同步递增写回代际——在途 rebuild 的锁内写回经代际比对被跳过，
+    /// 不会把失效前的陈旧映射复活（详见 SpaceController.displayMatchEpoch 注记）。
     func invalidateDisplayMatchTable() {
-        withStateLock { displayMatchTable = nil }
+        withStateLock {
+            displayMatchEpoch += 1
+            displayMatchTable = nil
+        }
     }
 }

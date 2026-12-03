@@ -11,7 +11,12 @@ final class WindowManager: @unchecked Sendable {
 
     let spaceController = SpaceController.shared
     var focusSpaceKnownBroken: Bool = false
-    private var didPromptForAccessibility = false
+    /// B374 并发审计：提示去重旗标原为裸属性 check-then-set（`guard !flag` 后置位），
+    /// 而权限通知的调用点分布窗口作业线程 + 权限检查线程 + 主线程（下方 AXHealStateBox
+    /// 注释同源），并发翻转瞬间可双响 = 重复 beep + 重复拉起系统设置面板。
+    /// B328 AXHealStateBox 同款收编：占位原子化（beginPromptIfFirst），beep/open 留锁外
+    /// （叶子锁纪律：锁内零 IO/回调）。internal 供 Runner 并发轰炸直测（独立实例）。
+    let accessibilityPromptGate = AccessibilityPromptGate()
     /// frame 收敛容差（漂移和 |Δw|+|Δh|，origin 同值）。2026-09-06 真机验收实证 10→20：
     /// Terminal.app 按字符网格量化窗口尺寸，目标 1653×1079 落成 1656×1070（漂移和 12），
     /// 容差 10 下永不收敛 → 假阴性 MOVE FAILED + 收敛循环对量化尺寸空转重发（~800ms）；
@@ -100,6 +105,24 @@ final class WindowManager: @unchecked Sendable {
 
     private nonisolated static let axHealBox = AXHealStateBox()
 
+    /// B374 并发审计：AX 权限缺失提示的去重闸（B328 AXHealStateBox 同款锁盒形态）。
+    /// 「每进程只提示一次」的 check+set 收进同一临界区；beep / NSWorkspace.open
+    /// 在调用方锁外执行。internal：Runner 并发轰炸直测独立实例（零 beep、零开窗）。
+    final class AccessibilityPromptGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var didPrompt = false
+
+        /// 锁内原子占位：首次返回 true（调用方执行提示动作），其后恒 false。
+        @discardableResult
+        func beginPromptIfFirst() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            if didPrompt { return false }
+            didPrompt = true
+            return true
+        }
+    }
+
     /// 运行期自愈执行体：5s 复核仍假 → detached 看护自拉起；无法可靠自拉起
     /// （非 bundle / 看护派生失败）则保持运行走人工提示，绝不无人拉起。
     private func scheduleRuntimeSelfHeal() {
@@ -175,14 +198,13 @@ final class WindowManager: @unchecked Sendable {
     }
 
     func notifyAccessibilityPermissionRequired() {
-        // P-INST-191: 辅助功能权限缺失通知耗时（NSSound.beep 系统提示音 + NSWorkspace.shared.open 启动 System Settings；toggle/hotkey 检测到权限缺失首次调用，didPromptForAccessibility 去重后续跳过）。
+        // P-INST-191: 辅助功能权限缺失通知耗时（NSSound.beep 系统提示音 + NSWorkspace.shared.open 启动 System Settings；toggle/hotkey 检测到权限缺失首次调用，accessibilityPromptGate 去重后续跳过）。
         let naprStart = Date()
-        guard !didPromptForAccessibility else {
+        guard accessibilityPromptGate.beginPromptIfFirst() else {
             let durMs = elapsedMilliseconds(since: naprStart)
             if durMs >= 5 { log("[WindowManager] notifyAccessibilityPermissionRequired(skipped) slow", level: .warn, fields: ["durationMs": String(durMs)]) }
             return
         }
-        didPromptForAccessibility = true
         NSSound.beep()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)

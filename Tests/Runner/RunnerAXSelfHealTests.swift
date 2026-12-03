@@ -77,6 +77,32 @@ extension RunnerHarness {
                   restore.flipped == true && restore.previous == false)
         }
 
+        // ===== B374：AccessibilityPromptGate「每进程提示一次」占位原子性（并发轰炸回归锁） =====
+        // 背景：notifyAccessibilityPermissionRequired 的去重旗标原为裸属性 check-then-set
+        // （guard !flag → 置位 → beep/open），调用点分布窗口作业线程 + 权限检查线程 +
+        // 主线程——与 B328 的 healBox 同文件同形态同线程分布，裸形态并发翻转瞬间可双响
+        // （重复 beep + 重复拉起系统设置）。红演示援引 B328 同构实证（B328 修复时对裸
+        // check-then-set 复刻盒并发 1600 次实测 occupied=3/1600，台账留档），不重复演示。
+        // 修复 = beginPromptIfFirst 锁内原子占位；beep/open 留锁外（本测试零 beep 零开窗）。
+        do {
+            let gate = WindowManager.AccessibilityPromptGate()
+            final class GrantedCount: @unchecked Sendable {
+                private let lock = NSLock()
+                private var value = 0
+                func bump() { lock.lock(); value += 1; lock.unlock() }
+                var count: Int { lock.lock(); defer { lock.unlock() }; return value }
+            }
+            let granted = GrantedCount()
+            DispatchQueue.concurrentPerform(iterations: 8 * 200) { _ in
+                if gate.beginPromptIfFirst() {
+                    granted.bump()
+                }
+            }
+            check("promptGate: beginPromptIfFirst 并发 1600 次恰一次放行（提示去重原子性）", granted.count == 1)
+            check("promptGate: 放行后再次调用恒拒（后续调用零 beep 零开窗）",
+                  gate.beginPromptIfFirst() == false && gate.beginPromptIfFirst() == false)
+        }
+
         // ===== ExitJournal.lastExitReason(journalContents:)：上一个进程的退出原因 =====
         let lines = [
             ExitJournal.exitLine(pid: 11, at: "2026-09-10T00:00:00Z", reason: "sigterm-graceful", signal: nil, name: nil),

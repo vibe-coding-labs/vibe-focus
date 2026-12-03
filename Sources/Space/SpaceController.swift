@@ -53,6 +53,14 @@ final class SpaceController: ObservableObject, @unchecked Sendable {
         return body()
     }
 
+    /// B374 并发审计：displayMatchTable 写回代际。exact* 的 rebuild 在锁外 fork 数百 ms，
+    /// 期间 `invalidateDisplayMatchTable()`（didChangeScreenParameters 拓扑变化）可把表置
+    /// nil——无代际校验时 rebuild 完成后的锁内写回会**复活已被失效的陈旧表**（最长 1s
+    /// TTL 内插拔屏窗口的 display 映射错位）。invalidate 递增代际；写回前校验代际未变，
+    /// 被跳过的写回由下一个读者的过期判定自愈（多一次 fork，有界）。
+    /// internal：读写点在 +Query.swift extension（跨文件访问放宽惯例）。
+    var displayMatchEpoch = 0
+
     /// 缓存 queryWindow 结果 — key 是 windowID
     /// （internal 仅为 Runner 测试注入保留；生产读写一律经 withStateLock）
     var windowQueryCache: [UInt32: (result: YabaiWindowInfo?, cachedAt: Date)] = [:]
