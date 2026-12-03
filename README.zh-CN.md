@@ -210,7 +210,7 @@ Vibe Focus 不会在你不知情时修改配置：设置页会展示完整命令
 
 ### CLI
 
-应用二进制同时可作为 Agent CLI。`windows list` 与 `sessions list` 本地直读、不需要凭据；需要应用能力的命令会转发给运行中的应用，并受对应 Agent 接入授权约束。
+应用二进制同时可作为 Agent CLI。`windows list` 与 `sessions list` 本地直读、不需要凭据；需要应用能力的命令会转发给运行中的应用，并受对应 Agent 接入授权约束。源码装机版的执行文件名是 `VibeFocusHotkeys`，下载版是 `VibeFocus`。
 
 ```bash
 VibeFocusHotkeys status
@@ -251,22 +251,24 @@ API 只监听回环地址。即使开启 LAN 模式，也不会暴露到 `0.0.0.
 - `vibefocus_sessions_list`、`vibefocus_snapshots_list`、`vibefocus_snapshot_capture`、`vibefocus_snapshot_restore`
 - `vibefocus_grid_create`、`vibefocus_space_switch`、`vibefocus_notify`
 
+`VibeFocusMCP` 桥会在 `./run.sh` 装机时随包分发；当前发布 zip 只包含主程序，如需 MCP 请使用源码安装。
+
 ## 故障排查
 
 ### 快捷键没反应
 
-1. 检查辅助功能授权：
+1. 检查辅助功能授权并运行诊断（两种装法通用）：
    ```bash
-   ~/Applications/VibeFocus.app/Contents/MacOS/VibeFocusHotkeys --check-ax
+   APP="/Applications/VibeFocus.app"   # 源码安装：~/Applications/VibeFocus.app
+   BIN="$APP/Contents/MacOS/$(defaults read "$APP/Contents/Info" CFBundleExecutable)"
+   "$BIN" --check-ax
+   "$BIN" --diagnose
    ```
 2. 确认应用正在运行：
    ```bash
-   ps aux | grep VibeFocusHotkeys
+   ps aux | grep -E "VibeFocus(Hotkeys)?"
    ```
-3. 打开 **设置 → 通用** 使用 Doctor/状态区，或运行：
-   ```bash
-   ~/Applications/VibeFocus.app/Contents/MacOS/VibeFocusHotkeys --diagnose
-   ```
+3. 打开 **设置 → 通用**，查看 Doctor/状态区。
 4. 试试菜单栏的 **Toggle (⌃Q)**。如果菜单有效但快捷键无效，通常是辅助功能授权或快捷键冲突。
 
 ### 已授权，但 Vibe Focus 仍显示未授权
@@ -275,7 +277,7 @@ API 只监听回环地址。即使开启 LAN 模式，也不会暴露到 `0.0.0.
 
 ```bash
 tccutil reset Accessibility com.openai.vibe-focus
-open ~/Applications/VibeFocus.app
+open /Applications/VibeFocus.app   # 源码安装：open ~/Applications/VibeFocus.app
 ```
 
 然后回到 **系统设置 → 隐私与安全性 → 辅助功能** 重新勾选 `VibeFocus.app`。
@@ -298,7 +300,7 @@ open ~/Applications/VibeFocus.app
 点击 **VibeFocus → Quit**，或运行：
 
 ```bash
-killall VibeFocusHotkeys
+killall VibeFocus VibeFocusHotkeys 2>/dev/null || true
 ```
 
 ## 开发

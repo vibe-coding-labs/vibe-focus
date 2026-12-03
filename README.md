@@ -210,7 +210,7 @@ No file is modified without your action: Vibe Focus shows the exact command and 
 
 ### CLI
 
-The app binary doubles as an agent CLI. `windows list` and `sessions list` read locally without credentials; commands that need the running app are forwarded to it and require the corresponding Agent Access permission.
+The app binary doubles as an agent CLI. `windows list` and `sessions list` read locally without credentials; commands that need the running app are forwarded to it and require the corresponding Agent Access permission. The executable is named `VibeFocusHotkeys` in a source-installed bundle and `VibeFocus` in the downloaded release bundle.
 
 ```bash
 VibeFocusHotkeys status
@@ -251,22 +251,24 @@ Open **Settings → Agent 接入 (Agent Access)** and register the MCP bridge fo
 - `vibefocus_sessions_list`, `vibefocus_snapshots_list`, `vibefocus_snapshot_capture`, `vibefocus_snapshot_restore`
 - `vibefocus_grid_create`, `vibefocus_space_switch`, `vibefocus_notify`
 
+The `VibeFocusMCP` bridge is bundled when installing with `./run.sh`; the current release zip ships only the main app, so use a source install if you want MCP.
+
 ## Troubleshooting
 
 ### The hotkey does nothing
 
-1. Check Accessibility:
+1. Check Accessibility and run the diagnostic (this works for both bundle layouts):
    ```bash
-   ~/Applications/VibeFocus.app/Contents/MacOS/VibeFocusHotkeys --check-ax
+   APP="/Applications/VibeFocus.app"   # source install: ~/Applications/VibeFocus.app
+   BIN="$APP/Contents/MacOS/$(defaults read "$APP/Contents/Info" CFBundleExecutable)"
+   "$BIN" --check-ax
+   "$BIN" --diagnose
    ```
 2. Confirm the app is running:
    ```bash
-   ps aux | grep VibeFocusHotkeys
+   ps aux | grep -E "VibeFocus(Hotkeys)?"
    ```
-3. Open **Settings → 通用 (General)** and use the Doctor/status section, or run:
-   ```bash
-   ~/Applications/VibeFocus.app/Contents/MacOS/VibeFocusHotkeys --diagnose
-   ```
+3. Open **Settings → 通用 (General)** and inspect the Doctor/status section.
 4. Try the menu bar **Toggle (⌃Q)**. If the menu works but the hotkey does not, the cause is usually Accessibility or a shortcut conflict.
 
 ### Accessibility is granted, but Vibe Focus still reports no permission
@@ -275,7 +277,7 @@ This usually means the permission record points at a different copy or an older 
 
 ```bash
 tccutil reset Accessibility com.openai.vibe-focus
-open ~/Applications/VibeFocus.app
+open /Applications/VibeFocus.app   # source install: open ~/Applications/VibeFocus.app
 ```
 
 Then re-enable `VibeFocus.app` in **System Settings → Privacy & Security → Accessibility**.
@@ -298,7 +300,7 @@ Some system windows and native fullscreen windows cannot be moved directly. Vibe
 Use **VibeFocus → Quit**, or:
 
 ```bash
-killall VibeFocusHotkeys
+killall VibeFocus VibeFocusHotkeys 2>/dev/null || true
 ```
 
 ## Development
