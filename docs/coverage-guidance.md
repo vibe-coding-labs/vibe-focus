@@ -90,18 +90,24 @@ python3 scripts/check_runner_registration.py --root .
 
 `.github/workflows/coverage-verify.yml` 在覆盖率采集之后新增 **Coverage guidance** 步骤：
 把报告写进 GitHub Step Summary，并保留 artifact。默认 `VIBEFOCUS_COVERAGE_MIN=0`（只报告不拦）；
-在仓库 Variables 里设 `VIBEFOCUS_COVERAGE_MIN`（例如当前水位 64）即可变成防倒退闸门。
+在仓库 Variables 里设 `VIBEFOCUS_COVERAGE_MIN`（设为当前水位的整数下限，如 92）即可变成防倒退闸门。
 
 注意该工作流当前只由 `test/coverage-sprint` 分支 push 或手动 `workflow_dispatch` 触发——全量
-Runner 在 CI 上约 60–80 分钟，不适合每次 push 都跑。需要数字时手动 dispatch。
+Runner 在 CI 上实测约 15–20 分钟（2026-12-03/04 两轮：19m43s / 14m4s；更早的 60–80 分钟
+口径已过时），不适合每次 push 都跑。需要数字时手动 dispatch（可传 `domains` 输入定向采集）。
 
 ## 5. 当前水位与口径
 
-- 最近一次可消费的 CI artifact（run `46709389008`，2026-12-02，`main@0a1f9d8`）：
-  行 **85.23%**（27447/32202）、函数 **79.71%**（3572/4481），240 个 `Sources/` 文件、
-  0 个零覆盖文件。该数字已包含 `RunnerCrossDisplayModuleTests`（较上一轮 run
-  `46689846630` 的 85.17%/79.69% 多 19 行；其中 `WindowManager+Layout` 的
-  `nextDisplay` 循环臂与 `MoveToMainPipeline` 的 `main_screen` guard 为确定性新增）。
+- 最近一次可消费的 CI artifact（run `47181661269`，2026-12-04，`main@7cecd3c`）：
+  行 **92.22%**（30047/32583）、函数 **82.66%**（3880/4694），241 个 `Sources/` 文件、
+  0 个零覆盖文件。CI 托管 runner 口径（无 yabai + `VIBEFOCUS_HOTKEY_E2E=1`），
+  相对第 40 轮 92.18% 同口径 +0.04pp。
+- **本机口径**（2026-12-04 起，长跑会话第 41 轮确立新基线）：行 **90.89%**
+  （29614/32583）。与 CI 口径差 1.33pp，三分账归因（用户在场门控域 / HotKey E2E
+  家族 / yabai 降级分支）见 `docs/coverage-exemption-ledger.md` 第 41.5 轮——两
+  口径不可互相 ratchet，各自口径内棘轮。轮次流水与逐文件归因以
+  `docs/ui-testing-guidance.md` §9 与豁免台账为准（本节只留起点快照，逐轮数字
+  不在此重复）。
 - 发布验收口径不是字面 100%，而是 `docs/coverage-exemption-ledger.md` 的三条：
   ① CLI 可提缝面单测 100%；② 真机域 E2E 全绿；③ 物理不可达行逐项归因。
 - 因此本指引工具的定位是**优先级排序器**：先看「按模块」找大块洼地，再看「文件排行」挑
