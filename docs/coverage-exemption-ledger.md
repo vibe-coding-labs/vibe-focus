@@ -2532,3 +2532,30 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
   +53 行：overlay 注入缝 else 臂 / promptGate / insertCount / epoch 家族在
   CI 环境下同样被执行）。两口径分账：CI 92.22% vs 本机 90.89%，差 1.33pp
   = EventTap E2E 家族 + yabai 降级分支的环境差，与口径切换注记一致。
+
+### 第 41.5 轮本机口径逐文件归因复核（B378，2026-12-04）
+
+> 第 41 轮确立本机口径基线（90.89%）后，对两口径差（CI 92.22% − 本机 90.89% =
+> 1.33pp ≈ 433 行）做同脚本同 lcov 逐行对账（CI artifact `coverage.lcov` vs 本机
+> 管线产物，`InputBubbleHistoryPanel.swift` 实证：DA 行数两侧一致=同源码，miss
+> 20 vs 337）。口径差三分账，全部为既有裁决行为、非可测前沿缺口：
+
+1. **用户在场门控域（最大单项 ≈317 行）**：`RunnerBubbleLifecyclePanel/Arm/
+   CoverageFinale/CoverageTail/HistoryPanelController` 五域带「2 分钟内有真实
+   输入事件即诚实跳过」门（CGEventSource.secondsSinceLastEventType，B206 家法：
+   用户在场零弹窗）。无人值守长跑会话持续产生输入事件 → 本机恒跳过；CI 托管
+   runner 无真实用户 → 门放行 → **真实建窗链执行**（CI log「history panel
+   opened」×11，InputBubbleHistoryPanel 的 open()/buildHeader/refresh 等被
+   CI 覆盖、本机轮空）。红线（禁建窗 E2E）与该门控天然互斥，本机口径下这批
+   行恒轮空，归 B-env 同族记「用户在场门控域」。
+2. **HotKey E2E 家族（≈200 行）**：`VIBEFOCUS_HOTKEY_E2E` 在 CI 真实执行
+   （第 34 轮接入），无人值守红线禁合成键击 → 本机恒关。EventTap/Monitors/
+   CarbonHotKey 的 CI 侧覆盖在本机口径下不可复现。
+3. **yabai 降级分支**：本机有 yabai → 真实分支被执行、CI 的「yabai 不可用」
+   降级臂轮空（SpaceController+Yabai 等 IO 时序耦合文件的跨环境波动，B239
+   已知 ±数 pp 量级）。
+
+其余本机 Top 未覆盖文件（AppDelegate/C1、SettingsWindowController/C1+C6、
+LANSettingsView/C6、SARecoveryAdmin/C3、SessionStart/C5+C7 等）与第 33 轮
+归因清单逐项一致，无新增未归因行。本机口径的 ratchet 从第 42 轮起在同口径
+内执行。
