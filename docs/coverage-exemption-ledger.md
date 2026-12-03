@@ -2526,3 +2526,9 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
   对应新断言（promptGate 并发轰炸 ×2 + overlay 四红转真绿）全部 PASS。
 - 本机口径 Top 未覆盖文件与归因台账逐文件清单一致（AppDelegate/C1、
   CrashSignalHandler/C1+C5、LANSettingsView/C6 等），B374 未新增未归因行。
+- **CI 同口径对照（run `47181661269`，main `7cecd3c`）**：行 **92.22%
+  （30047/32583）**、函数 **82.66%（3880/4694）**——相对第 40 轮 CI 口径
+  92.18%（29994/32540）**+0.04pp，同口径 ratchet 通过**（B374 确定性增量
+  +53 行：overlay 注入缝 else 臂 / promptGate / insertCount / epoch 家族在
+  CI 环境下同样被执行）。两口径分账：CI 92.22% vs 本机 90.89%，差 1.33pp
+  = EventTap E2E 家族 + yabai 降级分支的环境差，与口径切换注记一致。
