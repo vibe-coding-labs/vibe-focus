@@ -49,7 +49,6 @@ extension RunnerHarness {
         let savedAvailability = sc.availability
         let savedCanControl = sc.canControlSpaces
         let savedMessage = sc.lastErrorMessage
-        let savedFocusKnownBroken = wm.focusSpaceKnownBroken
         let savedEnv = ProcessInfo.processInfo.environment["VIBEFOCUS_YABAI_PATH"]
 
         let dir = FileManager.default.temporaryDirectory
@@ -68,7 +67,6 @@ extension RunnerHarness {
             sc.availability = savedAvailability
             sc.canControlSpaces = savedCanControl
             sc.lastErrorMessage = savedMessage
-            wm.focusSpaceKnownBroken = savedFocusKnownBroken
         }
 
         let modeFile = dir.appendingPathComponent("mode")
@@ -224,18 +222,16 @@ extension RunnerHarness {
         sc.applyAvailability(probe: SpaceController.AvailabilityProbe(
             spacesResult: YabaiClient.YabaiResult(exitCode: 0, stdout: "[]", stderr: ""),
             saLoaded: true, yabaiPath: missingYabai))
-        check("yabaiDirect D2: exit 0 + SA 已载 → available + canControl + 清错误 + 清 knownBroken",
+        check("yabaiDirect D2: exit 0 + SA 已载 → available + canControl + 清错误",
               sc.availability == .available && sc.canControlSpaces == true
-                && sc.lastErrorMessage == nil && wm.focusSpaceKnownBroken == false)
+                && sc.lastErrorMessage == nil)
 
-        wm.focusSpaceKnownBroken = true
         sc.applyAvailability(probe: SpaceController.AvailabilityProbe(
             spacesResult: YabaiClient.YabaiResult(exitCode: 0, stdout: "[]", stderr: ""),
             saLoaded: false, yabaiPath: missingYabai))
-        check("yabaiDirect D3: exit 0 + SA 缺失 → available 但不可控 + SA 提示 + 清 knownBroken",
+        check("yabaiDirect D3: exit 0 + SA 缺失 → available 但不可控 + SA 提示",
               sc.availability == .available && sc.canControlSpaces == false
-                && (sc.lastErrorMessage?.contains("scripting-addition") ?? false)
-                && wm.focusSpaceKnownBroken == false)
+                && (sc.lastErrorMessage?.contains("scripting-addition") ?? false))
 
         sc.applyAvailability(probe: SpaceController.AvailabilityProbe(
             spacesResult: YabaiClient.YabaiResult(

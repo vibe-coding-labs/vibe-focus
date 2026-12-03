@@ -17,7 +17,6 @@ final class SpaceController: ObservableObject, @unchecked Sendable {
     @Published var canControlSpaces: Bool = false
 
     private var lastCheckAt: Date?
-    private var cachedYabaiPath: String?
     var didAttemptScriptingAdditionRecovery = false
     var scriptingAdditionRecoverySucceeded = false
     private let checkInterval: TimeInterval = 20
@@ -193,7 +192,6 @@ final class SpaceController: ObservableObject, @unchecked Sendable {
             return
         }
 
-        cachedYabaiPath = yabaiPath
         raResult = "dispatched"
 
         Task.detached(priority: .utility) { [weak self] in
@@ -242,7 +240,6 @@ final class SpaceController: ObservableObject, @unchecked Sendable {
 
         if result.exitCode == 0 {
             availability = .available
-            WindowManager.shared.focusSpaceKnownBroken = false
             if probe.saLoaded {
                 canControlSpaces = true
                 lastErrorMessage = nil

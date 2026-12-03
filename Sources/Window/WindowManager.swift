@@ -10,7 +10,6 @@ final class WindowManager: @unchecked Sendable {
     static let shared = WindowManager()
 
     let spaceController = SpaceController.shared
-    var focusSpaceKnownBroken: Bool = false
     /// B374 并发审计：提示去重旗标原为裸属性 check-then-set（`guard !flag` 后置位），
     /// 而权限通知的调用点分布窗口作业线程 + 权限检查线程 + 主线程（下方 AXHealStateBox
     /// 注释同源），并发翻转瞬间可双响 = 重复 beep + 重复拉起系统设置面板。
