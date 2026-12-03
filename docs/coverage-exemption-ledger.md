@@ -2507,3 +2507,22 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
   （真实 bind/审计）、`AppDelegate+Instance`（NSAlert/NSRunningApplication）、
   `HotKeyManager+Monitors`（CGEventTap）、`WindowManager+Layout`（生产写帧）、
   `SettingsView+InputBubbleSection`（控件闭包写偏好）均无 CLI 可安全驱动的新臂。
+
+### 第四十一轮水位（本机 CLI 口径基线首轮，2026-12-04，`e901a92`）
+
+- Sources 241 个文件、行 **90.89%（29614/32583）**、函数 **82.27%（3852/4682）**、
+  0 个零覆盖文件；Runner 5770/5770 全绿（真机门禁自本轮起恢复零红——B374 根治
+  overlaySpaceQuery 四条假绿断言）。
+- **口径切换注记**：第三十四至四十轮水位为 CI 托管 runner 口径（无 yabai +
+  `VIBEFOCUS_HOTKEY_E2E=1` 真实 CGEventTap 全家执行，第 34 轮起）；本轮为
+  长跑会话本机口径首轮（有 yabai/AX/三屏，env-gated E2E 全部关闭——
+  无人值守红线禁合成键击与建窗）。两口径不可互相 ratchet：本机 −1.29pp 相对
+  第 40 轮主要是口径差（`HotKeyManager+EventTap` 112 行未覆盖为最大单项，
+  CI 口径下由 HotKey E2E 通道覆盖；本机 yabai 存在使 CI 的降级分支轮空）。
+  **ratchet 基线自此为本机口径 90.89%**，后续轮次同口径内棘轮；同口径 CI
+  对照 run 已 dispatch `coverage-verify.yml`，出数后补记。
+- B374 确定性增量：分母 +43 行（overlay 注入缝 else 臂 / AccessibilityPromptGate
+  / insertCount 计数段 / displayMatchEpoch 代际校验 / 快照写盘 .atomic 注记），
+  对应新断言（promptGate 并发轰炸 ×2 + overlay 四红转真绿）全部 PASS。
+- 本机口径 Top 未覆盖文件与归因台账逐文件清单一致（AppDelegate/C1、
+  CrashSignalHandler/C1+C5、LANSettingsView/C6 等），B374 未新增未归因行。

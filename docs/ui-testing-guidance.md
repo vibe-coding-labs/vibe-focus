@@ -469,3 +469,21 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   相对第三十八轮净 +44 行 / +16 函数 = 确定性 +56 行 / +14 函数 + 环境抖动
   −12 行 / +2 函数；新增断言全 PASS；27 条 FAIL（12 域）全部为已归因环境性
   断言。剩余 2546 行全部落在 C1–C7 / B-env / E2E。
+- 2026-12-04 第四十一轮（B374）真机门禁红灯根治 + 并发审计批：
+  SpaceQueryEnvironment 注入 nil 即信注入（修复「路径缺失」臂在真机静默回退
+  真实解析打穿注入缝——overlaySpaceQuery A/H/I/J 四条真机确定性红 ×2 轮，
+  CI 假绿掩盖；断言双重可选 `.some(nil)==nil` 恒 false 一并展平修复）、
+  `AccessibilityPromptGate` 新锁盒（提示去重原子化，+2 条并发轰炸断言）、
+  AuditLogger.insertCount 收 stateLock、SpaceController.displayMatchEpoch
+  写回代际、PerfMonitor 快照写盘 .atomic。
+- **第四十一轮终测水位（口径切换：本机 CLI 口径基线首轮）**（2026-12-04，
+  `e901a92`，本机插桩管线）：行 **90.89%（29614/32583）**、函数
+  **82.27%（3852/4682）**、0 个零覆盖文件；Runner 5770/5770 全绿。
+  **口径注记**：第三十四至四十轮水位均为 CI 托管 runner 口径（无 yabai +
+  `VIBEFOCUS_HOTKEY_E2E=1` 真实 CGEventTap 全家执行）。本机口径天然两向偏离：
+  ①本机有 yabai → CI 的「yabai 不可用」降级分支轮空；②HotKey E2E（EventTap
+  家族约 200+ 行，第 34 轮的最大确定性增量）在无人值守红线（禁合成键击）下
+  不可跑——`HotKeyManager+EventTap` 112 行未覆盖为最大单项。相对第 40 轮
+  −1.29pp 主要是口径差非真实倒退。**ratchet 基线自此切换为本机口径**
+  （90.89% 为新基线，后续轮次在同口径内棘轮）；同口径 CI 数字已 dispatch
+  `coverage-verify.yml`，出数后补记对照。
