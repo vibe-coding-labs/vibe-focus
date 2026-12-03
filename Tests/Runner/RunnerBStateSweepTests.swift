@@ -5,7 +5,7 @@ import Foundation
 // Tests/Runner/RunnerBStateSweepTests.swift — B300：B 态选靶扫尾批（豁免台账 B 态清单）。
 // ①TerminalUsageTracker 合成 NSWorkspace 激活通知全链（真实观测域零真实激活——
 //   通知直投 workspace 通知中心 + RunLoop 短片泵，B154 家法）；
-// ②ShellRunner 幽灵可执行两入口 + 超时 terminate（/bin/sleep 30 + 1s 预算）；
+// ②ShellRunner 幽灵可执行 + 超时 terminate（/bin/sleep 30 + 1s 预算）；
 // ③ClaudeSessionLocator 缺省 runner 参数路径（真实只读 fork，幽灵 tty/pid 确定性 nil）；
 // ④ToggleEngine.displayCount（NSScreen 计数兜底）；
 // ⑤SessionRestorePlanner.resolveSpace「工作区信息不可用」注记分支。
@@ -15,24 +15,19 @@ extension RunnerHarness {
         print("\n=== BStateSweep (B300) ===")
 
         // ===== A. ShellRunner 启动失败/超时 terminate =====
+        // B376：stdin 变体退役（生产零调用，原消费者 runJXAScript 已删），
+        // 三条 stdin 变体断言随之删除——非 stdin 版已逐一覆盖同语义分支。
         do {
-            check("bstate: ShellRunner 幽灵可执行（无 stdin）→ nil",
+            check("bstate: ShellRunner 幽灵可执行 → nil",
                   ShellRunner.run(executable: "/nonexistent/ghost-b300", arguments: ["x"]) == nil)
-            check("bstate: ShellRunner 幽灵可执行（stdin 变体）→ nil",
-                  ShellRunner.run(executable: "/nonexistent/ghost-b300", arguments: ["x"], stdin: "in") == nil)
             let start = Date()
             let timedOut = ShellRunner.run(executable: "/bin/sleep", arguments: ["30"], timeout: 1.0)
             let elapsed = Date().timeIntervalSince(start)
             check("bstate: 超时 terminate → nil", timedOut == nil)
             check("bstate: 超时预算生效（1s 预算 5s 内返回，不挂等 30s）", elapsed < 5.0)
-            // stdin 变体超时（固定 commandTimeout 预算）→ terminate → nil
-            check("bstate: stdin 变体超时 terminate → nil",
-                  ShellRunner.run(executable: "/bin/sleep", arguments: ["30"], stdin: "x") == nil)
-            // 退出后孙进程占住管道 >1s grace → drainGroup 超时分支（两入口）
-            check("bstate: 孙进程占管道 grace 超时（无 stdin）→ nil",
+            // 退出后孙进程占住管道 >1s grace → drainGroup 超时分支
+            check("bstate: 孙进程占管道 grace 超时 → nil",
                   ShellRunner.run(executable: "/bin/bash", arguments: ["-c", "/bin/sleep 30 &"], timeout: 5.0) == nil)
-            check("bstate: 孙进程占管道 grace 超时（stdin 变体）→ nil",
-                  ShellRunner.run(executable: "/bin/bash", arguments: ["-c", "/bin/sleep 30 &"], stdin: "x") == nil)
         }
 
         // ===== B. TerminalUsageTracker 合成激活通知（defaults 快照-还原 B84 家法）=====
