@@ -17,6 +17,12 @@ final class SpaceController: ObservableObject, @unchecked Sendable {
     @Published var canControlSpaces: Bool = false
 
     private var lastCheckAt: Date?
+    // B380 锁面审计注记：SA 恢复双旗标为 @MainActor 限域状态——全部生产访问点在
+    // +Recovery.swift 的 @MainActor extension 方法内（方法边界有编译器强制），
+    // 属性本体 nonisolated、本类 @unchecked Sendable：从 nonisolated 上下文直接
+    // 摸这两个属性不会有任何告警。**新增读写必须走 @MainActor extension 方法**，
+    // 不得在 nonisolated 路径直摸（RunnerSARecoverySeamTests 的直摸依赖同一约定）。
+    // 竞态后果（若违反）= SA 恢复重复尝试/双弹提权框，与 B374 promptGate 同构。
     var didAttemptScriptingAdditionRecovery = false
     var scriptingAdditionRecoverySucceeded = false
     private let checkInterval: TimeInterval = 20

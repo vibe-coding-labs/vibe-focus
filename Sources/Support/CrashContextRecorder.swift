@@ -44,6 +44,10 @@ final class CrashContextRecorder: @unchecked Sendable {
     /// 上一次致命信号的记录时间（/tmp/vibefocus-crash-fatal.log 的 mtime）。
     /// 由 `capturePreviousCrashFatalDate()` 在启动最早期捕获——必须先于
     /// `installCrashSignalHandlers()` 内部的归档（move 走原文件）执行。
+    /// B380 锁面审计注记：本属性未收 stateLock 体系（写=capture 启动主线程、
+    /// 读=isWithinCrashLoopWindow 在 ScreenOverlayManager.init 主线程），
+    /// 安全依赖「capture 先于一切 overlay init」的启动时序约定——新增读写
+    /// 点必须维持主线程限域，或先把它收进 stateLock。
     var previousCrashFatalAt: Date?
 
     /// 启动最早期捕获上次致命信号的时间（供崩溃循环熔断判定）。

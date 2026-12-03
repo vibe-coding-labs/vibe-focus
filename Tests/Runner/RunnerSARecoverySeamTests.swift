@@ -4,6 +4,11 @@ import Foundation
 // Tests/Runner/RunnerSARecoverySeamTests.swift — 覆盖率轮（2026-12-02）：
 // SA 恢复编排的 CLI 可测半区（SpaceController+Recovery / +SARecoveryState）。
 //
+// B380 契约注记：本域对 `didAttemptScriptingAdditionRecovery` /
+// `scriptingAdditionRecoverySucceeded` 的直摸依赖「双旗标 @MainActor 限域」
+// 约定（生产访问点全部在 @MainActor extension 方法内，见 SpaceController.swift
+// 声明处注记）；直摸点均在 Runner 主线程 = MainActor 语义成立。
+//
 // 红线：**绝不触发任何提权交互**。本域只走 `--load-sa` 的静默直载路径
 // （VIBEFOCUS_YABAI_PATH 替身，零真实 yabai/零 osascript/零 NSAppleScript），
 // 因而不会弹出管理员授权框；`adminWaitsForUser=true` 的前台提权与
