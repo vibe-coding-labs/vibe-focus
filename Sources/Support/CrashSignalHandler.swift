@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import CSyncPrimitives
 
 // MARK: - 崩溃信号层（signal-safe 记录 + 安装 + 归档）
 // 崩溃诊断体系三层之一（2026-08-31 从 CrashContext.swift 拆分并补架构说明，行为不变）。
@@ -46,6 +47,22 @@ nonisolated(unsafe) private var fatalSignalJournalLines: [Int32: [CChar]] = [:]
 // handler 内不可用 ProcessInfo（非 async-signal-safe），进程名安装期取一次。
 private let signalTimeProcessName = ProcessInfo.processInfo.processName
 
+// B375：崩溃报告文本 install 期预生成（handler 内零 String 构造零 malloc）。
+// 旧版 handler 内 Swift String 拼接（sigMsg/fullText/btHeader）与 [CChar]/Array
+// 字面量构造全是 malloc 面——崩溃点若在 malloc 内即死锁/二次崩溃。
+nonisolated(unsafe) private var signalHeaderTexts: [Int32: [CChar]] = [:]
+// "…caught at {时刻}" 之后的固定段（时刻 install 后动态，strftime 到预分配 buf）。
+nonisolated(unsafe) private var signalPreCrashSection: [CChar] = []
+nonisolated(unsafe) private var signalEndSection: [CChar] = []
+// BACKTRACE 头三段式：前缀 + frameCount 数字（handler 内手工十进制）+ 后缀。
+nonisolated(unsafe) private var signalBTHeaderPrefix: [CChar] = []
+nonisolated(unsafe) private var signalBTHeaderSuffix: [CChar] = []
+
+/// install 期构造单个信号的 header 前缀（NUL 结尾）：时刻由 handler 内 strftime 补。
+private func makeSignalHeaderText(pid: Int32, signal: Int32, name: String) -> [CChar] {
+    Array("FATAL SIGNAL \(signal) (\(name)) proc=\(signalTimeProcessName) pid=\(pid) caught at ".utf8CString)
+}
+
 // MARK: - 崩溃堆栈抓取（execinfo）
 //
 // SIGTRAP 类死亡在 CrashReporter 侧反复无 .ips（2026-09-06 多实例实证），
@@ -63,14 +80,30 @@ private func crash_backtrace_symbols_fd(_ addrs: UnsafeMutablePointer<UnsafeMuta
 /// async-signal-safe 的 PRE-CRASH STATE 双缓冲。
 ///
 /// ## 场景
-/// - 生产者（主线程 updateCrashSnapshotFromRuntime）写 active buffer；
-/// - 消费者（任意线程的 crashSignalHandler）readInactiveBuffer + writev 落盘——
-///   读"对面"缓冲避免读到正在写一半的内容。
+/// - 生产者（toggle/hook 热路径 updateCrashSnapshotFromRuntime，多线程）写 active buffer；
+/// - 消费者（任意线程的 crashSignalHandler）读取落盘。
+///
+/// ## B375 锁纪律重设计（死锁根治）
+/// 旧形态 handler 经 `readInactiveBuffer()` 取 NSLock——NSLock 在信号上下文不可用：
+/// 致命信号恰打断持锁 update 的线程时 handler 永久挂死在 psynch_cvwait = 无取证、
+/// 无 SIG_DFL re-raise、进程挂死（async-signal-safe 声明与机制不符，全库锁面审计产出）。
+/// 修复 = **seqlock 免锁读**（CSyncPrimitives 垫片）：
+/// - 生产者侧 NSLock **保留**（多写者互斥必需：toggle/overlay/hook 三线程并发 update），
+///   update 末尾发布序列号（+2 恒偶）；
+/// - handler 侧 `readInactiveSignalSafe` 零锁：读标量 + memcpy 对面缓冲 + seq 双读
+///   校验（重试 ≤3 次，耗尽放弃快照段——退化安全，信号头与 BACKTRACE 照写）。
+/// 写者写 active、读者读 inactive 物理不同缓冲；seq 兜住「翻转后改写」与「读一半」
+/// 两类交错。锁内无信号上下文访问后，持锁被打断窗口不再致命（handler 不等锁）。
+/// 快照缓冲单侧容量（文件级常量：类存储属性初始化器不可引用 Self 静态成员）。
+private let crashSnapshotBufferSize = 16384
+
 private final class CrashSnapshotBuffer: @unchecked Sendable {
     static let shared = CrashSnapshotBuffer()
 
-    private let bufferA = UnsafeMutablePointer<CChar>.allocate(capacity: 16384)
-    private let bufferB = UnsafeMutablePointer<CChar>.allocate(capacity: 16384)
+    static let bufferSize = crashSnapshotBufferSize
+
+    private let bufferA = UnsafeMutablePointer<CChar>.allocate(capacity: crashSnapshotBufferSize)
+    private let bufferB = UnsafeMutablePointer<CChar>.allocate(capacity: crashSnapshotBufferSize)
     private var activeBuffer: UnsafeMutablePointer<CChar>
     private var lengthA: Int = 0
     private var lengthB: Int = 0
@@ -79,8 +112,8 @@ private final class CrashSnapshotBuffer: @unchecked Sendable {
 
     private init() {
         activeBuffer = bufferA
-        bufferA.initialize(repeating: 0, count: 16384)
-        bufferB.initialize(repeating: 0, count: 16384)
+        bufferA.initialize(repeating: 0, count: Self.bufferSize)
+        bufferB.initialize(repeating: 0, count: Self.bufferSize)
     }
 
     deinit {
@@ -89,9 +122,15 @@ private final class CrashSnapshotBuffer: @unchecked Sendable {
     }
 
     func update(_ block: (UnsafeMutablePointer<CChar>, Int) -> Int) {
+        // B375：经典 seqlock 发布——进入 +1（奇=写入中，读者立即重试）、写完 +1
+        // （偶=完整轮次），release 序保证标量/缓冲写入先于版本可见。
+        // 两次发布都必须在临界区内：写者间 lock 互斥使「奇→偶」严格配对——放锁外
+        // 时并发写者 B 的进入 +1 会把 A 的奇数提前翻回偶（seq 恒偶但 A 还在写），
+        // 读者即读到半成品撕裂态（自查抓出，轰炸回归锁覆盖）。
         lock.lock()
+        vf_crash_seq_add_release(1)
         let buf = activeBuffer
-        let written = block(buf, 16384 - 1)
+        let written = block(buf, Self.bufferSize - 1)
         let len = max(0, written)
         buf.advanced(by: len).pointee = 0
         // 记录刚写入的 buffer 长度，再切换 active buffer
@@ -103,6 +142,7 @@ private final class CrashSnapshotBuffer: @unchecked Sendable {
         activeIsA = !activeIsA
         activeBuffer = activeIsA ? bufferA : bufferB
         activeBuffer.pointee = 0
+        vf_crash_seq_add_release(1)
         lock.unlock()
     }
 
@@ -121,75 +161,128 @@ private final class CrashSnapshotBuffer: @unchecked Sendable {
         lock.unlock()
         return (buf, len)
     }
+
+    /// B375：信号上下文专用免锁读——把 inactive 快照拷入调用方预分配缓冲并返回长度。
+    /// seqlock 校验（重试 ≤3 次）保证读到的标量与缓冲内容来自同一完整轮次；
+    /// 耗尽返回 0（调用方跳过快照段，信号头/BACKTRACE 照写，退化安全）。
+    /// dest 容量须 ≥ bufferSize；本方法及其调用方全程零 malloc、零锁。
+    func readInactiveSignalSafe(dest: UnsafeMutablePointer<CChar>) -> Int {
+        for _ in 0..<3 {
+            let seqBefore = vf_crash_seq_load_acquire()
+            if seqBefore & 1 == 1 { continue } // 写入中（理论不可达：发布恒 +2；防御读）
+            let isA = activeIsA
+            let len = isA ? lengthB : lengthA
+            let src = isA ? bufferB : bufferA
+            let n = max(0, min(len, Self.bufferSize - 1))
+            if n > 0 {
+                memcpy(dest, UnsafeRawPointer(src), n)
+            }
+            dest.advanced(by: n).pointee = 0
+            let seqAfter = vf_crash_seq_load_acquire()
+            if seqBefore == seqAfter { return n } // 稳定快照
+        }
+        return 0
+    }
 }
 
 // MARK: - 信号处理器
 
-private func crashSignalHandler(_ sig: Int32) {
-    let (buf, len) = CrashSnapshotBuffer.shared.readInactiveBuffer()
+/// B375：信号上下文零 malloc 的预分配缓冲（进程单例；handler 串行执行 = 单写者）。
+/// install 期必须先 touch 一遍触发 static 初始化（swift_once 原子门非 signal-safe，
+/// 预热后 handler 内访问为纯读）。进程生命周期持有不释放——预分配即设计。
+private enum SignalScratch {
+    // nonisolated(unsafe)：非 Sendable 裸指针的全局存储——安全性由「install 期
+    // prewarm + handler 串行执行（单写者）」约定保证（fatalSignalJournalLines 同款）。
+    nonisolated(unsafe) static let timeBuf = UnsafeMutablePointer<CChar>.allocate(capacity: 64)
+    nonisolated(unsafe) static let frameCountBuf = UnsafeMutablePointer<CChar>.allocate(capacity: 16)
+    nonisolated(unsafe) static let snapshotMirror = UnsafeMutablePointer<CChar>.allocate(capacity: CrashSnapshotBuffer.bufferSize)
+    nonisolated(unsafe) static let stackAddrs = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 64)
 
-    var sigMsg = "FATAL SIGNAL \(sig) ("
-    switch sig {
-    case SIGSEGV: sigMsg += "SIGSEGV"
-    case SIGABRT: sigMsg += "SIGABRT"
-    case SIGBUS: sigMsg += "SIGBUS"
-    case SIGFPE: sigMsg += "SIGFPE"
-    case SIGILL: sigMsg += "SIGILL"
-    case SIGTRAP: sigMsg += "SIGTRAP"
-    default: sigMsg += "UNKNOWN"
+    static func prewarm() {
+        _ = timeBuf; _ = frameCountBuf; _ = snapshotMirror; _ = stackAddrs
     }
-    sigMsg += ") proc=\(signalTimeProcessName) pid=\(getpid()) caught at "
-    var now = time(nil)
-    var tm = tm()
-    localtime_r(&now, &tm)
-    var timeBuf = [CChar](repeating: 0, count: 32)
-    strftime(&timeBuf, 32, "%Y-%m-%dT%H:%M:%S", &tm)
-    sigMsg += String(cString: timeBuf)
-    sigMsg += "\n\n=== PRE-CRASH STATE ===\n"
+}
 
-    // 2026-09-06：写入路径统一为 withCString + 单次 write。此前的 writev 与
+private func crashSignalHandler(_ sig: Int32) {
+    // B375：免锁读快照到预分配镜像（seqlock 重试 ≤3，失败 len=0 放弃快照段——
+    // 信号头与 BACKTRACE 照写，退化安全；绝不取 NSLock，持锁写者被打断不再挂死）。
+    let snapshotLen = CrashSnapshotBuffer.shared.readInactiveSignalSafe(
+        dest: SignalScratch.snapshotMirror)
+
+    // 时刻 → 预分配 buf（strftime/localtime_r 均 async-signal-safe）。
+    var now = time(nil)
+    var tmValue = tm()
+    localtime_r(&now, &tmValue)
+    strftime(SignalScratch.timeBuf, 64, "%Y-%m-%dT%H:%M:%S", &tmValue)
+
+    // 2026-09-06：写入路径统一为 withCString/预生成 C 数组 + write。writev 与
     // withUnsafeMutableBytes 两条路径在真机反复只落 3-10 个二进制字节、文本整体
-    // 丢失（01:24/04:30 的 8-10B 神秘归档、17:27 75472 文本缺失同成因；
-    // --crash-test-signal 复现定位），而 withCString+write 路径（审计行/BT 头）
-    // 全程零丢失。快照缓冲以 NUL 截断后并入同一段文本。
-    let snapshotText = len > 0 ? String(cString: buf) : ""
-    let fullText = sigMsg + snapshotText + "\n=== END PRE-CRASH STATE ===\n"
-    fullText.withCString { ptr in
-        func emit(to fd: Int32) {
-            _ = write(fd, ptr, strlen(ptr))
+    // 丢失（01:24/04:30 的 8-10B 神秘归档、17:27 75472 文本缺失同成因）。
+    // B375 改分段 write（header 前缀 → 时刻 → 快照段头 → 镜像 → 段尾，均预生成
+    // C 数组/预分配指针，零 String 构造零 malloc——旧版 sigMsg/fullText 的 Swift
+    // String 拼接是 handler 内 malloc 面）。
+    func emit(_ chars: [CChar], to fd: Int32) {
+        chars.withUnsafeBufferPointer { buf in
+            if let base = buf.baseAddress {
+                _ = write(fd, base, strlen(base))
+            }
         }
-        emit(to: crashSnapshotFD)
-        // 额外写入独立 fatal FD（O_APPEND 不截断），下次启动 archivePreviousCrashFatalIfNeeded
-        // 会读取归档。修复根因 #3：crashSnapshotFD 启动时 O_TRUNC 会覆盖此处写的 FATAL SIGNAL。
-        // 不 close（写入数据已在内核 page cache，紧随的退出不影响落盘）。
+    }
+    func emitPtr(_ ptr: UnsafePointer<CChar>, to fd: Int32) {
+        _ = write(fd, ptr, strlen(ptr))
+    }
+    func emitAll(to fd: Int32) {
+        if let header = signalHeaderTexts[sig] { emit(header, to: fd) }
+        emitPtr(SignalScratch.timeBuf, to: fd)
+        emit(signalPreCrashSection, to: fd)
+        if snapshotLen > 0 {
+            emitPtr(SignalScratch.snapshotMirror, to: fd)
+        }
+        emit(signalEndSection, to: fd)
+    }
+    emitAll(to: crashSnapshotFD)
+    // 额外写入独立 fatal FD（O_APPEND 不截断），下次启动 archivePreviousCrashFatalIfNeeded
+    // 会读取归档。修复根因 #3：crashSnapshotFD 启动时 O_TRUNC 会覆盖此处写的 FATAL SIGNAL。
+    // 不 close（写入数据已在内核 page cache，紧随的退出不影响落盘）。
+    if crashFatalFD >= 0 {
+        emitAll(to: crashFatalFD)
+    }
+    // 退出审计：预编码的 fatal-signal 行写入 exits.jsonl（install 期预生成，
+    // handler 内一次 write，async-signal-safe）。SIGKILL 无此行——审计上
+    // 「launch 无配对 exit」即外部击杀实证。
+    if exitJournalFD >= 0, let line = fatalSignalJournalLines[sig] {
+        line.withUnsafeBufferPointer { jbuf in
+            if let base = jbuf.baseAddress {
+                _ = write(exitJournalFD, base, strlen(base))
+            }
+        }
+    }
+    // 崩溃堆栈：SIGTRAP 类死亡无 .ips 时的唯一堆栈来源（见文件头 execinfo 注释）。
+    // 地址数组改预分配指针（旧版 [UnsafeMutableRawPointer?](repeating:) 是 handler
+    // 内 malloc）。frameCount ≤ 64 → 手工十进制转 ASCII（snprintf 的 Swift 导入
+    // 不支持 variadic；String 插值是 malloc 面）。
+    let frameCount = crash_backtrace(SignalScratch.stackAddrs, 64)
+    if frameCount > 0 {
+        if frameCount < 10 {
+            SignalScratch.frameCountBuf[0] = CChar(Int8(48 + frameCount))
+            SignalScratch.frameCountBuf[1] = 0
+        } else {
+            SignalScratch.frameCountBuf[0] = CChar(Int8(48 + frameCount / 10))
+            SignalScratch.frameCountBuf[1] = CChar(Int8(48 + frameCount % 10))
+            SignalScratch.frameCountBuf[2] = 0
+        }
+        func emitBTHeader(to fd: Int32) {
+            emit(signalBTHeaderPrefix, to: fd)
+            emitPtr(SignalScratch.frameCountBuf, to: fd)
+            emit(signalBTHeaderSuffix, to: fd)
+        }
+        emitBTHeader(to: crashSnapshotFD)
         if crashFatalFD >= 0 {
-            emit(to: crashFatalFD)
+            emitBTHeader(to: crashFatalFD)
         }
-        // 退出审计：预编码的 fatal-signal 行写入 exits.jsonl（install 期预生成，
-        // handler 内一次 write，async-signal-safe）。SIGKILL 无此行——审计上
-        // 「launch 无配对 exit」即外部击杀实证。
-        if exitJournalFD >= 0, let line = fatalSignalJournalLines[sig] {
-            line.withUnsafeBufferPointer { jbuf in
-                if let base = jbuf.baseAddress {
-                    _ = write(exitJournalFD, base, strlen(base))
-                }
-            }
-        }
-        // 崩溃堆栈：SIGTRAP 类死亡无 .ips 时的唯一堆栈来源（见文件头 execinfo 注释）。
-        var stackAddrs = [UnsafeMutableRawPointer?](repeating: nil, count: 64)
-        let frameCount = crash_backtrace(&stackAddrs, 64)
-        if frameCount > 0 {
-            let btHeader = "\n=== BACKTRACE (frames=\(frameCount)) ===\n"
-            btHeader.withCString { ptr in
-                _ = write(crashSnapshotFD, ptr, strlen(ptr))
-                if crashFatalFD >= 0 {
-                    _ = write(crashFatalFD, ptr, strlen(ptr))
-                }
-            }
-            crash_backtrace_symbols_fd(&stackAddrs, frameCount, crashSnapshotFD)
-            if crashFatalFD >= 0 {
-                crash_backtrace_symbols_fd(&stackAddrs, frameCount, crashFatalFD)
-            }
+        crash_backtrace_symbols_fd(SignalScratch.stackAddrs, frameCount, crashSnapshotFD)
+        if crashFatalFD >= 0 {
+            crash_backtrace_symbols_fd(SignalScratch.stackAddrs, frameCount, crashFatalFD)
         }
     }
 
@@ -219,9 +312,17 @@ func installCrashSignalHandlers() {
     // 退出审计：打开 exits.jsonl 追加 FD + 预生成各信号的审计行（handler 内零构造）。
     exitJournalFD = ExitJournal.openAppendFD()
     let journalPID = getpid()
+    // B375：预生成崩溃报告文本（handler 内零构造）+ 预热 signal-safe 缓冲
+    // （swift_once 初始化门非 signal-safe，handler 前必须完成）。
+    signalPreCrashSection = Array("\n\n=== PRE-CRASH STATE ===\n".utf8CString)
+    signalEndSection = Array("\n=== END PRE-CRASH STATE ===\n".utf8CString)
+    signalBTHeaderPrefix = Array("\n=== BACKTRACE (frames=".utf8CString)
+    signalBTHeaderSuffix = Array(") ===\n".utf8CString)
+    SignalScratch.prewarm()
     for (sig, name) in [(SIGSEGV, "SIGSEGV"), (SIGABRT, "SIGABRT"), (SIGBUS, "SIGBUS"),
                         (SIGFPE, "SIGFPE"), (SIGILL, "SIGILL"), (SIGTRAP, "SIGTRAP")] {
         fatalSignalJournalLines[sig] = ExitJournal.cCharLineForSignal(pid: journalPID, signal: sig, name: name)
+        signalHeaderTexts[sig] = makeSignalHeaderText(pid: journalPID, signal: sig, name: name)
     }
     #if PERF_INSTRUMENT
     let icshStart = Date()
@@ -321,4 +422,13 @@ func crashSnapshotReadInactive() -> (text: String, len: Int) {
     let (ptr, len) = CrashSnapshotBuffer.shared.readInactiveBuffer()
     let text = len > 0 ? String(cString: UnsafeRawPointer(ptr).assumingMemoryBound(to: CChar.self)) : ""
     return (text, len)
+}
+
+/// B375 测试缝（默认零调用、零行为变化）：免锁读 inactive 快照到调用方缓冲并返回
+/// 字节数。与 crashSnapshotReadInactive 同源（readInactiveSignalSafe vs
+/// readInactiveBuffer）——seqlock 三态（稳定读/写入中重试/耗尽放弃）与撕裂防护
+/// 可被单测并发轰炸穷举，零锁路径与生产 handler 完全同款。
+func crashSnapshotReadInactiveSignalSafe(dest: UnsafeMutablePointer<CChar>, capacity: Int) -> Int {
+    precondition(capacity >= CrashSnapshotBuffer.bufferSize, "mirror 缓冲须 ≥ bufferSize")
+    return CrashSnapshotBuffer.shared.readInactiveSignalSafe(dest: dest)
 }

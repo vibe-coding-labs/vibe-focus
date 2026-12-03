@@ -161,5 +161,71 @@ extension RunnerHarness {
         let after = crashSnapshotReadInactive()
         check("crashBuf: 多轮翻转不串缓冲", after.text == "t2" && after.len == 2)
         _ = long
+
+        // ===== B375：seqlock 免锁读（readInactiveSignalSafe）=====
+        // 生产 handler 经此路径读快照（信号上下文禁 NSLock——持锁写者被打断即挂死）。
+        // 基础语义与并发撕裂防护的回归锁：读到的内容要么是某一轮完整文本（带 !END
+        // 尾标记）要么 len==0（seqlock 耗尽放弃），绝不出现撕裂半串。
+        do {
+            let mirror = UnsafeMutablePointer<CChar>.allocate(capacity: 16384)
+            defer { mirror.deallocate() }
+            // 裸指针非 Sendable，装盒过 @Sendable 闭包（ViolationBox 同款）。
+            final class MirrorBox: @unchecked Sendable {
+                let ptr: UnsafeMutablePointer<CChar>
+                init(_ p: UnsafeMutablePointer<CChar>) { ptr = p }
+            }
+            let mirrorBox = MirrorBox(mirror)
+
+            snapshot("b375-safe")
+            let safeLen = crashSnapshotReadInactiveSignalSafe(dest: mirror, capacity: 16384)
+            let safeText = String(cString: mirror)
+            check("crashBufSeq: 免锁读与锁版读缝一致（写后立即可读）",
+                  safeLen == 9 && safeText == "b375-safe")
+
+            // 并发轰炸：写者多线程持续 update（seqlock 发布 +1/+1），读者同批免锁读。
+            // 每次读必须「完整合法文本或 0」——撕裂（读到一半态）即违例。
+            final class ViolationBox: @unchecked Sendable {
+                private let lock = NSLock()
+                private var torn = 0
+                private var reads = 0
+                func recordTorn() { lock.lock(); torn += 1; lock.unlock() }
+                func recordRead() { lock.lock(); reads += 1; lock.unlock() }
+                var report: (torn: Int, reads: Int) {
+                    lock.lock(); defer { lock.unlock() }; return (torn, reads)
+                }
+            }
+            let violations = ViolationBox()
+            let writers = ["alpha-payload-known-length!END", "beta-payload-known-length!END"]
+            DispatchQueue.concurrentPerform(iterations: 6 * 500) { i in
+                if i % 3 == 2 {
+                    // 读者：免锁读 + 完整性校验
+                    let buf = mirrorBox.ptr
+                    let n = crashSnapshotReadInactiveSignalSafe(dest: buf, capacity: 16384)
+                    violations.recordRead()
+                    if n > 0 {
+                        let text = String(cString: buf)
+                        if !text.hasSuffix("!END") || !(text.hasPrefix("alpha-") || text.hasPrefix("beta-")) {
+                            violations.recordTorn()
+                        }
+                    }
+                } else {
+                    // 写者：轮次文本交替
+                    let text = writers[i % 2]
+                    updateCrashSnapshot { buf, cap in
+                        let bytes = Array(text.utf8)
+                        let n = min(bytes.count, cap)
+                        for (j, b) in bytes.prefix(n).enumerated() { buf[j] = Int8(bitPattern: b) }
+                        return n
+                    }
+                }
+            }
+            let report = violations.report
+            check("crashBufSeq: 读写并发轰炸零撕裂（\(report.reads) 次免锁读全部完整或放弃）",
+                  report.torn == 0 && report.reads > 100)
+            // 收尾一致性：轰炸后免锁读仍产出完整文本
+            let post = crashSnapshotReadInactiveSignalSafe(dest: mirror, capacity: 16384)
+            let postOK = post == 0 || String(cString: mirror).hasSuffix("!END")
+            check("crashBufSeq: 轰炸后免锁读一致性保持", postOK)
+        }
     }
 }

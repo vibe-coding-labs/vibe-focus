@@ -22,11 +22,16 @@ let package = Package(
     ],
     targets: [
         .systemLibrary(name: "Csqlite3", path: "Csqlite3"),
+        // B375：C11 atomics 垫片（Swift 无内建原子原语）——crashSignalHandler 的
+        // 免锁读序列号（seqlock）。信号上下文禁 NSLock（持锁线程被打断即 handler
+        // 挂死），详见 Sources/Support/CrashSignalHandler.swift B375 注记。
+        .target(name: "CSyncPrimitives", path: "CSyncPrimitives"),
         .target(
             name: "VibeFocusKit",
             dependencies: [
                 .product(name: "GCDWebServer", package: "GCDWebServer"),
-                .target(name: "Csqlite3")
+                .target(name: "Csqlite3"),
+                .target(name: "CSyncPrimitives")
             ],
             path: "Sources",
             exclude: ["AppEntry", "MCPBridge"],
