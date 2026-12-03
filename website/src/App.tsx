@@ -830,7 +830,7 @@ function Footer() {
           <a href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
           <a href={LICENSE_URL} target="_blank" rel="noopener noreferrer">License</a>
         </nav>
-        <span className="footer-copy">© 2024-2026 Vibe Focus · Open Source under MIT</span>
+        <span className="footer-copy">© 2024-2026 Vibe Focus · Open Source under Apache-2.0</span>
       </div>
     </footer>
   );
