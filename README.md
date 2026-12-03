@@ -97,7 +97,7 @@ Every GUI action has an agent equivalent. The same capability layer is exposed t
 
 - **CLI** — `VibeFocusHotkeys status`, `windows list`, `windows move-main`, `grid create`, `snapshot capture/restore`, `notify`, `settings get/set`, and more.
 - **HTTP API** — `GET/POST http://127.0.0.1:<port>/api/v1/*`, authenticated with `X-VibeFocus-Token`.
-- **MCP** — a `VibeFocusMCP` stdio bridge exposes `vibefocus_*` tools to Claude Code and Codex.
+- **MCP** — a `VibeFocusMCP` stdio bridge exposes `vibefocus_*` tools to Claude Code and Codex (bundled with source installs).
 
 Agent access is **off by default**. Enable it in **Settings → Agent 接入 (Agent Access)** to allow read-only queries; window operations, window creation, and settings writes each have their own additional toggle. The API binds to loopback only and never follows LAN mode.
 

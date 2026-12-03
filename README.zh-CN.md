@@ -97,7 +97,7 @@ Vibe Focus 同时处理同屏移动、跨屏移动和跨工作区移动（后者
 
 - **CLI** —— `VibeFocusHotkeys status`、`windows list`、`windows move-main`、`grid create`、`snapshot capture/restore`、`notify`、`settings get/set` 等。
 - **HTTP API** —— `GET/POST http://127.0.0.1:<port>/api/v1/*`，使用 `X-VibeFocus-Token` 鉴权。
-- **MCP** —— `VibeFocusMCP` stdio 桥向 Claude Code 和 Codex 暴露 `vibefocus_*` 工具族。
+- **MCP** —— `VibeFocusMCP` stdio 桥向 Claude Code 和 Codex 暴露 `vibefocus_*` 工具族（源码装机随包分发）。
 
 Agent 接入**默认完全关闭**。在 **设置 → Agent 接入** 中开启总开关后才能读取状态；移动窗口、创建窗口、修改设置还各自需要额外的子开关。API 只绑定回环地址，即使开启 LAN 模式也不会暴露到 `0.0.0.0`。
 
