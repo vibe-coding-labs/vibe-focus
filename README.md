@@ -1,225 +1,390 @@
-# Vibe Focus (macOS)
+<p align="center">
+  <img src="assets/AppIcon.png" width="112" alt="Vibe Focus app icon">
+</p>
 
-Vibe Focus 是一个面向 macOS 多窗口、多显示器工作流的菜单栏工具。  
-它把“找到当前窗口 → 拖回主屏 → 调整大小 → 结束后再摆回去”这套重复动作，压缩成一次快捷键切换。
+<h1 align="center">Vibe Focus</h1>
 
-## 我们解决什么问题
+<p align="center">
+  <strong>Your windows, always in place.</strong><br>
+  A macOS menu bar window autopilot for multi-display <em>vibe coding</em>.
+</p>
 
-在多显示器办公里，很多人会反复遇到这些低频但高打断的问题：
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-- 当前工作窗口跑到了副屏，演示、录屏、开会前还要手动拖回主屏
-- 拖回主屏后还要重新拉伸到合适大小，切换过程打断思路
-- 临时聚焦完成后，又很难准确恢复原来的位置和尺寸
-- 原生全屏会切到独立 Space，太重；手动摆窗又太慢
-- 菜单栏工具想要“随时可用”，但权限、登录项、快捷键冲突往往不好排查
+<p align="center">
+  <a href="https://github.com/vibe-coding-labs/vibe-focus/releases"><img alt="Release" src="https://img.shields.io/github/v/release/vibe-coding-labs/vibe-focus?color=4c8bf5"></a>
+  <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white">
+  <img alt="Swift 5.9" src="https://img.shields.io/badge/Swift-5.9-F05138?logo=swift&logoColor=white">
+  <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue">
+  <a href="https://vibe-coding-labs.github.io/vibe-focus/"><img alt="Website" src="https://img.shields.io/badge/website-live-2ea44f"></a>
+</p>
 
-Vibe Focus 的目标是：
+<p align="center">
+  <img src="website/public/demos/focus-to-main-display.gif" width="680" alt="Pressing Control-Q moves the active window to the main display and fills it">
+</p>
 
-- 让窗口聚焦动作变成一次按键
-- 让临时聚焦后还能一键回到原布局
-- 尽量不改变你原来的工作方式，只减少重复机械操作
+Vibe Focus is a lightweight macOS menu bar app that makes windows come to **you** instead of the other way around.
 
-## 核心能力
+One hotkey moves the active window to the main display and fills the visible area; pressing it again restores the exact original position, size, and (with yabai) workspace. Beyond the manual shortcut, Vibe Focus can watch your Claude Code / Codex sessions and pull the matching terminal window forward the moment a response finishes — so you stop turning your head to check whether the AI is done.
 
-- **一键聚焦当前窗口**：按 `Ctrl+M`，把当前窗口移动到主屏并铺满可见区域
-- **一键恢复原布局**：再次按 `Ctrl+M`，恢复窗口原始位置和大小
-- **记忆窗口状态**：最近一次移动的窗口位置会本地保存，应用重启后仍可恢复
-- **菜单栏常驻**：应用启动后留在菜单栏，不打断桌面
-- **自定义快捷键**：可在设置页录制新的全局快捷键
-- **快捷诊断权限问题**：设置页内可检查辅助功能权限、安装路径与登录项状态
-- **开机启动控制**：支持登录后自动启动
-- **Claude Hooks 联动（可选）**：会话结束后自动把绑定窗口拉回主屏并最大化
+It is not a tiling window manager and it does not take over your desktop. It is the small automation layer that removes the repetitive "find window → drag to main screen → resize → put it back" loop.
 
-## 适用场景
+---
 
-### 1. 录屏 / 演示 / 直播
-- 当前窗口在副屏
-- 需要快速切回主屏并铺满
-- 完成后再恢复原布局
+## Why Vibe Focus
 
-### 2. 深度工作模式
-- 当前任务需要暂时进入“只看一个窗口”的状态
-- 不想切原生全屏，也不想破坏桌面布局
+Multi-display work is full of low-frequency, high-interruption actions:
 
-### 3. 多显示器切换
-- 主副屏之间来回工作
-- 手动拖窗频率高，容易打断节奏
+- **The AI finished on another screen.** You keep glancing at the secondary display to see whether Claude Code / Codex has responded.
+- **Demo or recording starts.** The window you need is on the wrong display; you drag it over and resize it by hand.
+- **Temporary focus has no way back.** After a quick look, the original position and size are hard to restore precisely.
+- **Native fullscreen is too heavy.** It creates a separate Space; you just wanted one window, not a new desktop.
+- **Window tools are either too manual or too invasive.** Full tiling managers reorganize everything; plain shortcuts only cover half the job.
 
-### 4. 临时聚焦后回退
-- 聚焦只是一段短流程
-- 结束后希望回到原来的窗口摆放，而不是重新整理桌面
+Vibe Focus keeps your layout intact and only moves the window you asked for — then puts it back exactly where it was.
 
-## 产品体验
+## Features
 
-- 这是一个菜单栏应用，启动后不会弹主窗口，只会在顶部菜单栏显示 **VibeFocus**
-- 默认快捷键：`Ctrl+M`
-- 菜单栏入口：点击 **VibeFocus** → **Toggle (Ctrl+M)**
-- 打开设置页：点击 **VibeFocus** → **设置…**
-- 在设置页里录制新的快捷键后会实时生效，并自动检测常见系统冲突
-- 设置页提供 **开机启动** 开关，用于控制登录后是否自动启动
+### One-key focus and exact restore
 
-## 快速开始
+Press **⌃Q** to move the active window to the main display and fill its visible area. Press **⌃Q** again to restore the recorded frame — position, size, and, when yabai is available, the original workspace. The record is persisted in SQLite, so relaunching the app does not forget the last moved window.
 
-### 1. 安装
+The move is designed to be **atomic and animation-free**: position and resize writes are combined, yabai's window animation is forced to `0.0` while Vibe Focus runs, and iTerm2 gets a dedicated single-frame cross-display channel via Apple Events (no "jump then grow" intermediate states). Other apps use the validated two-phase path.
+
+### AI sessions that come to you
+
+Vibe Focus runs a local hook server (`127.0.0.1:39277` by default) and understands the Claude Code / Codex hook lifecycle:
+
+| Event | What Vibe Focus can do |
+|---|---|
+| `SessionStart` | Bind `session_id` to the terminal window via TTY/PPID (or an SSH machine label for remote sessions) |
+| `Stop` | Pull the bound terminal window to the main display when a response completes (opt-in) |
+| `SessionEnd` | Pull the bound window to the main display when the session ends (opt-in) |
+| `UserPromptSubmit` | Keep the window in place when you press Enter at the terminal; restore it when the submission came from the input bubble |
+| `Notification` | Post a macOS notification when Claude is waiting for permission or input (on by default once the hook server is enabled) |
+
+Bindings are per session, so several Claude Code instances can run in parallel without stealing each other's windows. The hook server is **off until you enable it** in Settings; window-pulling triggers are separately opt-in.
+
+### Type without switching windows
+
+Press **⌃X** to open the input bubble. Type the prompt where you are, and Vibe Focus injects it into the target terminal in one shot — no focus switch, no per-keystroke lag on SSH sessions. The bubble supports live Markdown rendering, ↑/↓ history, a `⌘Y` history panel, per-window drafts, and an Accessibility write-back check before submitting so long prompts are not lost between "pasted" and "sent".
+
+### Organize terminals into a grid
+
+Create an n×m terminal grid on a chosen display or workspace, or capture the terminals you already arranged. Grids remember their positions and Claude sessions, and can be restored later with `claude --resume`. Grid creation and session restore currently support **Terminal.app and iTerm2**; other terminal windows can still be moved and focused individually.
+
+### Restore a whole multi-display session
+
+Capture the current terminal layout across displays, workspaces, windows, and panes, then rebuild it after a restart or reconnect. Session restore uses yabai for cross-space discovery, enumerates panes through Terminal/iTerm2, and can locate local or remote (`ssh`) sessions and resume them.
+
+### See where every window lives
+
+The screen minimap overlay shows the window distribution on each display in real time. Space badges label each screen with a "display-slot" index, so you can tell at a glance which workspace a window belongs to. Both are optional and can be toggled from Settings.
+
+### Work across displays and remote machines
+
+Vibe Focus handles same-display moves, cross-display moves, and cross-workspace moves (the latter via yabai). For remote work, a small forwarder on the SSH host sends hook events back to your Mac, so a Claude Code session running on a remote machine can still pull its local terminal window forward.
+
+### Fix permissions instead of fighting them
+
+Accessibility permission is required to control other apps' windows. Vibe Focus includes a Doctor view (`--diagnose`) and a lightweight AX probe (`--check-ax`) that report the real permission state, installation identity, login item, hook connection, and hotkey status. It also self-heals common authorization races and tells you when a reinstall changed the app's code signature.
+
+### Agent-native control
+
+Every GUI action has an agent equivalent. The same capability layer is exposed through three channels:
+
+- **CLI** — `VibeFocusHotkeys status`, `windows list`, `windows move-main`, `grid create`, `snapshot capture/restore`, `notify`, `settings get/set`, and more.
+- **HTTP API** — `GET/POST http://127.0.0.1:<port>/api/v1/*`, authenticated with `X-VibeFocus-Token`.
+- **MCP** — a `VibeFocusMCP` stdio bridge exposes `vibefocus_*` tools to Claude Code and Codex.
+
+Agent access is **off by default**. Enable it in **Settings → Agent 接入 (Agent Access)** to allow read-only queries; window operations, window creation, and settings writes each have their own additional toggle. The API binds to loopback only and never follows LAN mode.
+
+## Supported apps
+
+| Capability | Support |
+|---|---|
+| Move / focus / restore any standard window | Any macOS app with an Accessibility-controllable window |
+| Claude Code / Codex session binding | Terminal.app, iTerm2, Warp, Ghostty, Alacritty, kitty, WezTerm, Hyper, Tabby, VS Code, Cursor |
+| Terminal grid and session restore | Terminal.app and iTerm2 (AppleScript automation); layout capture also needs yabai |
+| Single-frame cross-display move | iTerm2 (Apple Events); other apps use the two-phase path |
+| Cross-workspace move / minimap / session restore | Requires [yabai](https://github.com/koekeishiya/yabai) |
+
+## Install
+
+### Requirements
+
+- macOS 13 Ventura or later
+- Accessibility permission (required to move other apps' windows)
+- Xcode Command Line Tools with Swift 5.9+ (only needed when building from source)
+- Optional: [yabai](https://github.com/koekeishiya/yabai) for cross-workspace and session-restore features
+
+### Option A — Download a release
+
+1. Download `VibeFocus-<version>-macos.zip` from [GitHub Releases](https://github.com/vibe-coding-labs/vibe-focus/releases).
+2. Unzip it and drag `VibeFocus.app` into `/Applications` (or run it from anywhere).
+3. If Gatekeeper blocks the first launch, right-click the app → **Open** once.
+
+The current release asset targets **Apple Silicon (arm64)**. Intel Macs can build from source with the steps below.
+
+### Option B — Build from source
+
 ```bash
+git clone https://github.com/vibe-coding-labs/vibe-focus.git
+cd vibe-focus
 ./install.sh
 ```
 
-> 首次安装前需要准备一次“本地稳定签名证书”，否则会导致辅助功能授权不稳定：
-> 1) 打开 Keychain Access
-> 2) 菜单：Keychain Access → Certificate Assistant → Create a Certificate
-> 3) Name: `VibeFocus Local Code Signing`
-> 4) Identity Type: `Self Signed Root`
-> 5) Certificate Type: `Code Signing`
+`install.sh` is a thin alias for `run.sh`, which is the single source of truth for build, bundle assembly, signing, and restart:
 
-安装完成后会生成：
 ```bash
-~/Applications/VibeFocus.app
+./run.sh            # build release → install to ~/Applications/VibeFocus.app → sign → restart
+./run.sh --direct   # run the bare binary without installing a bundle
 ```
 
-### 2. 运行
+For stable Accessibility authorization across updates, create the local code-signing identity once:
+
 ```bash
-open ~/Applications/VibeFocus.app
+bash scripts/setup_local_codesign.sh
 ```
 
-### 3. 开发模式运行
-```bash
-./run.sh
-```
+If the certificate is missing, `run.sh` falls back to ad-hoc signing and warns you; macOS may then require re-checking Accessibility after each update.
 
-或直接使用：
-```bash
-./.build/release/VibeFocusHotkeys
-```
+### First launch: grant Accessibility
 
-### 4. 首次授权
-
-**必须授予辅助功能权限，否则无法控制其他应用窗口。**
-
-1. 运行程序后，菜单栏会出现 **VibeFocus**
-2. 打开 **系统设置 → 隐私与安全性 → 辅助功能**
-3. 点击左下角 **+**
-4. 按 `Cmd + Shift + G` 输入：
+1. Launch `VibeFocus.app`. The app lives in the menu bar — no main window appears.
+2. Open **System Settings → Privacy & Security → Accessibility**.
+3. Click **+**, press `⌘⇧G`, and enter:
    ```text
    ~/Applications/VibeFocus.app
    ```
-5. 选择 `VibeFocus.app`
-6. 勾选 **VibeFocus**
-7. 权限开启后，快捷键即可使用
+4. Select `VibeFocus.app` and enable it.
+5. The default hotkey **⌃Q** is ready immediately.
 
-## 官网（website）
+The first time you create a terminal grid or restore a session, macOS may also ask for **Automation** permission to control Terminal/iTerm2. That is expected.
 
-仓库内提供了一个使用 **TypeScript + React + Ant Design** 编写的产品官网目录：`website`
+## Usage
 
-启动开发环境：
+### Default shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `⌃Q` | Move the active window to the main display and fill it; press again to restore |
+| `⌃X` | Open the input bubble |
+| `⌃T` | Edit the current terminal window title |
+| `⌃⌥←` / `⌃⌥→` | Left half / right half |
+| `⌃⌥↑` / `⌃⌥↓` | Top half / bottom half |
+| `⌃⌥U` / `⌃⌥I` / `⌃⌥J` / `⌃⌥K` | Four quarters |
+| `⌃⌥Return` | Maximize |
+| `⌃⌥C` | Center |
+| `⌃⌥N` | Move to the next display |
+
+Every shortcut can be re-recorded in **Settings → 通用 (General)** for the main hotkey, or **Settings → 编排 (Orchestration)** for layout shortcuts, with built-in conflict checks against common system shortcuts.
+
+### Menu bar
+
+Click **VibeFocus** in the menu bar to access:
+
+- **Toggle (⌃Q)** — the same focus/restore action
+- **Layout (摆位)** — all placement actions
+- **Terminal Grid (终端网格)** — create, capture, or restore a grid
+- **Settings… (设置…)** — hotkeys, integrations, automation, appearance
+- **Quit**
+
+## AI session automation
+
+To let Claude Code or Codex drive Vibe Focus:
+
+1. Open **Settings → Claude 集成** (Claude Integration) or **Settings → Codex 集成** (Codex Integration).
+2. Enable the local hook server and install the hooks with the one-click button. The installer writes the hook command and keeps credentials in `~/.vibefocus/hook-config.json` (mode `0600`).
+3. Choose which events should move windows:
+   - **Stop** — response completed
+   - **SessionEnd** — session ended
+   - **UserPromptSubmit** — restore only for input-bubble submissions; terminal Enter keeps the window in place
+4. For remote sessions, install the forwarder on the SSH host and map its machine label to a local window.
+
+No file is modified without your action: Vibe Focus shows the exact command and lets you install/uninstall it from the settings page.
+
+## Agent access
+
+### CLI
+
+The app binary doubles as an agent CLI. `windows list` and `sessions list` read locally without credentials; commands that need the running app are forwarded to it and require the corresponding Agent Access permission.
+
+```bash
+VibeFocusHotkeys status
+VibeFocusHotkeys windows list
+VibeFocusHotkeys windows move-main --id 3220
+VibeFocusHotkeys windows layout --preset leftHalf
+VibeFocusHotkeys grid create --rows 2 --cols 3
+VibeFocusHotkeys snapshot capture --name before-refactor
+VibeFocusHotkeys snapshot restore --id <snapshot-id>
+VibeFocusHotkeys notify --text "Build finished"
+VibeFocusHotkeys settings get
+VibeFocusHotkeys settings set --key sound.volume --value 0.5
+```
+
+Exit codes are part of the contract: `0` success, `2` usage error, `3` app unreachable, `4` invalid token, `5` permission denied, `6` operation failed.
+
+### HTTP API
+
+The hook server also exposes the command API:
+
+```bash
+TOKEN=$(python3 -c 'import json;print(json.load(open("$HOME/.vibefocus/hook-config.json"))["token"])')
+
+curl -s -H "X-VibeFocus-Token: $TOKEN" http://127.0.0.1:39277/api/v1/status
+curl -s -H "X-VibeFocus-Token: $TOKEN" http://127.0.0.1:39277/api/v1/windows
+curl -s -X POST -H "X-VibeFocus-Token: $TOKEN" -H "Content-Type: application/json" \
+  -d '{"windowId":3220}' http://127.0.0.1:39277/api/v1/windows/move-main
+```
+
+The API is loopback-only. It is intentionally never exposed on `0.0.0.0`, even when LAN mode is enabled; remote agents should use an SSH tunnel.
+
+### MCP
+
+Open **Settings → Agent 接入 (Agent Access)** and register the MCP bridge for Claude Code or Codex. This writes a `vibefocus` entry to the host's MCP configuration and exposes tools such as:
+
+- `vibefocus_status`, `vibefocus_settings`, `vibefocus_settings_set`
+- `vibefocus_windows_list`, `vibefocus_window_move_main`, `vibefocus_window_focus`, `vibefocus_window_layout`, `vibefocus_window_float`
+- `vibefocus_sessions_list`, `vibefocus_snapshots_list`, `vibefocus_snapshot_capture`, `vibefocus_snapshot_restore`
+- `vibefocus_grid_create`, `vibefocus_space_switch`, `vibefocus_notify`
+
+## Troubleshooting
+
+### The hotkey does nothing
+
+1. Check Accessibility:
+   ```bash
+   ~/Applications/VibeFocus.app/Contents/MacOS/VibeFocusHotkeys --check-ax
+   ```
+2. Confirm the app is running:
+   ```bash
+   ps aux | grep VibeFocusHotkeys
+   ```
+3. Open **Settings → 通用 (General)** and use the Doctor/status section, or run:
+   ```bash
+   ~/Applications/VibeFocus.app/Contents/MacOS/VibeFocusHotkeys --diagnose
+   ```
+4. Try the menu bar **Toggle (⌃Q)**. If the menu works but the hotkey does not, the cause is usually Accessibility or a shortcut conflict.
+
+### Accessibility is granted, but Vibe Focus still reports no permission
+
+This usually means the permission record points at a different copy or an older code signature:
+
+```bash
+tccutil reset Accessibility com.openai.vibe-focus
+open ~/Applications/VibeFocus.app
+```
+
+Then re-enable `VibeFocus.app` in **System Settings → Privacy & Security → Accessibility**.
+
+### A window refuses to move or restore
+
+Some system windows and native fullscreen windows cannot be moved directly. Vibe Focus fills the visible area rather than creating a native fullscreen Space; for cross-workspace moves and full session restore, install yabai and grant it Accessibility permission.
+
+### Logs and data
+
+| Path | Contents |
+|---|---|
+| `~/Library/Logs/VibeFocus/vibefocus.log` | Main log |
+| `~/Library/Logs/VibeFocus/vibefocus-events.jsonl` | Structured events |
+| `~/.vibefocus/vibefocus.db` | Window bindings, toggle records, audits |
+| `~/.vibefocus/hook-config.json` | Hook port and token (keep private) |
+
+### Quit
+
+Use **VibeFocus → Quit**, or:
+
+```bash
+killall VibeFocusHotkeys
+```
+
+## Development
+
+This repository builds with Swift Package Manager and a Command Line Tools toolchain. It uses a custom test runner because CLT-only environments do not ship XCTest.
+
+```bash
+# Build
+swift build
+
+# Run the app from source (installs a bundle and restarts it)
+./run.sh
+
+# Run the standalone test suite
+bash Tests/run_all_tests.sh
+
+# Primary assertion baseline (fast; run before merging)
+swift run VibeFocusTestRunner
+
+# Coverage pipeline
+bash scripts/coverage_test_runner.sh
+python3 scripts/coverage_report.py coverage.lcov --root .
+```
+
+The website lives in `website/`:
+
 ```bash
 cd website
 npm install
 npm run dev
-```
-
-构建生产版本：
-```bash
-cd website
 npm run build
 ```
 
-## 故障排查
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) for project conventions. On macOS, display-sleep can truncate window-server queries; run long test/coverage sessions under `caffeinate -d`.
 
-### 快捷键没反应？
-
-1. **检查辅助功能权限**
-   ```bash
-   swift -e 'import ApplicationServices; print(AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeRetainedValue() as String: false] as CFDictionary) ? "✅ 已授权" : "❌ 未授权")'
-   ```
-
-2. **检查程序是否运行**
-   ```bash
-   ps aux | grep VibeFocus
-   ```
-
-3. **尝试菜单栏触发**
-   - 点击菜单栏 **VibeFocus**
-   - 选择 **Toggle (Ctrl+M)**
-   - 如果菜单触发有效但快捷键无效，通常是辅助功能权限或快捷键冲突问题
-
-4. **测试核心窗口能力**
-   ```bash
-   swift test_simple.swift
-   ```
-
-### 授权后仍显示未授权？
-
-这通常不是“功能坏了”，而是 **授权记录与当前安装实例不一致**。常见原因：
-
-- 授权的是旧副本，不是 `~/Applications/VibeFocus.app`
-- 应用重新签名后，系统把它识别成了新的实例
-- 之前既跑过安装版，也跑过开发版，授权记录混在一起
-
-处理方式：
-
-```bash
-tccutil reset Accessibility com.openai.vibe-focus
-```
-
-然后重新打开安装版：
-```bash
-open ~/Applications/VibeFocus.app
-```
-
-再回到系统设置里重新勾选 `VibeFocus.app`。
-
-## Claude Hooks 联动（可选）
-
-VibeFocus 支持接收 Claude Code Hooks 的 `SessionStart` 与 `SessionEnd` 事件：
-
-- `SessionStart`：记录当前前台窗口与 `session_id` 的绑定
-- `SessionEnd`：自动把绑定窗口移动到主屏并最大化
-- 之后可对该窗口按 `Ctrl+M` 恢复到原位置、原尺寸、原工作区（若 yabai 可用）
-
-### 配置步骤
-
-1. 打开 **设置 → Claude Hooks 联动**，开启并确认监听地址（默认 `127.0.0.1:39277`）
-2. 复制设置页里的 Hook 示例命令
-3. 粘贴到你的 Claude Code Hooks 配置（`SessionStart` 和 `SessionEnd`）
-
-### 零系统侵入说明
-
-- VibeFocus **不会自动修改** `~/.claude/settings.json`
-- 只提供本地监听能力与可复制命令，是否接入由你手动决定
-
-### 某些窗口无效？
-
-- 部分系统窗口或原生全屏窗口不支持直接移动 / 缩放
-- 当前实现是“铺满可见区域”，不是创建 macOS 原生全屏 Space
-- 主屏幕以 macOS 当前主显示器为准
-
-## 技术说明
-
-- **SwiftUI**：设置界面
-- **CGEventTap / Carbon HotKey**：全局热键捕获
-- **Accessibility API**：跨应用窗口控制
-- **菜单栏应用模式**：常驻但不打断桌面
-- **macOS 13+**
-
-## 项目结构
+## Project layout
 
 ```text
 .
-├── Sources/                     # 主程序源码
-├── assets/                      # 图标与品牌资源
-├── scripts/                     # 安装/品牌资产脚本
-├── website/                     # 官网（TypeScript + React + Ant Design）
-├── .build/release/              # Swift 构建产物
-├── install.sh                   # 安装到 ~/Applications/VibeFocus.app
-├── run.sh                       # 本地启动脚本
-├── test_simple.swift            # 手动验证脚本
-└── README.md
+├── Sources/
+│   ├── App/                  # App lifecycle, menu bar, login item, sounds
+│   ├── AppEntry/             # Main executable entry and CLI dispatch
+│   ├── Api/                  # Agent API, MCP protocol, permissions, onboarding
+│   ├── Bubble/               # ⌃X input bubble, drafts, history
+│   ├── Hook/                 # Claude Code / Codex hook server and handlers
+│   ├── HotKey/               # Global hotkey capture and conflict checks
+│   ├── Layout/               # Placement presets and their hotkeys
+│   ├── MCPBridge/            # VibeFocusMCP stdio bridge
+│   ├── Overlay/              # Minimap and space index overlays
+│   ├── Screen/               # Screen geometry and work-area learning
+│   ├── SessionRestore/       # Multi-display / workspace session snapshots
+│   ├── Settings/             # SwiftUI settings UI
+│   ├── Space/                # macOS Space control (yabai integration)
+│   ├── Support/              # Logging, persistence, signing, diagnostics
+│   ├── TerminalGrid/         # Terminal grid creation and restoration
+│   ├── TitleEditor/          # Terminal window title editing
+│   ├── Toggle/               # Focus / restore engine
+│   └── Window/               # Window discovery, AX/AX write, movement
+├── Tests/
+│   ├── Runner/               # VibeFocusTestRunner (primary assertions)
+│   ├── Standalone/           # Dependency-free logic tests
+│   └── XCTest/               # XCTest suites (full Xcode)
+├── docs/                     # Architecture, runbooks, quality ledgers
+├── website/                  # Product site (React + Vite)
+├── assets/                   # Icons and brand assets
+├── scripts/                  # Build, packaging, coverage, diagnostics
+├── install.sh                # Alias for run.sh
+├── run.sh                    # Build → install → sign → restart
+└── CHANGELOG.md
 ```
 
-## 停止程序
+## Documentation
 
-点击菜单栏 **VibeFocus** → **Quit**，或运行：
-```bash
-killall VibeFocusHotkeys
-```
+- [Architecture baseline](docs/architecture-baseline.md) — module boundaries and pure-function kernels
+- [Window restore architecture](docs/window-restore-architecture.md) — focus/restore pipeline and failure handling
+- [Agent access design](docs/design-agent-access.md) — CLI / HTTP / MCP capability layer
+- [Troubleshooting runbook](docs/troubleshooting-runbook.md) — permission, binding, and movement diagnostics
+- [TCC permission persistence](docs/tcc-accessibility-permission-persistence.md) — why Accessibility grants break and how Vibe Focus handles it
+- [yabai guide](docs/yabai-guide/README.md) — optional cross-space setup
+- [Performance triage](docs/performance-triage-runbook.md) — visible animation vs. total duration
+- [CHANGELOG](CHANGELOG.md) — release history
+
+## Contributing
+
+Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first, keep changes focused, and include the macOS version, Vibe Focus version, and reproduction steps in bug reports.
+
+## License
+
+[Apache License 2.0](LICENSE) © Vibe Focus contributors.
