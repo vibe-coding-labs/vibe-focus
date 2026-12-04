@@ -11,7 +11,8 @@
  *   1) 关键帧不得动画 left/top/width/height/margin 等布局属性（逐帧重排）。
  *   2) 首屏必须渲染 <HeroScene>（不再回退到旧 CSS 舞台）。
  *   3) 场景模块必须包含：WebGL 渲染器、11.6s 五阶段时间轴、2×3 平铺
- *      （cols=3 / rows=2）、MacBook 全屏窗口贴图、reduced-motion 静态帧。
+ *      （cols=3 / rows=2）、滚动日志、显示器品牌铭牌、点选指针、MacBook
+ *      全屏会话与键盘按键动画、reduced-motion 静态帧。
  *   4) 画布必须每次挂载新建、卸载时移除。React StrictMode 会双调用 effect，
  *      复用同一 <canvas> 会让已 dispose 的 WebGL 上下文进入第二次初始化，
  *      线上表现为面板空白（开发态实锤）——这条防止回归。
@@ -88,7 +89,13 @@ const notes = [];
     [/cols:\s*3/, '外接屏 3 列平铺'],
     [/rows:\s*2/, '外接屏 2 行平铺'],
     [/function drawMacScreenTexture/, 'MacBook 全屏窗口贴图'],
-    [/function drawTerminalTexture/, '飞行窗口（claude 终端）贴图'],
+    [/function paintSession/, '全屏 Claude Code 会话绘制'],
+    [/function drawBrandTexture/, '显示器品牌铭牌'],
+    [/function drawCursorTexture/, '点选窗口的鼠标指针'],
+    [/THREE\.RepeatWrapping/, '平铺窗口日志循环滚动'],
+    [/tile\.log\.offset\.y\s*=/, '日志纹理会随时间滚动'],
+    [/function drawKeyboardTexture/, 'MacBook 键盘/触控板贴图'],
+    [/function typingKeys/, '落地后键盘按键动画'],
     [/webglcontextrestored/, 'WebGL 上下文恢复重绘'],
   ];
   for (const [re, label] of required) {

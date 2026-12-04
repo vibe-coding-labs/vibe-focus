@@ -81,13 +81,15 @@ function toTexture(canvas: HTMLCanvasElement, anisotropy = 8): THREE.CanvasTextu
   return tex;
 }
 
-/* ---------------------------------- 窗口纹理 ---------------------------------- */
-
-type TileKind = 'term' | 'doc' | 'code' | 'browser' | 'claude';
+/* ---------------------------------- 窗口与终端 ---------------------------------- */
 
 interface TileSpec {
-  kind: TileKind;
   title: string;
+  prompt: string;
+  /** 每个窗口用不同的种子生成日志内容。 */
+  seed: number;
+  /** 日志滚动速度（每秒滚过纹理高度的比例）。 */
+  speed: number;
 }
 
 const TRAFFIC = ['#f26b4e', '#f2b64a', '#69c27a'];
@@ -101,121 +103,191 @@ function drawTrafficLights(ctx: C2D, x: number, y: number, r = 6) {
   });
 }
 
-/** 平铺窗口贴图：2×3 网格里的单格。 */
-function drawWindowTile(spec: TileSpec): HTMLCanvasElement {
-  const W = 420;
-  const H = 338;
-  const r = 16;
-  const [canvas, ctx] = makeCanvas(W, H);
-  const dark = spec.kind === 'term' || spec.kind === 'claude';
-  const body = dark ? (spec.kind === 'claude' ? '#221c18' : '#26211d') : '#fbf8f2';
+/** 可复现的伪随机数（每个窗口的日志固定，截图可对比）。 */
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
+const LOG_TONE = {
+  prompt: '#ff8a60',
+  tool: '#8fce7a',
+  text: '#d9c9ae',
+  dim: '#8c7d6c',
+  path: '#e8c9a2',
+  add: '#7fc47a',
+  del: '#e07a68',
+  think: '#b48ae6',
+};
+
+interface LogLine {
+  text: string;
+  color: string;
+}
+
+const FILES = [
+  'WindowManager.swift',
+  'FocusController.swift',
+  'GridLayout.swift',
+  'TilingStore.swift',
+  'HotKeyRouter.swift',
+  'DisplayWatcher.swift',
+];
+
+const TASKS = [
+  '梳理焦点切换路径',
+  '拆分窗口恢复逻辑',
+  '补全 2×3 网格布局',
+  '修复多屏下的坐标偏移',
+  '校验快捷键注册时机',
+  '收敛窗口动画帧',
+];
+
+/** 生成一段「Claude Code 正在干活」的滚动日志（30 行左右，循环播放）。 */
+function buildLogLines(spec: TileSpec): LogLine[] {
+  const rand = mulberry32(spec.seed * 7919 + 17);
+  const pick = <T,>(list: T[]) => list[Math.floor(rand() * list.length)];
+  const lines: LogLine[] = [];
+  const push = (text: string, color = LOG_TONE.text) => lines.push({ text, color });
+
+  push(`❯ ${spec.prompt}`, LOG_TONE.prompt);
+  push('');
+  push('· Thinking…', LOG_TONE.think);
+  push(`✓ ${pick(TASKS)} · 已定位 ${4 + Math.floor(rand() * 9)} 个文件`, LOG_TONE.tool);
+  push('');
+
+  for (let round = 0; round < 2; round++) {
+    const file = pick(FILES);
+    push(`→ Read ${file}`, LOG_TONE.path);
+    push(`  ${80 + Math.floor(rand() * 140)} 行 · 0.4s`, LOG_TONE.dim);
+    push(`→ Edit ${pick(FILES)}`, LOG_TONE.path);
+    push(`  + store.save(win.frame)`, LOG_TONE.add);
+    push(`  + win.move(to: .mainDisplay)`, LOG_TONE.add);
+    push(`  − win.move(to: .display)`, LOG_TONE.del);
+    push(`✓ 已应用 ${2 + Math.floor(rand() * 6)} 处修改`, LOG_TONE.tool);
+    push('');
+  }
+
+  push('→ Bash swift build -c release', LOG_TONE.path);
+  push('  Compiling vibe-focus…', LOG_TONE.dim);
+  push('✓ Build complete · 0 errors · 2.1s', LOG_TONE.tool);
+  push('');
+  push('→ Bash swift test --filter FocusTests', LOG_TONE.path);
+  push('  ✓ 14 tests passed (0.8s)', LOG_TONE.tool);
+  push('');
+  push('· 正在更新 CHANGELOG.md…', LOG_TONE.think);
+  push('→ Edit CHANGELOG.md', LOG_TONE.path);
+  push(`  + ${pick(TASKS)} (#${120 + Math.floor(rand() * 40)})`, LOG_TONE.add);
+  push('');
+  push(`✓ 第 ${1 + Math.floor(rand() * 3)} 轮验证通过，继续下一步`, LOG_TONE.tool);
+  push('· 等待权限确认…', LOG_TONE.dim);
+  push('❯ 继续', LOG_TONE.prompt);
+  push('');
+
+  while (lines.length < 30) push('');
+  return lines;
+}
+
+/** 日志画布：可见区域高 350px，整块画布 3 屏，配合 RepeatWrapping 无缝滚动。 */
+const LOG_CANVAS = { w: 440, h: 1050, visible: 350, line: 30 };
+
+function drawLogTexture(spec: TileSpec): HTMLCanvasElement {
+  const { w: W, h: H, line: lineH } = LOG_CANVAS;
+  const [canvas, ctx] = makeCanvas(W, H);
+  ctx.fillStyle = '#17130f';
+  ctx.fillRect(0, 0, W, H);
+
+  const lines = buildLogLines(spec);
+  ctx.textBaseline = 'middle';
+  ctx.font = `17px ${MONO}`;
+  lines.forEach((entry, i) => {
+    if (!entry.text) return;
+    ctx.fillStyle = entry.color;
+    ctx.fillText(entry.text, 16, i * lineH + lineH / 2 + 1);
+  });
+  return canvas;
+}
+
+/** 平铺窗口外壳：标题栏 + 状态栏；正文留给滚动日志。 */
+function drawWindowChrome(spec: TileSpec): HTMLCanvasElement {
+  const W = 480;
+  const H = 416;
+  const [canvas, ctx] = makeCanvas(W, H);
+
+  // 阴影 + 窗口底板
   ctx.save();
-  ctx.shadowColor = 'rgba(48, 32, 18, 0.42)';
-  ctx.shadowBlur = 16;
-  ctx.shadowOffsetY = 7;
-  roundRect(ctx, 8, 8, W - 16, H - 16, r);
-  ctx.fillStyle = body;
+  ctx.shadowColor = 'rgba(10, 7, 4, 0.55)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 8;
+  roundRect(ctx, 8, 6, W - 16, H - 12, 16);
+  ctx.fillStyle = '#1c1814';
   ctx.fill();
   ctx.restore();
 
-  roundRect(ctx, 8, 8, W - 16, H - 16, r);
+  roundRect(ctx, 8, 6, W - 16, H - 12, 16);
   ctx.save();
   ctx.clip();
 
   // 标题栏
-  const barH = 34;
-  ctx.fillStyle = dark ? 'rgba(255,255,255,0.05)' : '#f1e9dc';
-  ctx.fillRect(8, 8, W - 16, barH);
-  drawTrafficLights(ctx, 26, 8 + barH / 2, 5.5);
-  ctx.fillStyle = dark ? 'rgba(255,246,232,0.62)' : 'rgba(58,46,37,0.62)';
-  ctx.font = `600 13px ${SANS}`;
+  ctx.fillStyle = '#28221c';
+  ctx.fillRect(8, 6, W - 16, 40);
+  drawTrafficLights(ctx, 30, 26, 6);
+  ctx.fillStyle = 'rgba(255, 246, 232, 0.7)';
+  ctx.font = `600 15px ${SANS}`;
   ctx.textAlign = 'center';
-  ctx.fillText(spec.title, W / 2, 8 + barH / 2 + 4.5);
+  ctx.fillText(spec.title, W / 2, 31.5);
+  ctx.textAlign = 'left';
+  // 右侧的工作状态点（呼吸动画由场景里的独立小面片负责）
+  ctx.fillStyle = 'rgba(255,246,232,0.34)';
+  ctx.font = `500 13px ${SANS}`;
+  ctx.textAlign = 'right';
+  ctx.fillText('working', W - 34, 31);
   ctx.textAlign = 'left';
 
-  const top = 8 + barH;
-  if (spec.kind === 'claude') {
-    // 选中窗口：coral 边框 + 真实终端输出
-    ctx.strokeStyle = 'rgba(242,107,78,0.85)';
-    ctx.lineWidth = 2.5;
-    roundRect(ctx, 9.5, 9.5, W - 19, H - 19, r - 1);
-    ctx.stroke();
-    const lines = [
-      ['$', ' claude "重构这个模块"', CORAL_SOFT],
-      ['✓', ' 分析完成 · 12 个文件', '#8fce7a'],
-      ['→', ' 重构 WindowManager.swift', '#e8c9a2'],
-      ['→', ' 补全 FocusController.swift', '#e8c9a2'],
-      ['✓', ' 构建通过 · 0 errors', '#8fce7a'],
-      ['>', ' 等待下一条指令', '#9c8d7c'],
-    ];
-    ctx.textBaseline = 'middle';
-    lines.forEach(([sym, text, color], i) => {
-      ctx.font = `${i === 0 ? '600 17px' : '15px'} ${MONO}`;
-      ctx.fillStyle = String(color);
-      ctx.fillText(String(sym) + text, 26, top + 40 + i * 38);
-    });
-    ctx.fillStyle = CORAL;
-    ctx.fillRect(26, top + 40 + 6 * 38 - 9, 9, 19);
-  } else if (spec.kind === 'term') {
-    const lines = [
-      ['❯', ' npm run dev', '#8fce7a'],
-      ['', '  VITE v6.0.5  ready in 312 ms', '#9c8d7c'],
-      ['', '  ➜  Local: http://localhost:5173/', '#e8c9a2'],
-      ['❯', ' git status', '#8fce7a'],
-      ['', '  modified: FocusController.swift', '#9c8d7c'],
-    ];
-    ctx.textBaseline = 'middle';
-    lines.forEach(([sym, text, color], i) => {
-      ctx.font = `14px ${MONO}`;
-      ctx.fillStyle = String(color);
-      ctx.fillText(String(sym) + text, 24, top + 34 + i * 36);
-    });
-  } else if (spec.kind === 'code') {
-    const lines: Array<Array<[string, string]>> = [
-      [['import ', '#b4533f'], ['AppKit', INK]],
-      [['final class ', '#b4533f'], ['FocusController {', INK]],
-      [['  func ', '#b4533f'], ['focus(win: Window) {', INK]],
-      [['    move(win, to: .main)', '#7c6f5f']],
-      [['  }', '#7c6f5f']],
-      [['}', '#7c6f5f']],
-    ];
-    ctx.textBaseline = 'middle';
-    lines.forEach((tokens, i) => {
-      let x = 26;
-      ctx.font = `15px ${MONO}`;
-      tokens.forEach(([text, color]) => {
-        ctx.fillStyle = color;
-        ctx.fillText(text, x, top + 36 + i * 36);
-        x += ctx.measureText(text).width;
-      });
-    });
-  } else if (spec.kind === 'doc') {
-    ctx.fillStyle = '#e5dccb';
-    ctx.fillRect(24, top + 22, 190, 16);
-    ctx.fillStyle = '#dad0bd';
-    const widths = [300, 344, 320, 250, 330, 290, 210];
-    widths.forEach((w, i) => ctx.fillRect(24, top + 58 + i * 27, w, 10));
-  } else {
-    // browser
-    ctx.fillStyle = '#f4ead9';
-    ctx.fillRect(24, top + 20, W - 48, 104);
-    ctx.fillStyle = 'rgba(242,107,78,0.28)';
-    ctx.beginPath();
-    ctx.arc(W - 96, top + 74, 46, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#3a2e25';
-    ctx.fillRect(40, top + 42, 150, 14);
-    ctx.fillStyle = '#c9bfae';
-    const widths = [W - 96, W - 150, W - 120, W - 210];
-    widths.forEach((w, i) => ctx.fillRect(24, top + 146 + i * 27, w, 10));
-  }
+  // 正文底色
+  ctx.fillStyle = '#17130f';
+  ctx.fillRect(8, 46, W - 16, H - 96);
+
+  // 底部状态栏
+  ctx.fillStyle = '#221c17';
+  ctx.fillRect(8, H - 50, W - 16, 38);
+  ctx.fillStyle = 'rgba(255,246,232,0.42)';
+  ctx.font = `500 12px ${SANS}`;
+  ctx.fillText('Claude Code', 24, H - 27);
+  ctx.fillStyle = 'rgba(255,246,232,0.3)';
+  ctx.fillText('main', 116, H - 27);
+  ctx.fillStyle = 'rgba(242,107,78,0.85)';
+  ctx.font = `600 12px ${SANS}`;
+  ctx.textAlign = 'right';
+  ctx.fillText('⌃Q', W - 24, H - 27);
+  ctx.textAlign = 'left';
 
   ctx.restore();
   return canvas;
 }
 
-/** 外接显示器的桌面底图：壁纸 + 菜单栏 + Dock。 */
+/** 日志上下的渐隐遮罩，让循环滚动的接缝藏在暗部里。 */
+function drawLogFadeTexture(): HTMLCanvasElement {
+  const W = 8;
+  const H = 256;
+  const [canvas, ctx] = makeCanvas(W, H);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, 'rgba(23,19,15,1)');
+  g.addColorStop(0.12, 'rgba(23,19,15,0)');
+  g.addColorStop(0.88, 'rgba(23,19,15,0)');
+  g.addColorStop(1, 'rgba(23,19,15,1)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  return canvas;
+}
+
+/** 外接显示器的桌面底图：壁纸 + 菜单栏 + 放在底部的 Dock。 */
 function drawDesktopTexture(seed: number): HTMLCanvasElement {
   const W = 1200;
   const H = 700;
@@ -242,167 +314,497 @@ function drawDesktopTexture(seed: number): HTMLCanvasElement {
   ctx.ellipse(W * 0.55, H * 0.1, W * 0.5, H * 0.18, 0.1, 0, Math.PI * 2);
   ctx.fill();
 
-  // 菜单栏
+  // 菜单栏（窗口铺满时只露出顶部一条）
   ctx.fillStyle = 'rgba(255, 252, 246, 0.72)';
-  ctx.fillRect(0, 0, W, 26);
+  ctx.fillRect(0, 0, W, 30);
   ctx.fillStyle = 'rgba(58,46,37,0.7)';
   ctx.beginPath();
-  ctx.arc(22, 13, 5, 0, Math.PI * 2);
+  ctx.arc(22, 15, 5, 0, Math.PI * 2);
   ctx.fill();
-  ctx.font = `600 12px ${SANS}`;
-  ctx.fillText('Finder', 40, 17);
-  ctx.fillText('文件', 96, 17);
-  ctx.fillText('编辑', 130, 17);
-  ctx.fillText('显示', 164, 17);
+  ctx.font = `600 13px ${SANS}`;
+  ctx.fillText('Finder', 40, 20);
+  ctx.fillText('文件', 100, 20);
+  ctx.fillText('编辑', 136, 20);
+  ctx.fillText('显示', 172, 20);
   for (let i = 0; i < 4; i++) {
     ctx.fillStyle = 'rgba(58,46,37,0.5)';
-    ctx.fillRect(W - 32 - i * 18, 10, 9, 7);
+    ctx.fillRect(W - 34 - i * 20, 11, 10, 8);
   }
-
-  // Dock
-  ctx.save();
-  ctx.shadowColor = 'rgba(60,40,20,0.25)';
-  ctx.shadowBlur = 18;
-  ctx.shadowOffsetY = 6;
-  roundRect(ctx, W / 2 - 250, H - 66, 500, 52, 18);
-  ctx.fillStyle = 'rgba(255, 252, 246, 0.62)';
-  ctx.fill();
-  ctx.restore();
-  const icons = ['#e64a33', '#f2b64a', '#69c27a', '#7aa7e8', '#b48ae6', '#f28f4a', '#5fc4c9'];
-  icons.forEach((color, i) => {
-    roundRect(ctx, W / 2 - 228 + i * 64, H - 56, 40, 40, 10);
-    ctx.fillStyle = color;
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    roundRect(ctx, W / 2 - 228 + i * 64 + 6, H - 50, 28, 12, 5);
-    ctx.fill();
-  });
 
   return canvas;
 }
 
-/** MacBook 全屏窗口：Swift 编辑器。 */
+/** MacBook 全屏窗口：Claude Code，菜单与导航都在左侧。 */
 function drawMacScreenTexture(): HTMLCanvasElement {
   const W = 1400;
   const H = 844;
   const [canvas, ctx] = makeCanvas(W, H);
-
-  ctx.fillStyle = '#fbf8f2';
-  ctx.fillRect(0, 0, W, H);
-
-  // 窗口标题栏
-  ctx.fillStyle = '#f2ebdf';
-  ctx.fillRect(0, 0, W, 74);
-  drawTrafficLights(ctx, 34, 37, 10);
-  ctx.fillStyle = 'rgba(58,46,37,0.72)';
-  ctx.font = `600 25px ${SANS}`;
-  ctx.textAlign = 'center';
-  ctx.fillText('main.swift — vibe-focus', W / 2, 46);
-  ctx.textAlign = 'left';
-
-  // 行号栏
-  ctx.fillStyle = '#f6f1e8';
-  ctx.fillRect(0, 74, 92, H - 74);
-  ctx.fillStyle = 'rgba(58,46,37,0.32)';
-  ctx.font = `22px ${MONO}`;
-  for (let i = 0; i < 13; i++) {
-    ctx.fillText(String(i + 1).padStart(2, ' '), 34, 150 + i * 54);
-  }
-
-  const code: Array<Array<[string, string]>> = [
-    [['import ', '#b4533f'], ['AppKit', INK]],
-    [],
-    [['final class ', '#b4533f'], ['FocusController {', INK]],
-    [['  let ', '#b4533f'], ['store = ', INK], ['FrameStore', '#2f7d8a'], ['()', INK]],
-    [],
-    [['  func ', '#b4533f'], ['focus(', INK], ['_ win: ', INK], ['Window', '#2f7d8a'], [') {', INK]],
-    [['    store.', INK], ['save', '#2f7d8a'], ['(win.frame)', INK]],
-    [['    win.', INK], ['move', '#2f7d8a'], ['(to: .main)', INK]],
-    [['    win.', INK], ['maximize', '#2f7d8a'], ['()', INK]],
-    [['  }', INK]],
-    [],
-    [['  func ', '#b4533f'], ['restore', '#2f7d8a'], ['() {', INK]],
-    [['    win.', INK], ['restore', '#2f7d8a'], ['(store.load())', INK]],
-  ];
-  code.forEach((tokens, i) => {
-    let x = 126;
-    ctx.font = `26px ${MONO}`;
-    tokens.forEach(([text, color]) => {
-      ctx.fillStyle = color;
-      ctx.fillText(text, x, 150 + i * 54);
-      x += ctx.measureText(text).width;
-    });
-  });
-
-  // 底部状态条
-  ctx.fillStyle = '#f2ebdf';
-  ctx.fillRect(0, H - 46, W, 46);
-  ctx.fillStyle = 'rgba(58,46,37,0.5)';
-  ctx.font = `600 20px ${SANS}`;
-  ctx.fillText('main.swift', 26, H - 16);
-  ctx.textAlign = 'right';
-  ctx.fillText('UTF-8 · Git: main · Swift 6', W - 26, H - 16);
-  ctx.textAlign = 'left';
-
+  paintSession(ctx, W, H, 1, false);
   return canvas;
 }
 
-/** 飞行窗口：宽屏比例的 claude 终端，落到 MacBook 后正好铺满。 */
-function drawTerminalTexture(): HTMLCanvasElement {
-  const W = 1400;
-  const H = 844;
-  const [canvas, ctx] = makeCanvas(W, H);
+/**
+ * 画一块全屏的 Claude Code 会话。live=true 时按 progress 逐步「回放」：
+ * 打字、流式回答、工具调用转圈、diff 逐行出现。
+ * 菜单栏/会话导航全部在左侧，正文从左侧边栏右边开始。
+ */
+function paintSession(ctx: C2D, W: number, H: number, progress: number, live: boolean) {
+  const SIDEBAR = 252;
+  const NIGHT = '#191512';
+  const PANEL = '#211c17';
+  const LINE = 'rgba(255,246,232,0.08)';
 
-  ctx.fillStyle = '#221c18';
+  ctx.fillStyle = NIGHT;
   ctx.fillRect(0, 0, W, H);
 
-  // 标题栏
-  ctx.fillStyle = '#2c2520';
-  ctx.fillRect(0, 0, W, 78);
-  drawTrafficLights(ctx, 34, 39, 10);
-  ctx.fillStyle = 'rgba(255,246,232,0.72)';
-  ctx.font = `600 26px ${SANS}`;
+  // ---------------- 左侧边栏（菜单 / 会话列表） ----------------
+  ctx.fillStyle = '#14110e';
+  ctx.fillRect(0, 0, SIDEBAR, H);
+  ctx.fillStyle = LINE;
+  ctx.fillRect(SIDEBAR - 1, 0, 1, H);
+
+  // 品牌
+  ctx.fillStyle = CORAL;
+  roundRect(ctx, 26, 28, 38, 38, 11);
+  ctx.fill();
+  ctx.fillStyle = '#1b1512';
+  ctx.font = `700 24px ${SANS}`;
   ctx.textAlign = 'center';
-  ctx.fillText('claude — 重构这个模块', W / 2, 49);
+  ctx.fillText('V', 45, 54);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#f7ead7';
+  ctx.font = `700 25px ${SANS}`;
+  ctx.fillText('Claude Code', 78, 55);
+
+  ctx.fillStyle = '#8c7d6c';
+  ctx.font = `500 16px ${SANS}`;
+  ctx.fillText('vibe-focus · main', 28, 96);
+
+  // 导航
+  const nav = ['会话', '工具调用', 'Diff', '终端', '设置'];
+  nav.forEach((label, i) => {
+    const y = 128 + i * 48;
+    if (i === 0) {
+      roundRect(ctx, 18, y, SIDEBAR - 36, 38, 10);
+      ctx.fillStyle = 'rgba(242,107,78,0.16)';
+      ctx.fill();
+      ctx.fillStyle = CORAL_SOFT;
+      ctx.fillRect(18, y + 12, 3, 14);
+    }
+    ctx.beginPath();
+    ctx.arc(40, y + 19, 5, 0, Math.PI * 2);
+    ctx.fillStyle = i === 0 ? CORAL_SOFT : '#5f5347';
+    ctx.fill();
+    ctx.fillStyle = i === 0 ? '#f7ead7' : '#a59684';
+    ctx.font = `${i === 0 ? 600 : 500} 17px ${SANS}`;
+    ctx.fillText(label, 56, y + 25);
+  });
+
+  // 会话列表
+  ctx.fillStyle = '#6d5f50';
+  ctx.font = `600 13px ${SANS}`;
+  ctx.fillText('最近的会话', 28, 402);
+  const sessions = [
+    ['重构窗口管理器', true],
+    ['修复焦点竞态', false],
+    ['补全 GridLayout', false],
+    ['写 CHANGELOG', false],
+    ['多屏坐标对齐', false],
+  ] as const;
+  sessions.forEach(([name, active], i) => {
+    const y = 424 + i * 44;
+    if (active) {
+      roundRect(ctx, 16, y, SIDEBAR - 32, 36, 9);
+      ctx.fillStyle = 'rgba(255,246,232,0.06)';
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(30, y + 18, 4, 0, Math.PI * 2);
+    ctx.fillStyle = active ? '#69c27a' : '#4e453b';
+    ctx.fill();
+    ctx.fillStyle = active ? '#f0e2cd' : '#9d8e7c';
+    ctx.font = `${active ? 600 : 500} 16px ${SANS}`;
+    ctx.fillText(name, 44, y + 24);
+  });
+
+  // 底部连接状态
+  ctx.fillStyle = 'rgba(255,246,232,0.06)';
+  roundRect(ctx, 18, H - 118, SIDEBAR - 36, 92, 12);
+  ctx.fill();
+  ctx.fillStyle = '#8fce7a';
+  ctx.beginPath();
+  ctx.arc(38, H - 86, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#cfc0aa';
+  ctx.font = `500 15px ${SANS}`;
+  ctx.fillText('已连接 · 本地', 52, H - 81);
+  ctx.fillStyle = '#857665';
+  ctx.font = `15px ${MONO}`;
+  ctx.fillText('claude-opus-4.5', 36, H - 58);
+  ctx.fillStyle = '#857665';
+  ctx.fillText(`${(1.2 + progress * 1.6).toFixed(1)}k tokens`, 36, H - 38);
+
+  // ---------------- 主区域 ----------------
+  const x0 = SIDEBAR;
+  const mainW = W - SIDEBAR;
+
+  // 顶部面包屑
+  ctx.fillStyle = '#1d1814';
+  ctx.fillRect(x0, 0, mainW, 62);
+  ctx.fillStyle = LINE;
+  ctx.fillRect(x0, 61, mainW, 1);
+  ctx.fillStyle = '#b9a992';
+  ctx.font = `500 17px ${SANS}`;
+  ctx.fillText('vibe-focus  /  FocusController.swift', x0 + 34, 39);
+
+  // 右侧：模型 / ⌃Q 提示
+  roundRect(ctx, W - 250, 16, 92, 30, 9);
+  ctx.fillStyle = 'rgba(255,246,232,0.06)';
+  ctx.fill();
+  ctx.fillStyle = '#a59684';
+  ctx.font = `500 14px ${SANS}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('opus-4.5', W - 204, 36);
+  ctx.textAlign = 'left';
+  roundRect(ctx, W - 146, 16, 112, 30, 9);
+  ctx.fillStyle = 'rgba(242,107,78,0.14)';
+  ctx.fill();
+  ctx.fillStyle = CORAL_SOFT;
+  ctx.font = `600 14px ${SANS}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('⌃Q 返回', W - 90, 36);
   ctx.textAlign = 'left';
 
-  const lines: Array<[string, string, string]> = [
-    ['$', ' claude "重构这个模块"', CORAL_SOFT],
-    ['✓', ' 分析完成 · 12 个文件', '#8fce7a'],
-    ['→', ' 重构 WindowManager.swift', '#e8c9a2'],
-    ['→', ' 补全 FocusController.swift', '#e8c9a2'],
-    ['✓', ' 构建通过 · 0 errors', '#8fce7a'],
-    ['>', ' 等待下一条指令', '#9c8d7c'],
-  ];
-  ctx.textBaseline = 'middle';
-  lines.forEach(([sym, text, color], i) => {
-    ctx.font = `${i === 0 ? '600 32px' : '28px'} ${MONO}`;
-    ctx.fillStyle = color;
-    ctx.fillText(sym + text, 64, 178 + i * 74);
-  });
-  // 光标
-  ctx.fillStyle = CORAL;
-  const lastY = 178 + lines.length * 74;
-  ctx.fillRect(64, lastY - 12, 16, 32);
-  ctx.fillStyle = 'rgba(255,246,232,0.45)';
-  ctx.font = `26px ${MONO}`;
-  ctx.fillText('', 92, lastY);
+  // 会话区
+  const cx = x0 + 34;
+  const cw = mainW - 68;
+  let y = 96;
 
-  // 底部输入条
-  roundRect(ctx, 52, H - 128, W - 104, 76, 18);
-  ctx.fillStyle = 'rgba(255, 246, 232, 0.07)';
+  // 用户消息
+  roundRect(ctx, cx, y, cw, 92, 14);
+  ctx.fillStyle = 'rgba(242,107,78,0.1)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(242, 107, 78, 0.45)';
+  ctx.fillStyle = CORAL_SOFT;
+  ctx.font = `600 15px ${SANS}`;
+  ctx.fillText('你', cx + 22, y + 30);
+  ctx.fillStyle = '#f0e2cd';
+  ctx.font = `500 20px ${SANS}`;
+  ctx.fillText('把副屏的 Claude 会话拉回主屏，接着把窗口焦点的重构做完。', cx + 22, y + 64);
+  y += 120;
+
+  // 助手流式回答
+  ctx.fillStyle = '#8c7d6c';
+  ctx.font = `600 14px ${SANS}`;
+  ctx.fillText('CLAUDE', cx, y);
+  y += 30;
+  const answer = '我先读取现有的窗口管理器，确认焦点切换与多屏坐标的路径，然后拆出可复用的 FocusController，并在真实窗口上验证恢复逻辑。';
+  const shown = live ? Math.floor(answer.length * Math.min(1, progress * 2.2)) : answer.length;
+  ctx.fillStyle = '#e5d6bf';
+  ctx.font = `500 20px ${SANS}`;
+  // 简单按宽度折行
+  let lineText = '';
+  let lineY = y + 24;
+  for (let i = 0; i < shown; i++) {
+    const ch = answer[i];
+    if (ctx.measureText(lineText + ch).width > cw - 30) {
+      ctx.fillText(lineText, cx, lineY);
+      lineText = '';
+      lineY += 32;
+    }
+    lineText += ch;
+  }
+  if (lineText) ctx.fillText(lineText, cx, lineY);
+  if (live && shown < answer.length) {
+    ctx.fillStyle = CORAL;
+    ctx.fillRect(cx + ctx.measureText(lineText).width + 3, lineY - 17, 10, 20);
+  }
+  y = lineY + 42;
+
+  // 工具调用卡片
+  const tools: Array<{ name: string; detail: string; done: number }> = [
+    { name: 'Read', detail: 'WindowManager.swift · 118 行', done: 0.16 },
+    { name: 'Edit', detail: 'FocusController.swift · +24 −7', done: 0.4 },
+    { name: 'Bash', detail: 'swift build -c release', done: 0.72 },
+  ];
+  tools.forEach((tool) => {
+    const finished = !live || progress > tool.done + 0.12;
+    const started = !live || progress > tool.done;
+    roundRect(ctx, cx, y, cw, 64, 12);
+    ctx.fillStyle = PANEL;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,246,232,0.07)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    // 状态图标
+    if (finished) {
+      ctx.fillStyle = '#69c27a';
+      ctx.beginPath();
+      ctx.arc(cx + 30, y + 32, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#14110e';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(cx + 24.5, y + 32);
+      ctx.lineTo(cx + 28.5, y + 36);
+      ctx.lineTo(cx + 36, y + 27.5);
+      ctx.stroke();
+    } else {
+      const spin = live ? (progress * 9) % 1 : 0;
+      ctx.strokeStyle = started ? CORAL_SOFT : '#5f5347';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(cx + 30, y + 32, 9, spin * Math.PI * 2, spin * Math.PI * 2 + Math.PI * 1.25);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#b9a992';
+    ctx.font = `600 15px ${SANS}`;
+    ctx.fillText(tool.name, cx + 54, y + 27);
+    ctx.fillStyle = '#8f8171';
+    ctx.font = `500 14px ${SANS}`;
+    ctx.fillText(tool.detail, cx + 54, y + 47);
+    if (!started) {
+      ctx.fillStyle = '#5f5347';
+      ctx.font = `500 13px ${SANS}`;
+      ctx.textAlign = 'right';
+      ctx.fillText('排队中', cx + cw - 20, y + 36);
+      ctx.textAlign = 'left';
+    }
+    y += 74;
+  });
+
+  // diff 卡片
+  const diffStart = 0.46;
+  const diffP = live ? clamp01((progress - diffStart) / 0.3) : 1;
+  if (diffP > 0) {
+    const diffH = 176;
+    roundRect(ctx, cx, y, cw, diffH, 12);
+    ctx.fillStyle = '#1b1611';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(242,107,78,0.28)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = '#8f8171';
+    ctx.font = `600 13px ${SANS}`;
+    ctx.fillText('FocusController.swift', cx + 20, y + 26);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#69c27a';
+    ctx.fillText('+24', cx + cw - 88, y + 26);
+    ctx.fillStyle = '#e07a68';
+    ctx.fillText('−7', cx + cw - 48, y + 26);
+    ctx.textAlign = 'left';
+    const diffLines: Array<[string, string, string]> = [
+      [' ', ' func focus(_ win: Window) {', '#c4b49c'],
+      ['+', '   store.save(win.frame)', '#7fc47a'],
+      ['+', '   win.move(to: .mainDisplay)', '#7fc47a'],
+      ['−', '   win.move(to: .display)', '#e07a68'],
+      ['+', '   win.maximize()', '#7fc47a'],
+    ];
+    const rows = Math.ceil(diffP * diffLines.length);
+    diffLines.slice(0, rows).forEach(([sign, text, color], i) => {
+      ctx.fillStyle = sign === '+' ? 'rgba(105,194,122,0.1)' : sign === '−' ? 'rgba(224,122,104,0.1)' : 'transparent';
+      ctx.fillRect(cx + 8, y + 38 + i * 26, cw - 16, 24);
+      ctx.fillStyle = color;
+      ctx.font = `500 15px ${MONO}`;
+      ctx.fillText(sign + text, cx + 20, y + 56 + i * 26);
+    });
+    y += diffH + 16;
+  }
+
+  // 结果摘要
+  if (!live || progress > 0.9) {
+    ctx.fillStyle = '#8fce7a';
+    ctx.font = `500 17px ${SANS}`;
+    ctx.fillText('✓ 构建通过 · 0 errors · 14 tests passed', cx, y + 24);
+    y += 46;
+  }
+
+  // ---------------- 底部输入条 ----------------
+  const inputY = H - 112;
+  roundRect(ctx, x0 + 24, inputY, mainW - 48, 66, 16);
+  ctx.fillStyle = 'rgba(255,246,232,0.055)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(242,107,78,0.34)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const typedFull = '再把 ⌃Q 的精确恢复逻辑补上，并补一条测试。';
+  const typed = live ? typedFull.slice(0, Math.floor(typedFull.length * clamp01(progress * 1.6))) : '';
+  ctx.fillStyle = typed ? '#f0e2cd' : '#8f8171';
+  ctx.font = `500 19px ${SANS}`;
+  ctx.fillText(typed || '让 Claude 继续修改…', x0 + 48, inputY + 41);
+  if (!typed) {
+    ctx.fillStyle = CORAL;
+    ctx.fillRect(x0 + 48, inputY + 24, 2, 24);
+  } else {
+    const tw = ctx.measureText(typed).width;
+    const blink = Math.floor(progress * 14) % 2 === 0;
+    if (!live || blink) {
+      ctx.fillStyle = CORAL;
+      ctx.fillRect(x0 + 51 + tw, inputY + 24, 10, 24);
+    }
+  }
+  // 发送键
+  roundRect(ctx, W - 108, inputY + 14, 46, 38, 10);
+  ctx.fillStyle = CORAL;
+  ctx.fill();
+  ctx.fillStyle = '#1b1512';
+  ctx.font = `700 20px ${SANS}`;
+  ctx.textAlign = 'center';
+  ctx.fillText('⏎', W - 85, inputY + 40);
+  ctx.textAlign = 'left';
+
+  // 底部状态行
+  ctx.fillStyle = '#7d6f5f';
+  ctx.font = `500 14px ${SANS}`;
+  ctx.fillText('auto-accept edits on', x0 + 26, H - 22);
+  ctx.textAlign = 'right';
+  ctx.fillText(`1m ${String(12 + Math.floor(progress * 24)).padStart(2, '0')}s  ·  ${(1.2 + progress * 1.6).toFixed(1)}k tokens`, W - 26, H - 22);
+  ctx.textAlign = 'left';
+}
+
+/** 显示器下巴上的品牌铭牌。 */
+function drawBrandTexture(): HTMLCanvasElement {
+  const W = 512;
+  const H = 128;
+  const [canvas, ctx] = makeCanvas(W, H);
+  ctx.clearRect(0, 0, W, H);
+
+  ctx.fillStyle = CORAL;
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - 118, H / 2 - 15);
+  ctx.lineTo(W / 2 - 100, H / 2);
+  ctx.lineTo(W / 2 - 118, H / 2 + 15);
+  ctx.lineTo(W / 2 - 100, H / 2 + 15);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(248, 240, 226, 0.92)';
+  ctx.font = `700 44px ${SANS}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.letterSpacing = '10px';
+  ctx.fillText('VIBE', W / 2 + 4, H / 2 + 2);
+  ctx.letterSpacing = '0px';
+
+  ctx.fillStyle = 'rgba(248, 240, 226, 0.42)';
+  ctx.font = `500 15px ${SANS}`;
+  ctx.fillText('STUDIO DISPLAY', W / 2 + 4, H / 2 + 34);
+  return canvas;
+}
+
+/** MacBook 键盘与触控板：功能键行、单键字符、扬声器开孔、触控板。 */
+function drawKeyboardTexture(pressed: Set<string> = new Set()): HTMLCanvasElement {
+  const W = 1200;
+  const H = 780;
+  const [canvas, ctx] = makeCanvas(W, H);
+
+  const deck = ctx.createLinearGradient(0, 0, 0, H);
+  deck.addColorStop(0, '#d3cfc8');
+  deck.addColorStop(1, '#c6c2ba');
+  ctx.fillStyle = deck;
+  ctx.fillRect(0, 0, W, H);
+
+  // 两侧扬声器开孔
+  const grille = (x: number) => {
+    for (let r = 0; r < 12; r++) {
+      for (let c = 0; c < 5; c++) {
+        ctx.beginPath();
+        ctx.arc(x + c * 11, 120 + r * 11, 2.1, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(80,74,66,0.34)';
+        ctx.fill();
+      }
+    }
+  };
+  grille(58);
+  grille(W - 116);
+
+  const keyFill = (pressedKey: boolean) => (pressedKey ? '#e6866c' : '#2e2b28');
+  const drawKey = (x: number, y: number, w: number, h: number, label: string, key?: string, small = false) => {
+    const down = key ? pressed.has(key) : false;
+    roundRect(ctx, x, y + (down ? 1.5 : 0), w, h, 6);
+    ctx.fillStyle = keyFill(down);
+    ctx.fill();
+    if (!down) {
+      ctx.fillStyle = 'rgba(255,255,255,0.09)';
+      roundRect(ctx, x + 2.5, y + 2, w - 5, 8, 4);
+      ctx.fill();
+    }
+    ctx.fillStyle = down ? '#fff8ee' : 'rgba(255,255,255,0.72)';
+    ctx.font = `${small ? 500 : 600} ${small ? 11 : 14}px ${SANS}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x + w / 2, y + h / 2 + 1);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+  };
+
+  const unit = 68;
+  const gap = 6;
+  const startX = (W - (14 * unit + 10 * gap)) / 2;
+
+  // 功能键行（与主键区同宽）
+  const fnY = 44;
+  const fnH = 34;
+  const fnTotalW = 14 * unit + 10 * gap;
+  const fnW = (fnTotalW - gap * 13) / 14;
+  const fnLabels = ['esc', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12', '⏻'];
+  fnLabels.forEach((label, i) => {
+    drawKey(startX + i * (fnW + gap), fnY, fnW, fnH, label, label === 'esc' ? 'Escape' : label, true);
+  });
+
+  // 主键区（按 ANSI 布局近似）
+  const rows: Array<Array<[string, number, string?]>> = [
+    [
+      ['~', 1], ['1', 1], ['2', 1], ['3', 1], ['4', 1], ['5', 1], ['6', 1], ['7', 1], ['8', 1],
+      ['9', 1], ['0', 1], ['-', 1], ['=', 1], ['delete', 1.55, 'Backspace'],
+    ],
+    [
+      ['tab', 1.55, 'Tab'], ['Q', 1, 'q'], ['W', 1, 'w'], ['E', 1, 'e'], ['R', 1, 'r'], ['T', 1, 't'],
+      ['Y', 1, 'y'], ['U', 1, 'u'], ['I', 1, 'i'], ['O', 1, 'o'], ['P', 1, 'p'], ['[', 1], [']', 1], ['\\', 1.05],
+    ],
+    [
+      ['caps', 1.8, 'CapsLock'], ['A', 1, 'a'], ['S', 1, 's'], ['D', 1, 'd'], ['F', 1, 'f'], ['G', 1, 'g'],
+      ['H', 1, 'h'], ['J', 1, 'j'], ['K', 1, 'k'], ['L', 1, 'l'], [';', 1], ["'", 1], ['return', 1.8, 'Enter'],
+    ],
+    [
+      ['shift', 2.35, 'Shift'], ['Z', 1, 'z'], ['X', 1, 'x'], ['C', 1, 'c'], ['V', 1, 'v'], ['B', 1, 'b'],
+      ['N', 1, 'n'], ['M', 1, 'm'], [',', 1], ['.', 1], ['/', 1], ['shift', 2.35, 'ShiftRight'],
+    ],
+    [
+      ['fn', 1], ['control', 1, 'Control'], ['option', 1, 'Alt'], ['command', 1.3, 'Meta'],
+      ['', 5.15, ' '], ['command', 1.3, 'MetaRight'], ['option', 1, 'AltRight'],
+      ['◀', 0.9, 'ArrowLeft'], ['▲', 0.9, 'ArrowUp'], ['▼', 0.9, 'ArrowDown'], ['▶', 0.9, 'ArrowRight'],
+    ],
+  ];
+  let y = 112;
+  rows.forEach((row) => {
+    let x = startX;
+    row.forEach(([label, span, key]) => {
+      const w = span * unit + (span - 1) * gap;
+      drawKey(x, y, w, 52, label, key);
+      x += w + gap;
+    });
+    y += 62;
+  });
+
+  // 触控板
+  ctx.save();
+  ctx.shadowColor = 'rgba(90, 82, 70, 0.28)';
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 3;
+  roundRect(ctx, W / 2 - 214, H - 214, 428, 168, 16);
+  ctx.fillStyle = '#d8d4cd';
+  ctx.fill();
+  ctx.restore();
+  roundRect(ctx, W / 2 - 214, H - 214, 428, 168, 16);
+  const pad = ctx.createLinearGradient(0, H - 214, 0, H - 46);
+  pad.addColorStop(0, 'rgba(255,255,255,0.28)');
+  pad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = pad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(120, 112, 100, 0.38)';
   ctx.lineWidth = 2;
   ctx.stroke();
-  ctx.fillStyle = 'rgba(255,246,232,0.4)';
-  ctx.font = `24px ${SANS}`;
-  ctx.fillText('让 Claude 继续修改…', 86, H - 82);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = CORAL_SOFT;
-  ctx.font = `600 24px ${SANS}`;
-  ctx.fillText('⏎', W - 86, H - 82);
-  ctx.textAlign = 'left';
 
   return canvas;
 }
@@ -445,6 +847,45 @@ function drawKeycapTexture(): HTMLCanvasElement {
   return canvas;
 }
 
+/** macOS 指针，用来演示「从副屏里点选一个窗口」。 */
+function drawCursorTexture(): HTMLCanvasElement {
+  const W = 96;
+  const H = 128;
+  const [canvas, ctx] = makeCanvas(W, H);
+  ctx.clearRect(0, 0, W, H);
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(20, 12, 6, 0.5)';
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 4;
+  ctx.beginPath();
+  ctx.moveTo(30, 10);
+  ctx.lineTo(72, 62);
+  ctx.lineTo(50, 64);
+  ctx.lineTo(62, 92);
+  ctx.lineTo(48, 99);
+  ctx.lineTo(36, 71);
+  ctx.lineTo(20, 84);
+  ctx.closePath();
+  ctx.fillStyle = '#fffdf8';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.beginPath();
+  ctx.moveTo(30, 10);
+  ctx.lineTo(72, 62);
+  ctx.lineTo(50, 64);
+  ctx.lineTo(62, 92);
+  ctx.lineTo(48, 99);
+  ctx.lineTo(36, 71);
+  ctx.lineTo(20, 84);
+  ctx.closePath();
+  ctx.strokeStyle = 'rgba(40, 28, 18, 0.9)';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  return canvas;
+}
+
 /** 选中窗口的高亮描边。 */
 function drawHighlightTexture(): HTMLCanvasElement {
   const W = 420;
@@ -464,6 +905,36 @@ function drawHighlightTexture(): HTMLCanvasElement {
   ctx.strokeStyle = 'rgba(255, 220, 190, 0.85)';
   ctx.lineWidth = 2.5;
   ctx.stroke();
+  return canvas;
+}
+
+/** 屏幕投在桌面上的柔光。 */
+function drawScreenGlowTexture(): HTMLCanvasElement {
+  const W = 256;
+  const H = 256;
+  const [canvas, ctx] = makeCanvas(W, H);
+  const g = ctx.createRadialGradient(W / 2, H / 2, 8, W / 2, H / 2, W / 2);
+  g.addColorStop(0, 'rgba(255, 236, 208, 0.5)');
+  g.addColorStop(0.45, 'rgba(255, 226, 190, 0.2)');
+  g.addColorStop(1, 'rgba(255, 220, 180, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  return canvas;
+}
+
+/** 屏幕玻璃上的一道斜向反光。 */
+function drawScreenSheenTexture(): HTMLCanvasElement {
+  const W = 512;
+  const H = 512;
+  const [canvas, ctx] = makeCanvas(W, H);
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, 'rgba(255,255,255,0)');
+  g.addColorStop(0.42, 'rgba(255,255,255,0.055)');
+  g.addColorStop(0.5, 'rgba(255,255,255,0.09)');
+  g.addColorStop(0.58, 'rgba(255,255,255,0.035)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
   return canvas;
 }
 
@@ -507,55 +978,6 @@ function drawDeskTexture(): HTMLCanvasElement {
   return canvas;
 }
 
-/** MacBook 键盘与触控板。 */
-function drawKeyboardTexture(): HTMLCanvasElement {
-  const W = 1200;
-  const H = 780;
-  const [canvas, ctx] = makeCanvas(W, H);
-
-  ctx.fillStyle = '#cdc9c2';
-  ctx.fillRect(0, 0, W, H);
-
-  const cols = 14;
-  const rows = 5;
-  const keyW = 66;
-  const keyH = 54;
-  const gap = 8;
-  const startX = (W - (cols * keyW + (cols - 1) * gap)) / 2;
-  const startY = 60;
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      if (r === rows - 1 && c > 2 && c < 11) continue; // 空格键位置
-      roundRect(ctx, startX + c * (keyW + gap), startY + r * (keyH + gap), keyW, keyH, 8);
-      ctx.fillStyle = '#2d2a27';
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.08)';
-      roundRect(ctx, startX + c * (keyW + gap) + 4, startY + r * (keyH + gap) + 4, keyW - 8, 12, 6);
-      ctx.fill();
-    }
-  }
-  // 空格键
-  roundRect(ctx, startX + 3 * (keyW + gap), startY + 4 * (keyH + gap), keyW * 8 + gap * 7, keyH, 8);
-  ctx.fillStyle = '#2d2a27';
-  ctx.fill();
-
-  // 触控板
-  ctx.save();
-  ctx.shadowColor = 'rgba(90, 82, 70, 0.3)';
-  ctx.shadowBlur = 14;
-  ctx.shadowOffsetY = 4;
-  roundRect(ctx, W / 2 - 220, H - 260, 440, 210, 20);
-  ctx.fillStyle = '#d9d5ce';
-  ctx.fill();
-  ctx.restore();
-  roundRect(ctx, W / 2 - 220, H - 260, 440, 210, 20);
-  ctx.strokeStyle = 'rgba(120, 112, 100, 0.35)';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  return canvas;
-}
-
 /* ---------------------------------- 场景搭建 ---------------------------------- */
 
 interface Pose {
@@ -582,22 +1004,33 @@ const lerp = (a: number, b: number, p: number) => a + (b - a) * p;
 
 /* 布局常量 */
 const MONITOR = {
-  x: 4.35,
-  z: -1.15,
-  width: 5.2,
-  height: 3.16,
-  bezel: 0.15,
-  centerY: 3.32,
+  x: 4.62,
+  z: -1.25,
+  width: 6.0,
+  height: 3.75,
+  bezel: 0.085,
+  chin: 0.19,
+  centerY: 3.47,
 };
-const TILE = { cols: 3, rows: 2, gap: 0.07, marginX: 0.1, marginTop: 0.15, marginBottom: 0.2 };
+const TILE = { cols: 3, rows: 2, gap: 0.03, marginX: 0.05, marginTop: 0.11, marginBottom: 0.05 };
 const MAC = { width: 5.0, depth: 3.5, baseH: 0.16, lidH: 3.05, lidTilt: -0.19 };
 const MAC_SCREEN = { width: 4.66, height: 2.8 };
-const DESK = { width: 15.4, depth: 7.4, height: 0.42 };
+const DESK = { width: 16.6, depth: 7.8, height: 0.42 };
+
+/** 一块平铺窗口：外壳面片 + 滚动日志面片 + 工作状态点。 */
+interface TileHandle {
+  group: THREE.Group;
+  log: THREE.Texture;
+  dot: THREE.Mesh;
+  spec: TileSpec;
+}
 
 interface MonitorHandle {
   group: THREE.Group;
   screen: THREE.Mesh;
-  tiles: THREE.Mesh[];
+  tiles: TileHandle[];
+  tileW: number;
+  tileH: number;
 }
 
 export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOptions = {}): HeroSceneHandle {
@@ -623,7 +1056,8 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   scene.environmentIntensity = 0.45;
 
   const camera = new THREE.PerspectiveCamera(26, 16 / 9, 0.5, 120);
-  const lookTarget = new THREE.Vector3(0, 2.28, -0.4);
+  const lookTarget = new THREE.Vector3(0, 2.62, -0.45);
+  const cameraBase = new THREE.Vector3(0, 5.85, 20);
 
   /* 灯光 */
   scene.add(new THREE.HemisphereLight(0xfff2dd, 0x8a7760, 1.1));
@@ -704,77 +1138,135 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   /* 外接显示器 */
   const desktopTexA = toTexture(drawDesktopTexture(0), maxAniso);
   const desktopTexB = toTexture(drawDesktopTexture(1), maxAniso);
+  const brandTex = toTexture(drawBrandTexture(), maxAniso);
+  const logFadeTex = toTexture(drawLogFadeTexture(), maxAniso);
+  const sheenTex = toTexture(drawScreenSheenTexture(), maxAniso);
+  const glowTex = toTexture(drawScreenGlowTexture(), maxAniso);
 
   function buildMonitor(side: -1 | 1): MonitorHandle {
     const group = new THREE.Group();
     group.position.set(side * MONITOR.x, 0, MONITOR.z);
-    group.rotation.y = side * -0.2; // 屏幕朝中间转，形成自然的 V 型
+    group.rotation.y = side * -0.22; // 屏幕朝中间转，形成自然的 V 型
 
-    // 底座
+    // 底座：与屏体共用 x=0 轴线，彻底消除「底座和屏幕没对齐」的观感
     const base = new THREE.Mesh(
-      new RoundedBoxGeometry(2.6, 0.12, 1.55, 3, 0.05),
-      standMat,
+      new RoundedBoxGeometry(2.9, 0.08, 1.85, 3, 0.04),
+      silverDarkMat,
     );
-    base.position.y = 0.06;
+    base.position.set(0, 0.04, 0.04);
     base.castShadow = true;
     base.receiveShadow = true;
     group.add(base);
 
-    // 支架
-    const neck = new THREE.Mesh(new RoundedBoxGeometry(0.5, 1.7, 0.28, 3, 0.06), standMat);
-    neck.position.set(0, 0.95, 0.18);
+    // 底座上的一圈更亮的压边，让金属质感分层
+    const baseTop = new THREE.Mesh(
+      new RoundedBoxGeometry(2.55, 0.03, 1.55, 3, 0.02),
+      silverMat,
+    );
+    baseTop.position.set(0, 0.085, 0.04);
+    group.add(baseTop);
+
+    // 立柱：同样居中，接在屏体正下方偏后的位置
+    const neck = new THREE.Mesh(new RoundedBoxGeometry(0.46, 1.66, 0.2, 4, 0.05), silverMat);
+    neck.position.set(0, 0.08 + 0.83, -0.1);
     neck.castShadow = true;
     group.add(neck);
 
-    // 屏体
+    // 屏体背后的铝壳
+    const backShell = new THREE.Mesh(
+      new RoundedBoxGeometry(MONITOR.width - 0.02, MONITOR.height - 0.02, 0.09, 4, 0.07),
+      silverDarkMat,
+    );
+    backShell.position.set(0, MONITOR.centerY, -0.075);
+    backShell.castShadow = true;
+    group.add(backShell);
+
+    // 铝合金边框：从正面露出一圈很细的银色收边
+    const frame = new THREE.Mesh(
+      new RoundedBoxGeometry(MONITOR.width + 0.035, MONITOR.height + 0.035, 0.05, 4, 0.07),
+      silverMat,
+    );
+    frame.position.set(0, MONITOR.centerY, -0.03);
+    group.add(frame);
+
+    // 屏体：极窄边框 + 下巴
     const body = new THREE.Mesh(
-      new RoundedBoxGeometry(MONITOR.width, MONITOR.height, 0.16, 4, 0.06),
+      new RoundedBoxGeometry(MONITOR.width, MONITOR.height, 0.12, 4, 0.06),
       bezelMat,
     );
-    body.position.y = MONITOR.centerY;
+    body.position.set(0, MONITOR.centerY, 0);
     body.castShadow = true;
     body.receiveShadow = true;
     group.add(body);
 
     const screenW = MONITOR.width - MONITOR.bezel * 2;
-    const screenH = MONITOR.height - MONITOR.bezel * 2;
+    const screenH = MONITOR.height - MONITOR.bezel * 2 - MONITOR.chin;
+    const screenCenterY = MONITOR.centerY + MONITOR.chin / 2;
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), screenMat(side < 0 ? desktopTexA : desktopTexB));
     screen.scale.set(screenW, screenH, 1);
-    screen.position.set(0, MONITOR.centerY, 0.081);
+    screen.position.set(0, screenCenterY, 0.062);
     group.add(screen);
 
-    // 屏幕下方的小指示灯
-    const led = new THREE.Mesh(
-      new THREE.CircleGeometry(0.02, 16),
-      new THREE.MeshBasicMaterial({ color: 0xf26b4e, toneMapped: false }),
+    // 下巴铭牌 + 指示灯
+    const brand = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.98, 0.245),
+      new THREE.MeshBasicMaterial({ map: brandTex, transparent: true, toneMapped: false }),
     );
-    led.position.set(0, MONITOR.centerY - MONITOR.height / 2 + 0.07, 0.085);
+    brand.position.set(0, MONITOR.centerY - MONITOR.height / 2 + 0.13, 0.064);
+    group.add(brand);
+
+    // 玻璃反光：一层极淡的斜向高光，压在所有平铺窗口之上
+    const sheen = new THREE.Mesh(
+      new THREE.PlaneGeometry(screenW, screenH),
+      new THREE.MeshBasicMaterial({
+        map: sheenTex,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    sheen.position.set(0, screenCenterY, 0.086);
+    sheen.renderOrder = 7;
+    group.add(sheen);
+    const led = new THREE.Mesh(
+      new THREE.CircleGeometry(0.018, 16),
+      new THREE.MeshBasicMaterial({ color: 0x8fce7a, toneMapped: false }),
+    );
+    led.position.set(MONITOR.width / 2 - 0.32, MONITOR.centerY - MONITOR.height / 2 + 0.13, 0.065);
     group.add(led);
 
-    // 2×3 平铺窗口
+    // 顶部居中的摄像头
+    const cam = new THREE.Mesh(
+      new THREE.CircleGeometry(0.013, 16),
+      new THREE.MeshBasicMaterial({ color: 0x121a22, toneMapped: false }),
+    );
+    cam.position.set(0, screenCenterY + screenH / 2 - 0.032, 0.064);
+    group.add(cam);
+
+    // 2×3 平铺窗口：每个窗口都是一块实时滚动的 Claude Code 会话
     const specs: TileSpec[][] = side < 0
       ? [
           [
-            { kind: 'doc', title: '需求文档.md' },
-            { kind: 'term', title: 'zsh — 80×24' },
-            { kind: 'code', title: 'WindowManager.swift' },
+            { title: 'claude — 重构窗口管理器', prompt: '重构窗口管理器', seed: 11, speed: 0.018 },
+            { title: 'claude — 修复焦点竞态', prompt: '修复焦点竞态', seed: 23, speed: 0.011 },
+            { title: 'claude — 补全 GridLayout', prompt: '补全 GridLayout', seed: 37, speed: 0.024 },
           ],
           [
-            { kind: 'browser', title: 'docs.vibe-focus' },
-            { kind: 'claude', title: 'claude' },
-            { kind: 'doc', title: '发布清单.md' },
+            { title: 'claude — 生成发布清单', prompt: '生成发布清单', seed: 41, speed: 0.015 },
+            { title: 'claude — 重构这个模块', prompt: '重构这个模块', seed: 53, speed: 0.021 },
+            { title: 'claude — 校验快捷键', prompt: '校验快捷键注册', seed: 67, speed: 0.013 },
           ],
         ]
       : [
           [
-            { kind: 'term', title: '构建日志' },
-            { kind: 'code', title: 'FocusController.swift' },
-            { kind: 'doc', title: 'README.md' },
+            { title: 'claude — 构建日志', prompt: '跑一次 release 构建', seed: 71, speed: 0.02 },
+            { title: 'claude — FocusController', prompt: '补全 FocusController', seed: 83, speed: 0.012 },
+            { title: 'claude — 更新 README', prompt: '更新 README', seed: 97, speed: 0.017 },
           ],
           [
-            { kind: 'code', title: 'GridLayout.swift' },
-            { kind: 'doc', title: '变更记录.md' },
-            { kind: 'term', title: 'zsh — 80×24' },
+            { title: 'claude — 多屏坐标对齐', prompt: '对齐多屏坐标', seed: 101, speed: 0.022 },
+            { title: 'claude — 写变更记录', prompt: '写变更记录', seed: 113, speed: 0.014 },
+            { title: 'claude — 跑测试套件', prompt: '跑完整测试套件', seed: 127, speed: 0.019 },
           ],
         ];
 
@@ -783,35 +1275,95 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
     const tileW = (gridW - TILE.gap * (TILE.cols - 1)) / TILE.cols;
     const tileH = (gridH - TILE.gap * (TILE.rows - 1)) / TILE.rows;
 
-    const tiles: THREE.Mesh[] = [];
+    const tiles: TileHandle[] = [];
     specs.forEach((row, rowIndex) => {
       row.forEach((spec, colIndex) => {
-        const tex = toTexture(drawWindowTile(spec), maxAniso);
-        const tile = new THREE.Mesh(
-          new THREE.PlaneGeometry(1, 1),
+        const chromeTex = toTexture(drawWindowChrome(spec), maxAniso);
+        const logTex = toTexture(drawLogTexture(spec), maxAniso);
+        logTex.wrapT = THREE.RepeatWrapping;
+        logTex.repeat.set(1, LOG_CANVAS.visible / LOG_CANVAS.h);
+        logTex.offset.y = ((spec.seed % 17) / 17) % 1;
+
+        const tileGroup = new THREE.Group();
+        const x = -gridW / 2 + tileW / 2 + colIndex * (tileW + TILE.gap);
+        const y = screenCenterY + gridH / 2 - tileH / 2 - rowIndex * (tileH + TILE.gap);
+        tileGroup.position.set(x, y, 0.072 + colIndex * 0.0006);
+
+        const chrome = new THREE.Mesh(
+          new THREE.PlaneGeometry(tileW, tileH),
           new THREE.MeshBasicMaterial({
-            map: tex,
+            map: chromeTex,
             transparent: true,
             depthWrite: false,
             toneMapped: false,
           }),
         );
-        tile.scale.set(tileW, tileH, 1);
-        const x = -gridW / 2 + tileW / 2 + colIndex * (tileW + TILE.gap);
-        const y = MONITOR.centerY + gridH / 2 - tileH / 2 - rowIndex * (tileH + TILE.gap);
-        tile.position.set(x, y, 0.088 + colIndex * 0.0004);
-        tile.renderOrder = 3;
-        tiles.push(tile);
-        group.add(tile);
+        chrome.renderOrder = 3;
+        tileGroup.add(chrome);
+
+        // 滚动日志：纹理只画一次，靠 offset.y 匀速滚动，零重绘开销
+        const logW = tileW * (440 / 480);
+        const logH = tileH * (LOG_CANVAS.visible / 416);
+        const log = new THREE.Mesh(
+          new THREE.PlaneGeometry(logW, logH),
+          new THREE.MeshBasicMaterial({ map: logTex, toneMapped: false }),
+        );
+        log.position.set(0, tileH * (2 / 416), 0.0012);
+        log.renderOrder = 4;
+        tileGroup.add(log);
+
+        const fade = new THREE.Mesh(
+          new THREE.PlaneGeometry(logW, logH),
+          new THREE.MeshBasicMaterial({
+            map: logFadeTex,
+            transparent: true,
+            depthWrite: false,
+            toneMapped: false,
+          }),
+        );
+        fade.position.set(0, tileH * (2 / 416), 0.0022);
+        fade.renderOrder = 5;
+        tileGroup.add(fade);
+
+        const dot = new THREE.Mesh(
+          new THREE.CircleGeometry(1, 16),
+          new THREE.MeshBasicMaterial({ color: 0xf26b4e, transparent: true, toneMapped: false }),
+        );
+        dot.scale.setScalar(0.016);
+        dot.position.set(tileW * 0.41, tileH * 0.4375, 0.003);
+        dot.renderOrder = 6;
+        tileGroup.add(dot);
+
+        tiles.push({ group: tileGroup, log: logTex, dot, spec });
+        group.add(tileGroup);
       });
     });
 
     scene.add(group);
-    return { group, screen, tiles };
+    return { group, screen, tiles, tileW, tileH };
   }
 
   const monitorL = buildMonitor(-1);
   const monitorR = buildMonitor(1);
+
+  // 屏幕在桌面上的柔光：让「亮着的屏幕」和木桌产生真实的光照关系
+  for (const side of [-1, 1] as const) {
+    const glow = new THREE.Mesh(
+      new THREE.PlaneGeometry(6.4, 3.4),
+      new THREE.MeshBasicMaterial({
+        map: glowTex,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        opacity: 0.55,
+        toneMapped: false,
+      }),
+    );
+    glow.rotation.x = -Math.PI / 2;
+    glow.position.set(side * MONITOR.x, 0.012, MONITOR.z + 1.15);
+    glow.renderOrder = 1;
+    scene.add(glow);
+  }
 
   /* MacBook */
   const mac = new THREE.Group();
@@ -827,10 +1379,29 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   macBase.receiveShadow = true;
   mac.add(macBase);
 
+  // 前唇接缝：铝合金机身的折边
+  const lip = new THREE.Mesh(
+    new RoundedBoxGeometry(MAC.width - 0.06, 0.026, 0.035, 3, 0.012),
+    silverDarkMat,
+  );
+  lip.position.set(0, MAC.baseH * 0.55, MAC.depth / 2 - 0.016);
+  mac.add(lip);
+
+  // 屏幕与机身之间的转轴
+  const hinge = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.055, 0.055, MAC.width * 0.84, 18),
+    silverDarkMat,
+  );
+  hinge.rotation.z = Math.PI / 2;
+  hinge.position.set(0, MAC.baseH + 0.015, -MAC.depth / 2 + 0.16);
+  hinge.castShadow = true;
+  mac.add(hinge);
+
+  const keyboardTex = toTexture(drawKeyboardTexture(), maxAniso);
   const keyboard = new THREE.Mesh(
     new THREE.PlaneGeometry(MAC.width - 0.32, MAC.depth - 0.36),
     new THREE.MeshStandardMaterial({
-      map: toTexture(drawKeyboardTexture(), maxAniso),
+      map: keyboardTex,
       roughness: 0.62,
       metalness: 0.3,
     }),
@@ -842,7 +1413,7 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
 
   // 屏幕盖（绕后沿铰链向后倾斜）
   const lid = new THREE.Group();
-  lid.position.set(0, MAC.baseH, -MAC.depth / 2 + 0.1);
+  lid.position.set(0, MAC.baseH, -MAC.depth / 2 + 0.16);
   lid.rotation.x = MAC.lidTilt;
   mac.add(lid);
 
@@ -870,8 +1441,41 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   macScreen.renderOrder = 2;
   lid.add(macScreen);
 
+  // 屏幕顶部的摄像头刘海
+  const notch = new THREE.Mesh(
+    new RoundedBoxGeometry(0.62, 0.085, 0.02, 3, 0.02),
+    new THREE.MeshStandardMaterial({ color: 0x0c0a08, roughness: 0.25, metalness: 0.1 }),
+  );
+  notch.position.set(0, MAC.lidH / 2 + 0.02 + MAC_SCREEN.height / 2 - 0.045, 0.072);
+  lid.add(notch);
+  const lens = new THREE.Mesh(
+    new THREE.CircleGeometry(0.016, 16),
+    new THREE.MeshBasicMaterial({ color: 0x1c2d3a, toneMapped: false }),
+  );
+  lens.position.set(0, notch.position.y, 0.083);
+  lid.add(lens);
+
+  // 笔记本屏幕洒在桌面上的暖光
+  const macGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.6, 2.8),
+    new THREE.MeshBasicMaterial({
+      map: glowTex,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      opacity: 0.42,
+      toneMapped: false,
+    }),
+  );
+  macGlow.rotation.x = -Math.PI / 2;
+  macGlow.position.set(0, 0.012, 3.35);
+  macGlow.renderOrder = 1;
+  scene.add(macGlow);
+
   /* 飞行窗口与提示 */
-  const terminalTex = toTexture(drawTerminalTexture(), maxAniso);
+  const [flyerCanvas, flyerCtx] = makeCanvas(1400, 844);
+  paintSession(flyerCtx, 1400, 844, 0.08, true);
+  const terminalTex = toTexture(flyerCanvas, maxAniso);
   const flyer = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial({
@@ -914,11 +1518,26 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   keycap.visible = false;
   scene.add(keycap);
 
+  const cursor = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.2, 0.27),
+    new THREE.MeshBasicMaterial({
+      map: toTexture(drawCursorTexture(), maxAniso),
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  cursor.renderOrder = 8;
+  cursor.visible = false;
+  scene.add(cursor);
+
   // 选中格：左副屏第二行中间
   const selectedTile = monitorL.tiles[4];
+  const selectedTileW = monitorL.tileW;
+  const selectedTileH = monitorL.tileH;
 
   scene.updateMatrixWorld(true);
-  const restPose = readPose(selectedTile);
+  const restPose = readPose(selectedTile.group);
   const landPose = readPose(macScreen);
   // 飞行窗口稍微浮在屏幕前，避免 z-fighting
   const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(landPose.quat);
@@ -934,6 +1553,23 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   let manual = false;
   let manualTime = 0;
   let elapsedOffset = 0;
+  let lastFlyerPaint = -1;
+  let lastKeyboardPaint = -1;
+  let keyboardAnimated = false;
+
+  /** 落地后键盘上「正在打字」的键位，让全屏会话看起来是活的。 */
+  function typingKeys(t: number): Set<string> {
+    const seq = 'claudecodefocuscontroller';
+    const keys = new Set<string>([seq[Math.floor(t * 6) % seq.length]]);
+    if (Math.floor(t * 2) % 3 === 0) keys.add('Shift');
+    if (Math.floor(t * 2) % 3 === 1) keys.add('Meta');
+    if (Math.floor(t * 1.4) % 4 === 0) keys.add('Enter');
+    if (Math.floor(t * 3) % 5 === 0) keys.add(' ');
+    return keys;
+  }
+
+  const rollAxis = new THREE.Vector3(0, 0, 1);
+  const rollQuat = new THREE.Quaternion();
 
   function applyPose(from: Pose, to: Pose, p: number, arc: number) {
     const e = easeInOutCubic(p);
@@ -941,6 +1577,8 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
     flyer.position.y += Math.sin(Math.PI * e) * arc;
     flyer.position.z += Math.sin(Math.PI * e) * arc * 0.55;
     flyer.quaternion.slerpQuaternions(from.quat, to.quat, e);
+    // 飞行中轻微侧倾，像一张被拎起来的纸片
+    flyer.quaternion.multiply(rollQuat.setFromAxisAngle(rollAxis, Math.sin(Math.PI * e) * 0.05));
     flyer.scale.set(lerp(from.scale.x, to.scale.x, e), lerp(from.scale.y, to.scale.y, e), 1);
   }
 
@@ -959,18 +1597,32 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
       const phase = t / phases.select[1];
       highlight.position.copy(restHighlightPos);
       highlight.quaternion.copy(restPose.quat);
-      highlight.scale.set(restPose.scale.x * 1.045, restPose.scale.y * 1.045, 1);
+      highlight.scale.set(selectedTileW * 1.05, selectedTileH * 1.05, 1);
       const pulse = 0.68 + 0.32 * Math.sin(phase * Math.PI * 2.4);
       (highlight.material as THREE.MeshBasicMaterial).opacity = pulse;
       // 被选中的窗口轻微呼吸，明确「就是这一格」
-      const breathe = 1 + 0.022 * (0.5 + 0.5 * Math.sin(phase * Math.PI * 2.4));
-      selectedTile.scale.set(restPose.scale.x * breathe, restPose.scale.y * breathe, 1);
+      const breathe = 1 + 0.018 * (0.5 + 0.5 * Math.sin(phase * Math.PI * 2.4));
+      selectedTile.group.scale.set(breathe, breathe, 1);
+
+      // 指针从格子右下角滑到窗口中心，点一下完成选择
+      const approach = easeOutCubic(clamp01(phase / 0.72));
+      const local = new THREE.Vector3(
+        selectedTileW * (0.62 * (1 - approach) + 0.02),
+        -selectedTileH * (0.55 * (1 - approach) - 0.02),
+        0.02,
+      );
+      cursor.visible = true;
+      cursor.position.copy(restPose.pos).add(local.applyQuaternion(restPose.quat));
+      cursor.quaternion.copy(restPose.quat);
+      const click = phase > 0.8 ? Math.sin(((phase - 0.8) / 0.2) * Math.PI) : 0;
+      cursor.scale.setScalar(1 - click * 0.18);
     } else {
-      selectedTile.scale.set(restPose.scale.x, restPose.scale.y, 1);
+      selectedTile.group.scale.set(1, 1, 1);
+      cursor.visible = false;
     }
 
     // 飞行窗口与占位格
-    selectedTile.visible = !flyerFlying && !landed;
+    selectedTile.group.visible = !flyerFlying && !landed;
     flyer.visible = flyerFlying || landed;
 
     if (t >= phases.fly[0] && t < phases.fly[1]) {
@@ -979,7 +1631,10 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
     } else if (landed) {
       flyer.position.copy(landPose.pos);
       flyer.quaternion.copy(landPose.quat);
-      flyer.scale.set(landPose.scale.x, landPose.scale.y, 1);
+      // 刚落地时有一个很小的「回弹落定」
+      const settle = clamp01((t - phases.fly[1]) / 0.18);
+      const bounce = 1 + Math.sin(Math.PI * settle) * 0.022;
+      flyer.scale.set(landPose.scale.x * bounce, landPose.scale.y * bounce, 1);
     } else if (t >= phases.back[0] && t < phases.back[1]) {
       const p = clamp01((t - phases.back[0]) / (phases.back[1] - phases.back[0]));
       applyPose(landPose, restPose, easeInOutCubic(p), 1.65);
@@ -999,6 +1654,46 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
       (keycap.material as THREE.MeshBasicMaterial).opacity = landed ? 1 : 1 - clamp01((t - phases.back[0]) / 0.25);
     }
 
+    // 平铺窗口：日志匀速滚动 + working 状态点呼吸
+    for (const tile of [...monitorL.tiles, ...monitorR.tiles]) {
+      const base = (tile.spec.seed % 17) / 17;
+      tile.log.offset.y = (base + t * tile.spec.speed) % 1;
+      (tile.dot.material as THREE.MeshBasicMaterial).opacity =
+        0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * 2.1 + tile.spec.seed * 0.37));
+    }
+
+    // 全屏会话按时间回放：打字、流式回答、工具调用
+    if (flyer.visible && Math.abs(t - lastFlyerPaint) > 0.085) {
+      const progress = clamp01(
+        (t - phases.fly[0] + 0.75) / (phases.hold[1] - phases.fly[0] + 0.75),
+      );
+      paintSession(flyerCtx, 1400, 844, progress, true);
+      terminalTex.needsUpdate = true;
+      lastFlyerPaint = t;
+    }
+
+    // 落地期间键盘按键跟着会话走，像是用户正在交互
+    if (landed) {
+      if (Math.abs(t - lastKeyboardPaint) > 0.14) {
+        keyboardTex.image = drawKeyboardTexture(typingKeys(t));
+        keyboardTex.needsUpdate = true;
+        lastKeyboardPaint = t;
+        keyboardAnimated = true;
+      }
+    } else if (keyboardAnimated) {
+      keyboardTex.image = drawKeyboardTexture();
+      keyboardTex.needsUpdate = true;
+      keyboardAnimated = false;
+    }
+
+    // 极轻微的镜头呼吸，让静止画面也有纵深感
+    camera.position.set(
+      cameraBase.x + Math.sin(t * 0.21) * 0.055,
+      cameraBase.y + Math.sin(t * 0.16) * 0.03,
+      cameraBase.z,
+    );
+    camera.lookAt(lookTarget);
+
     renderer.render(scene, camera);
   }
 
@@ -1010,13 +1705,14 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
     camera.aspect = aspect;
 
     const vFov = THREE.MathUtils.degToRad(camera.fov);
-    const halfW = DESK.width / 2 - 0.1;
-    const halfH = 3.3;
+    const halfW = DESK.width / 2 - 0.2;
+    const halfH = 3.85;
     const distForWidth = halfW / (Math.tan(vFov / 2) * aspect);
     const distForHeight = halfH / Math.tan(vFov / 2);
     const dist = Math.max(distForWidth, distForHeight) * 1.02;
 
-    camera.position.set(0, 5.2, dist);
+    cameraBase.set(0, 5.85, dist);
+    camera.position.copy(cameraBase);
     camera.lookAt(lookTarget);
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
@@ -1074,13 +1770,19 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
     stop();
     observer.disconnect();
     intersection.disconnect();
+    const textures = new Set<THREE.Texture>();
     scene.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (mesh.geometry) mesh.geometry.dispose();
       const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
-      if (Array.isArray(material)) material.forEach((m) => m.dispose());
-      else if (material) material.dispose();
+      const mats = Array.isArray(material) ? material : material ? [material] : [];
+      mats.forEach((m) => {
+        const map = (m as THREE.MeshBasicMaterial).map;
+        if (map) textures.add(map);
+        m.dispose();
+      });
     });
+    textures.forEach((tex) => tex.dispose());
     envTex.dispose();
     pmrem.dispose();
     renderer.dispose();
