@@ -908,6 +908,61 @@ function drawHighlightTexture(): HTMLCanvasElement {
   return canvas;
 }
 
+/** 马克杯杯身的竖向釉面渐变。 */
+function drawMugTexture(): HTMLCanvasElement {
+  const W = 512;
+  const H = 256;
+  const [canvas, ctx] = makeCanvas(W, H);
+  const g = ctx.createLinearGradient(0, 0, W, 0);
+  g.addColorStop(0, '#f3ece0');
+  g.addColorStop(0.25, '#fffdf8');
+  g.addColorStop(0.55, '#efe6d6');
+  g.addColorStop(0.8, '#fbf6ec');
+  g.addColorStop(1, '#eee4d3');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // 杯口一圈暖色内壁
+  ctx.fillStyle = 'rgba(120, 88, 60, 0.14)';
+  ctx.fillRect(0, 0, W, 18);
+  // 杯身底部的细微投影
+  ctx.fillStyle = 'rgba(120, 88, 60, 0.1)';
+  ctx.fillRect(0, H - 22, W, 22);
+  return canvas;
+}
+
+/** 便签本的封面。 */
+function drawNotebookTexture(): HTMLCanvasElement {
+  const W = 512;
+  const H = 384;
+  const [canvas, ctx] = makeCanvas(W, H);
+  ctx.fillStyle = '#e8644c';
+  ctx.fillRect(0, 0, W, H);
+
+  // 布纹质感
+  for (let i = 0; i < 260; i++) {
+    const x = (i * 97) % W;
+    const y = (i * 61) % H;
+    ctx.fillStyle = i % 3 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+  // 书脊
+  ctx.fillStyle = 'rgba(60, 20, 12, 0.22)';
+  ctx.fillRect(0, 0, 26, H);
+  // 中央压印标记
+  ctx.strokeStyle = 'rgba(255, 246, 232, 0.24)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(W / 2, H / 2, 92, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255, 246, 232, 0.5)';
+  ctx.font = `600 30px ${SANS}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('VIBE', W / 2, H / 2 + 2);
+  return canvas;
+}
+
 /** 屏幕投在桌面上的柔光。 */
 function drawScreenGlowTexture(): HTMLCanvasElement {
   const W = 256;
@@ -1085,10 +1140,11 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   scene.add(rim);
 
   /* 材质 */
-  const deskMat = new THREE.MeshStandardMaterial({ color: 0xe6d1ae, roughness: 0.82, metalness: 0.05 });
+  const deskMat = new THREE.MeshStandardMaterial({ color: 0xc9ab7f, roughness: 0.86, metalness: 0.03 });
   const deskTopMat = new THREE.MeshStandardMaterial({
     map: toTexture(drawDeskTexture(), maxAniso),
-    roughness: 0.72,
+    color: 0xecdcc0,
+    roughness: 0.74,
     metalness: 0.04,
   });
   const bezelMat = new THREE.MeshStandardMaterial({ color: 0x25211d, roughness: 0.48, metalness: 0.4 });
@@ -1454,6 +1510,80 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   );
   lens.position.set(0, notch.position.y, 0.083);
   lid.add(lens);
+
+  // 桌面道具：马克杯
+  const mugGroup = new THREE.Group();
+  mugGroup.position.set(-5.75, 0, 1.5);
+  scene.add(mugGroup);
+  const mugBody = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.26, 0.24, 0.42, 32, 1, true),
+    new THREE.MeshStandardMaterial({
+      map: toTexture(drawMugTexture(), maxAniso),
+      roughness: 0.28,
+      metalness: 0.05,
+      side: THREE.DoubleSide,
+    }),
+  );
+  mugBody.position.y = 0.21;
+  mugBody.castShadow = true;
+  mugGroup.add(mugBody);
+  const mugInset = new THREE.Mesh(
+    new THREE.CircleGeometry(0.245, 32),
+    new THREE.MeshStandardMaterial({ color: 0xdccdb8, roughness: 0.5 }),
+  );
+  mugInset.rotation.x = -Math.PI / 2;
+  mugInset.position.y = 0.36;
+  mugGroup.add(mugInset);
+  const mugCoffee = new THREE.Mesh(
+    new THREE.CircleGeometry(0.235, 32),
+    new THREE.MeshStandardMaterial({ color: 0x4a2f1d, roughness: 0.22, metalness: 0.1 }),
+  );
+  mugCoffee.rotation.x = -Math.PI / 2;
+  mugCoffee.position.y = 0.375;
+  mugGroup.add(mugCoffee);
+  const handle = new THREE.Mesh(
+    new THREE.TorusGeometry(0.15, 0.036, 12, 24, Math.PI * 1.35),
+    new THREE.MeshStandardMaterial({ color: 0xf6f0e5, roughness: 0.3, metalness: 0.05 }),
+  );
+  handle.position.set(0.27, 0.23, 0);
+  handle.rotation.z = -Math.PI * 0.38;
+  handle.castShadow = true;
+  mugGroup.add(handle);
+
+  // 桌面道具：一本便签本
+  const notes = new THREE.Mesh(
+    new RoundedBoxGeometry(1.05, 0.075, 0.78, 3, 0.02),
+    new THREE.MeshStandardMaterial({
+      map: toTexture(drawNotebookTexture(), maxAniso),
+      roughness: 0.72,
+      metalness: 0.02,
+    }),
+  );
+  notes.position.set(5.9, 0.04, 1.45);
+  notes.rotation.y = -0.22;
+  notes.castShadow = true;
+  notes.receiveShadow = true;
+  scene.add(notes);
+
+  // 便签本上的一支笔
+  const pen = new THREE.Group();
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.022, 0.022, 0.62, 12),
+    new THREE.MeshStandardMaterial({ color: 0x2c2824, roughness: 0.35, metalness: 0.45 }),
+  );
+  barrel.rotation.z = Math.PI / 2;
+  barrel.castShadow = true;
+  pen.add(barrel);
+  const cap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.028, 0.028, 0.16, 12),
+    new THREE.MeshStandardMaterial({ color: 0xe8644c, roughness: 0.3, metalness: 0.3 }),
+  );
+  cap.rotation.z = Math.PI / 2;
+  cap.position.x = -0.38;
+  pen.add(cap);
+  pen.position.set(5.72, 0.1, 1.27);
+  pen.rotation.y = 0.28;
+  scene.add(pen);
 
   // 笔记本屏幕洒在桌面上的暖光
   const macGlow = new THREE.Mesh(
