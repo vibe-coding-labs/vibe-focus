@@ -95,8 +95,17 @@ const notes = [];
     [/THREE\.RepeatWrapping/, '平铺窗口日志循环滚动'],
     [/tile\.log\.offset\.y\s*=/, '日志纹理会随时间滚动'],
     [/function drawKeyboardTexture/, 'MacBook 键盘/触控板贴图'],
-    [/function typingKeys/, '落地后键盘按键动画'],
+    [/function keyboardKeys/, '键盘高亮与屏幕交互同步'],
+    [/function movePose/, '窗口搬家的位置/缩放曲线'],
     [/webglcontextrestored/, 'WebGL 上下文恢复重绘'],
+    // 2026-12-08 起：键盘高亮必须和 CLI 输入框的真实打字节奏同源
+    [/const typed = CLI_TYPED;/, '键盘高亮读取真实待敲指令'],
+    [/qPress/, '⌃Q 键盘高亮与键帽按下同拍'],
+    // 桌面细节（二次元程序员场景）
+    [/function drawNeonTexture/, '桌面霓虹灯牌贴图'],
+    [/function drawStickerTexture/, '桌面品牌贴纸'],
+    [/const catEarMat/, '猫耳耳机'],
+    [/const clockHand/, '桌面小闹钟'],
   ];
   for (const [re, label] of required) {
     if (!re.test(scene)) failures.push(`heroScene.ts 缺少${label}`);
