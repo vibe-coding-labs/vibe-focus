@@ -88,7 +88,7 @@ const notes = [];
     [/prefers-reduced-motion/, 'reduced-motion 静态帧'],
     [/cols:\s*3/, '外接屏 3 列平铺'],
     [/rows:\s*2/, '外接屏 2 行平铺'],
-    [/function drawMacScreenTexture/, 'MacBook 全屏窗口贴图'],
+    [/function drawMacScreenTexture/, 'MacBook 桌面（菜单栏 + Dock + 待命终端）贴图'],
     [/function paintSession/, '全屏 Claude Code 会话绘制'],
     [/function drawBrandTexture/, '显示器品牌铭牌'],
     [/function drawCursorTexture/, '点选窗口的鼠标指针'],
@@ -101,11 +101,15 @@ const notes = [];
     // 2026-12-08 起：键盘高亮必须和 CLI 输入框的真实打字节奏同源
     [/const typed = CLI_TYPED;/, '键盘高亮读取真实待敲指令'],
     [/qPress/, '⌃Q 键盘高亮与键帽按下同拍'],
-    // 桌面细节（二次元程序员场景）
-    [/function drawNeonTexture/, '桌面霓虹灯牌贴图'],
-    [/function drawStickerTexture/, '桌面品牌贴纸'],
-    [/const catEarMat/, '猫耳耳机'],
-    [/const clockHand/, '桌面小闹钟'],
+    // 键盘高亮读「屏幕上已经画出来的那一帧进度」，而不是再按理论时间推，
+    // 否则纹理重绘节流时手指会比屏幕快半拍。
+    [/lastPaintProgress/, '键盘高亮跟随屏幕上已绘制的打字进度'],
+    // 程序坞只属于 MacBook 主屏；外接屏各自的桌面不画 Dock。
+    [/const dockW/, 'MacBook 屏幕上的程序坞'],
+    [/const MAC_WINDOW = \{/, 'Mac 桌面里终端窗口的落点（窗口落在这里而不是铺满整屏）'],
+    // 桌面只留程序员真正会放的东西（杯子 / 本子 / 绿植），别再摆装饰小物。
+    [/\bconst mugGroup\b/, '桌面马克杯'],
+    [/\bconst plant\b/, '桌面绿植'],
   ];
   for (const [re, label] of required) {
     if (!re.test(scene)) failures.push(`heroScene.ts 缺少${label}`);
@@ -119,6 +123,36 @@ const notes = [];
   }
   if (!/cycle:\s*11\.6/.test(scene)) {
     failures.push('heroScene.ts 循环时长应为 11.6s（与门禁约定一致）');
+  }
+
+  // 2×3 要像一整块窗口网格，而不是六张各占一格的卡片：缝隙必须很细。
+  {
+    const gap = Number(/const TILE = \{[^}]*gap:\s*([\d.]+)/.exec(scene)?.[1]);
+    const marginX = Number(/const TILE = \{[^}]*marginX:\s*([\d.]+)/.exec(scene)?.[1]);
+    if (!(gap <= 0.02)) failures.push(`外接屏平铺缝隙 gap=${gap} 太大（应 ≤0.02，2×3 要紧凑）`);
+    if (!(marginX <= 0.05)) failures.push(`外接屏左右边距 marginX=${marginX} 太大（应 ≤0.05）`);
+  }
+
+  // 程序坞只在主屏：外接屏的 drawDesktopTexture 里出现 dockW 就是又画回去了。
+  {
+    const body = /function drawDesktopTexture[\s\S]*?\n\}/.exec(scene)?.[0] ?? '';
+    if (/dockW|dockX/.test(body)) {
+      failures.push('drawDesktopTexture 又在画 Dock 了——程序坞只应在 MacBook 屏幕上');
+    }
+  }
+
+  // 窗口落点必须缩进 Mac 终端窗口矩形，四周留出壁纸和 Dock。
+  {
+    if (!/MAC_WINDOW\.w \/ 1400/.test(scene) || !/MAC_WINDOW\.h \/ 844/.test(scene)) {
+      failures.push('窗口落点没有按 MAC_WINDOW 缩放进 Mac 桌面的终端窗口（会盖住 Dock）');
+    }
+  }
+
+  // 键盘只在窗口落地后才亮：飞行途中屏幕还显示旧画面，亮键必然对不上。
+  {
+    if (!/if \(landed\) \{\s*\n\s*const pressed = keyboardKeys/.test(scene)) {
+      failures.push('键盘高亮没有绑定 landed（飞行途中就亮键会与屏幕对不上）');
+    }
   }
   notes.push('场景结构 / 时间轴 / 2×3 平铺检查');
 }

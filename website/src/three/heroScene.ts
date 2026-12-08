@@ -61,7 +61,6 @@ const MONO =
 
 const INK = '#3a2e25';
 const CORAL = '#e64a33';
-const CORAL_SOFT = '#f26b4e';
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, C2D] {
   const canvas = document.createElement('canvas');
@@ -231,54 +230,59 @@ function drawLogTexture(spec: TileSpec): HTMLCanvasElement {
 function drawWindowChrome(spec: TileSpec): HTMLCanvasElement {
   const W = 480;
   const H = 416;
+  // 窗口本体几乎铺满整块纹理，只留 4px 放投影。原来留了 8px，
+  // 叠在格子之间的缝上会显得每扇窗都「缩」了一圈、整块屏松垮。
+  const E = 4;
+  const BAR = 36;
+  const FOOT = 34;
   const [canvas, ctx] = makeCanvas(W, H);
 
   // 阴影 + 窗口底板
   ctx.save();
   ctx.shadowColor = 'rgba(10, 7, 4, 0.55)';
-  ctx.shadowBlur = 18;
-  ctx.shadowOffsetY = 8;
-  roundRect(ctx, 8, 6, W - 16, H - 12, 16);
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 4;
+  roundRect(ctx, E + 1, E + 1, W - E * 2, H - E * 2, 12);
   ctx.fillStyle = '#1c1814';
   ctx.fill();
   ctx.restore();
 
-  roundRect(ctx, 8, 6, W - 16, H - 12, 16);
+  roundRect(ctx, E, E, W - E * 2, H - E * 2, 12);
   ctx.save();
   ctx.clip();
 
   // 标题栏
   ctx.fillStyle = '#28221c';
-  ctx.fillRect(8, 6, W - 16, 40);
-  drawTrafficLights(ctx, 30, 26, 6);
+  ctx.fillRect(E, E, W - E * 2, BAR);
+  drawTrafficLights(ctx, E + 20, E + BAR / 2, 5.5);
   ctx.fillStyle = 'rgba(255, 246, 232, 0.7)';
   ctx.font = `600 15px ${SANS}`;
   ctx.textAlign = 'center';
-  ctx.fillText(spec.title, W / 2, 31.5);
+  ctx.fillText(spec.title, W / 2, E + BAR / 2 + 5);
   ctx.textAlign = 'left';
   // 右侧的工作状态点（呼吸动画由场景里的独立小面片负责）
   ctx.fillStyle = 'rgba(255,246,232,0.34)';
   ctx.font = `500 13px ${SANS}`;
   ctx.textAlign = 'right';
-  ctx.fillText('working', W - 34, 31);
+  ctx.fillText('working', W - E - 18, E + BAR / 2 + 4);
   ctx.textAlign = 'left';
 
   // 正文底色
   ctx.fillStyle = '#17130f';
-  ctx.fillRect(8, 46, W - 16, H - 96);
+  ctx.fillRect(E, E + BAR, W - E * 2, H - E * 2 - BAR - FOOT);
 
   // 底部状态栏
   ctx.fillStyle = '#221c17';
-  ctx.fillRect(8, H - 50, W - 16, 38);
+  ctx.fillRect(E, H - E - FOOT, W - E * 2, FOOT);
   ctx.fillStyle = 'rgba(255,246,232,0.42)';
   ctx.font = `500 12px ${SANS}`;
-  ctx.fillText('Claude Code', 24, H - 27);
+  ctx.fillText('Claude Code', E + 16, H - E - 12);
   ctx.fillStyle = 'rgba(255,246,232,0.3)';
-  ctx.fillText('main', 116, H - 27);
+  ctx.fillText('main', E + 108, H - E - 12);
   ctx.fillStyle = 'rgba(242,107,78,0.85)';
   ctx.font = `600 12px ${SANS}`;
   ctx.textAlign = 'right';
-  ctx.fillText('⌃Q', W - 24, H - 27);
+  ctx.fillText('⌃Q', W - E - 16, H - E - 12);
   ctx.textAlign = 'left';
 
   ctx.restore();
@@ -300,7 +304,10 @@ function drawLogFadeTexture(): HTMLCanvasElement {
   return canvas;
 }
 
-/** 外接显示器的桌面底图：壁纸 + 菜单栏 + 放在底部的 Dock。 */
+/**
+ * 外接显示器的桌面底图：壁纸 + 菜单栏。
+ * 不画 Dock——macOS 的程序坞跟主屏走，这里画了反而一眼假。
+ */
 function drawDesktopTexture(seed: number): HTMLCanvasElement {
   const W = 1200;
   const H = 700;
@@ -364,41 +371,271 @@ function drawDesktopTexture(seed: number): HTMLCanvasElement {
   ctx.fillText('周四 23:50', W - 22, 18);
   ctx.textAlign = 'left';
 
-  // Dock：底部居中的圆角带，图标是小圆角块 + 一两点颜色
-  const dockW = 380;
-  const dockX = (W - dockW) / 2;
-  ctx.fillStyle = 'rgba(255, 253, 248, 0.16)';
-  roundRect(ctx, dockX, H - 56, dockW, 44, 14);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  const dockIcons = ['#69c27a', '#7fb3ff', '#f2b64a', '#f26b4e', '#b48ae6', '#8fce7a', '#5fd0ff', '#d9c9ae'];
-  dockIcons.forEach((color, i) => {
-    const ix = dockX + 20 + i * 44;
-    roundRect(ctx, ix, H - 50, 34, 32, 8);
-    ctx.fillStyle = 'rgba(20, 16, 26, 0.55)';
-    ctx.fill();
-    ctx.fillStyle = color;
-    roundRect(ctx, ix + 6, H - 44, 22, 20, 5);
-    ctx.fill();
-  });
+  // Dock 不画在这里：macOS 的程序坞只在主屏（这台 MacBook）上，
+  // 外接屏再画一条会让人一眼看出「系统是假的」。底部只留壁纸，
+  // 平铺的终端窗口可以一直铺到屏幕下沿。
 
   return canvas;
 }
 
 /**
- * MacBook 自己的屏幕：闲置态（启动完、上一轮历史铺满、还没开始敲字），
- * 等着窗口飞过来。这个进度同时是飞行窗口回放的起点——两边必须用同一个
- * 常量，否则窗口飞出去的瞬间终端内容会「跳一下」。
+ * MacBook 自己的屏幕：macOS 桌面（菜单栏 + Dock）+ 一块待命中的终端窗口。
+ * 飞过来的窗口会落在这块终端窗口的位置上，Dock 和壁纸始终留在四周。
+ * 这个进度同时是飞行窗口回放的起点——两边必须用同一个常量，否则窗口
+ * 飞出去的瞬间终端内容会「跳一下」。
  */
 const MAC_IDLE_PROGRESS = 0.22;
+
+/** 终端窗口在 MacBook 屏幕纹理里的落点（像素，1400×844）。 */
+const MAC_WINDOW = { x: 111, y: 44, w: 1178, h: 710 };
 
 function drawMacScreenTexture(): HTMLCanvasElement {
   const W = 1400;
   const H = 844;
   const [canvas, ctx] = makeCanvas(W, H);
-  paintSession(ctx, W, H, MAC_IDLE_PROGRESS, true);
+
+  // ---------------- 壁纸 ----------------
+  const grad = ctx.createLinearGradient(0, 0, W * 0.3, H);
+  grad.addColorStop(0, '#141118');
+  grad.addColorStop(0.55, '#241b1c');
+  grad.addColorStop(1, '#3a2721');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // 两团很柔的环境光：左上偏冷、右下偏暖，桌面才不是一块死板渐变
+  const glow = (x: number, y: number, r: number, color: string) => {
+    const g = ctx.createRadialGradient(x, y, 4, x, y, r);
+    g.addColorStop(0, color);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  glow(W * 0.16, H * 0.18, W * 0.55, 'rgba(96, 132, 255, 0.2)');
+  glow(W * 0.86, H * 0.82, W * 0.5, 'rgba(242, 107, 78, 0.2)');
+  glow(W * 0.5, H * 0.55, W * 0.42, 'rgba(160, 120, 255, 0.08)');
+
+  // ---------------- 菜单栏 ----------------
+  ctx.fillStyle = 'rgba(12, 10, 12, 0.42)';
+  ctx.fillRect(0, 0, W, 30);
+  // 苹果标记（剪影）：圆 + 一片叶子，缩到首屏大小也还是一颗苹果
+  ctx.fillStyle = 'rgba(255, 246, 232, 0.9)';
+  ctx.beginPath();
+  ctx.arc(24, 17, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(27.5, 10, 3, 1.5, -0.55, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(255, 246, 232, 0.92)';
+  ctx.font = `600 13px ${SANS}`;
+  ctx.fillText('claude', 38, 20);
+  let mx = 100;
+  ['文件', '编辑', '显示', '窗口', '帮助'].forEach((label) => {
+    ctx.fillStyle = 'rgba(255, 246, 232, 0.72)';
+    ctx.font = `500 13px ${SANS}`;
+    ctx.fillText(label, mx, 20);
+    mx += ctx.measureText(label).width + 20;
+  });
+
+  // 右侧：wifi + 电池 + 时间
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(255, 246, 232, 0.85)';
+  ctx.font = `500 13px ${SANS}`;
+  ctx.fillText('周四 23:50', W - 24, 20);
+  ctx.textAlign = 'left';
+
+  const bx = W - 24 - 78 - 34;
+  roundRect(ctx, bx, 9, 24, 12, 3);
+  ctx.strokeStyle = 'rgba(255, 246, 232, 0.55)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  roundRect(ctx, bx + 2.5, 11.5, 15, 7, 2);
+  ctx.fillStyle = 'rgba(255, 246, 232, 0.78)';
+  ctx.fill();
+
+  const wx = bx - 22;
+  ctx.strokeStyle = 'rgba(255, 246, 232, 0.7)';
+  ctx.lineWidth = 1.6;
+  [4.5, 8, 11.5].forEach((r) => {
+    ctx.beginPath();
+    ctx.arc(wx, 23, r, -Math.PI * 0.78, -Math.PI * 0.22);
+    ctx.stroke();
+  });
+  ctx.beginPath();
+  ctx.arc(wx, 22, 1.5, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 246, 232, 0.8)';
+  ctx.fill();
+
+  // ---------------- Dock ----------------
+  // 程序坞只属于这台 MacBook：外接屏上不再画第二条。
+  const dockW = 480;
+  const dockH = 64;
+  const dockX = (W - dockW) / 2;
+  const dockY = H - dockH - 14;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+  ctx.shadowBlur = 20;
+  ctx.shadowOffsetY = 7;
+  roundRect(ctx, dockX, dockY, dockW, dockH, 18);
+  ctx.fillStyle = 'rgba(255, 253, 248, 0.17)';
+  ctx.fill();
+  ctx.restore();
+  roundRect(ctx, dockX, dockY, dockW, dockH, 18);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  const iconS = 44;
+  const pitch = 52;
+  const iconX0 = dockX + (dockW - (7 * pitch + iconS)) / 2;
+  const iconY = dockY + 10;
+  const tile = (i: number, color: string) => {
+    const x = iconX0 + i * pitch;
+    roundRect(ctx, x, iconY, iconS, iconS, 10);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.save();
+    roundRect(ctx, x, iconY, iconS, iconS, 10);
+    ctx.clip();
+    return x;
+  };
+
+  // Finder：左蓝右白的笑脸
+  {
+    const x = tile(0, '#f2f6ff');
+    ctx.fillStyle = '#3d8bff';
+    ctx.fillRect(x, iconY, iconS / 2, iconS);
+    ctx.fillStyle = '#1d2b45';
+    ctx.fillRect(x + 11, iconY + 14, 2, 16);
+    ctx.fillRect(x + 30, iconY + 14, 2, 16);
+    ctx.beginPath();
+    ctx.arc(x + 22, iconY + 24, 13, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.strokeStyle = '#1d2b45';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.restore();
+  }
+  // 终端
+  {
+    const x = tile(1, '#1c1c1f');
+    ctx.fillStyle = '#e8e4da';
+    ctx.font = `700 18px ${MONO}`;
+    ctx.fillText('>', x + 10, iconY + 28);
+    ctx.fillRect(x + 20, iconY + 25, 12, 2.5);
+    ctx.restore();
+  }
+  // 代码编辑器
+  {
+    const x = tile(2, '#2f8bd6');
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.font = `700 16px ${MONO}`;
+    ctx.fillText('</>', x + 6, iconY + 28);
+    ctx.restore();
+  }
+  // 浏览器：指南针
+  {
+    const x = tile(3, '#f4f8ff');
+    ctx.beginPath();
+    ctx.arc(x + iconS / 2, iconY + iconS / 2, 16, 0, Math.PI * 2);
+    ctx.strokeStyle = '#3d8bff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#e64a33';
+    ctx.beginPath();
+    ctx.moveTo(x + 14, iconY + 31);
+    ctx.lineTo(x + 31, iconY + 13);
+    ctx.lineTo(x + 26, iconY + 28);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  // 信息：绿色气泡
+  {
+    const x = tile(4, '#4cd964');
+    roundRect(ctx, x + 9, iconY + 11, 26, 20, 8);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x + 14, iconY + 30);
+    ctx.lineTo(x + 13, iconY + 37);
+    ctx.lineTo(x + 21, iconY + 30);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  // 音乐
+  {
+    const x = tile(5, '#ff5f7a');
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(x + 17, iconY + 32, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(x + 21, iconY + 12, 2.5, 20);
+    ctx.beginPath();
+    ctx.moveTo(x + 21, iconY + 12);
+    ctx.lineTo(x + 33, iconY + 10);
+    ctx.lineTo(x + 33, iconY + 16);
+    ctx.lineTo(x + 21, iconY + 18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  // 日历
+  {
+    const x = tile(6, '#ffffff');
+    ctx.fillStyle = '#e64a33';
+    ctx.fillRect(x, iconY, iconS, 10);
+    ctx.fillStyle = '#222';
+    ctx.font = `700 20px ${SANS}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('8', x + iconS / 2, iconY + 34);
+    ctx.textAlign = 'left';
+    ctx.restore();
+  }
+  // 设置：齿轮（圆环 + 六个齿）
+  {
+    const x = tile(7, '#b8bcc4');
+    const cx = x + iconS / 2;
+    const cy = iconY + iconS / 2;
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      ctx.save();
+      ctx.translate(cx + Math.cos(a) * 12, cy + Math.sin(a) * 12);
+      ctx.rotate(a);
+      ctx.fillRect(-3, -2.5, 6, 5);
+      ctx.restore();
+    }
+    ctx.beginPath();
+    ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#b8bcc4';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 运行中的 App：Dock 下沿的小圆点
+  for (const i of [0, 1, 2]) {
+    ctx.beginPath();
+    ctx.arc(iconX0 + i * pitch + iconS / 2, dockY + dockH - 6, 2.4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 246, 232, 0.75)';
+    ctx.fill();
+  }
+
+  // ---------------- 待命中的终端窗口 ----------------
+  // 单独画到一张透明画布上，再贴进桌面：paintSession 的 clearRect 不会
+  // 把壁纸/菜单栏一起擦掉。
+  const [termCanvas, termCtx] = makeCanvas(W, H);
+  paintSession(termCtx, W, H, MAC_IDLE_PROGRESS, true);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+  ctx.shadowBlur = 26;
+  ctx.shadowOffsetY = 10;
+  ctx.drawImage(termCanvas, MAC_WINDOW.x, MAC_WINDOW.y, MAC_WINDOW.w, MAC_WINDOW.h);
+  ctx.restore();
+
   return canvas;
 }
 
@@ -1099,136 +1336,6 @@ function drawNotebookTexture(): HTMLCanvasElement {
   return canvas;
 }
 
-/** 贴在笔记本上的一张小便签：淡黄纸 + 一行手写待办 + 翘起的边。 */
-function drawMiniNoteTexture(): HTMLCanvasElement {
-  const W = 256;
-  const H = 256;
-  const [canvas, ctx] = makeCanvas(W, H);
-  ctx.clearRect(0, 0, W, H);
-
-  ctx.save();
-  ctx.shadowColor = 'rgba(60, 44, 26, 0.3)';
-  ctx.shadowBlur = 8;
-  ctx.shadowOffsetY = 3;
-  // 微微翘起的右下角
-  ctx.beginPath();
-  ctx.moveTo(16, 20);
-  ctx.lineTo(234, 14);
-  ctx.lineTo(240, 206);
-  ctx.lineTo(190, 238);
-  ctx.lineTo(14, 242);
-  ctx.closePath();
-  ctx.fillStyle = '#fff0a8';
-  ctx.fill();
-  ctx.restore();
-
-  // 翘角阴影
-  ctx.beginPath();
-  ctx.moveTo(190, 238);
-  ctx.lineTo(240, 206);
-  ctx.lineTo(196, 202);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(150, 118, 52, 0.3)';
-  ctx.fill();
-
-  ctx.fillStyle = 'rgba(50, 38, 28, 0.9)';
-  ctx.font = `700 52px ${SANS}`;
-  ctx.fillText('ctrl+q', 34, 100);
-  ctx.fillText('= 回家', 34, 160);
-  ctx.fillStyle = 'rgba(50, 38, 28, 0.6)';
-  ctx.font = `600 30px ${MONO}`;
-  ctx.fillText('- today', 34, 214);
-  return canvas;
-}
-
-/**
- * 霓虹灯牌：深色板 + 发光的「FOCUS」手写体和一圈灯管。
- * 用加色混合的发光字，比一块纯色方块更像真的亚克力灯牌。
- */
-function drawNeonTexture(): HTMLCanvasElement {
-  const W = 512;
-  const H = 200;
-  const [canvas, ctx] = makeCanvas(W, H);
-  ctx.clearRect(0, 0, W, H);
-
-  // 亚克力背板
-  roundRect(ctx, 6, 6, W - 12, H - 12, 30);
-  ctx.fillStyle = 'rgba(24, 18, 32, 0.92)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  // 灯管圆环
-  ctx.save();
-  ctx.shadowColor = 'rgba(255, 122, 200, 0.95)';
-  ctx.shadowBlur = 26;
-  roundRect(ctx, 20, 20, W - 40, H - 40, 22);
-  ctx.strokeStyle = 'rgba(255, 150, 214, 0.95)';
-  ctx.lineWidth = 5;
-  ctx.stroke();
-  ctx.restore();
-
-  // 发光手写体
-  ctx.save();
-  ctx.shadowColor = 'rgba(95, 208, 255, 0.95)';
-  ctx.shadowBlur = 30;
-  ctx.fillStyle = '#eaf7ff';
-  ctx.font = `700 74px ${SANS}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('FOCUS', W / 2, H / 2 - 6);
-  ctx.restore();
-
-  ctx.fillStyle = 'rgba(255, 200, 235, 0.85)';
-  ctx.font = `600 20px ${SANS}`;
-  ctx.textAlign = 'center';
-  ctx.fillText('keep your eyes here', W / 2, H / 2 + 52);
-  return canvas;
-}
-
-/** 一张「V」品牌贴纸：白底圆角 + 珊瑚红斜线 + 一点磨损边。 */
-function drawStickerTexture(): HTMLCanvasElement {
-  const W = 256;
-  const H = 256;
-  const [canvas, ctx] = makeCanvas(W, H);
-  ctx.clearRect(0, 0, W, H);
-
-  ctx.save();
-  ctx.shadowColor = 'rgba(40, 30, 20, 0.28)';
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetY = 4;
-  roundRect(ctx, 18, 18, W - 36, H - 36, 26);
-  ctx.fillStyle = '#fffaf0';
-  ctx.fill();
-  ctx.restore();
-
-  // 珊瑚色的对角块
-  ctx.save();
-  roundRect(ctx, 18, 18, W - 36, H - 36, 26);
-  ctx.clip();
-  ctx.fillStyle = '#e64a33';
-  ctx.beginPath();
-  ctx.moveTo(W, 18);
-  ctx.lineTo(W, H * 0.62);
-  ctx.lineTo(W * 0.34, H);
-  ctx.lineTo(18, H);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  ctx.fillStyle = '#3a2e25';
-  ctx.font = `800 96px ${SANS}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('V', W / 2 - 14, H / 2 - 10);
-
-  ctx.fillStyle = 'rgba(255, 250, 240, 0.88)';
-  ctx.font = `700 22px ${SANS}`;
-  ctx.fillText('VIBE', W / 2 + 42, H / 2 + 44);
-  return canvas;
-}
-
 /** 马克杯上升的蒸汽：一团柔和的暖白雾。 */
 function drawSteamTexture(): HTMLCanvasElement {
   const W = 128;
@@ -1371,7 +1478,10 @@ const MONITOR = {
   chin: 0.19,
   centerY: 3.47,
 };
-const TILE = { cols: 3, rows: 2, gap: 0.03, marginX: 0.05, marginTop: 0.11, marginBottom: 0.05 };
+// 2×3 平铺要「紧凑」：窗与窗之间只留一条细缝，整块屏看起来像一整个
+// 窗口网格，而不是六块各占一格的卡片。上下留出的边距只负责让菜单栏
+// 和屏幕底边不被窗口压住。
+const TILE = { cols: 3, rows: 2, gap: 0.008, marginX: 0.03, marginTop: 0.1, marginBottom: 0.03 };
 const MAC = { width: 5.0, depth: 3.5, baseH: 0.16, lidH: 3.05, lidTilt: -0.19 };
 const MAC_SCREEN = { width: 4.66, height: 2.8 };
 const DESK = { width: 16.6, depth: 7.8, height: 0.42 };
@@ -1725,12 +1835,12 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
 
         // 滚动日志：纹理只画一次，靠 offset.y 匀速滚动，零重绘开销
         const logW = tileW * (440 / 480);
-        const logH = tileH * (LOG_CANVAS.visible / 416);
+        const logH = tileH * (338 / 416);
         const log = new THREE.Mesh(
           new THREE.PlaneGeometry(logW, logH),
           new THREE.MeshBasicMaterial({ map: logTex, toneMapped: false }),
         );
-        log.position.set(0, tileH * (2 / 416), 0.0012);
+        log.position.set(0, -tileH * (1 / 416), 0.0012);
         log.renderOrder = 4;
         tileGroup.add(log);
 
@@ -1743,7 +1853,7 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
             toneMapped: false,
           }),
         );
-        fade.position.set(0, tileH * (2 / 416), 0.0022);
+        fade.position.set(0, -tileH * (1 / 416), 0.0022);
         fade.renderOrder = 5;
         tileGroup.add(fade);
 
@@ -1752,7 +1862,7 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
           new THREE.MeshBasicMaterial({ color: 0xf26b4e, transparent: true, toneMapped: false }),
         );
         dot.scale.setScalar(0.016);
-        dot.position.set(tileW * 0.41, tileH * 0.4375, 0.003);
+        dot.position.set(tileW * 0.325, tileH * 0.447, 0.003);
         dot.renderOrder = 6;
         tileGroup.add(dot);
 
@@ -1996,103 +2106,9 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   pen.rotation.y = 0.28;
   scene.add(pen);
 
-  /* ---------------- 二次元程序员的桌面 ---------------- */
+  /* ---------------- 程序员桌面：只留真正会用到的东西 ---------------- */
 
-  // 1) 桌角手办：底座 + 身体 + 头发 + 双马尾 + 呆毛
-  const figure = new THREE.Group();
-  figure.position.set(-6.55, 0, -0.35);
-  figure.rotation.y = 0.55;
-  figure.scale.setScalar(0.88);
-  scene.add(figure);
-
-  const figBase = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.46, 0.52, 0.09, 32),
-    new THREE.MeshStandardMaterial({ color: 0x2a2733, roughness: 0.35, metalness: 0.55 }),
-  );
-  figBase.position.y = 0.045;
-  figBase.castShadow = true;
-  figBase.receiveShadow = true;
-  figure.add(figBase);
-  // 底座呼吸灯环
-  const figRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.44, 0.016, 8, 48),
-    new THREE.MeshBasicMaterial({ color: 0x7ad9ff, toneMapped: false }),
-  );
-  figRing.rotation.x = -Math.PI / 2;
-  figRing.position.y = 0.095;
-  figure.add(figRing);
-
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf8ddc8, roughness: 0.55 });
-  const dressMat = new THREE.MeshStandardMaterial({ color: 0x2f6f9e, roughness: 0.62 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x6b4634, roughness: 0.5 });
-  const skirtMat = new THREE.MeshStandardMaterial({ color: 0x1f2a44, roughness: 0.6 });
-
-  // 百褶裙 + 躯干 + 手臂
-  const figSkirt = new THREE.Mesh(new THREE.ConeGeometry(0.31, 0.28, 26, 1, true), skirtMat);
-  figSkirt.position.y = 0.245;
-  figSkirt.castShadow = true;
-  figure.add(figSkirt);
-  const figTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.145, 0.26, 18), dressMat);
-  figTorso.position.y = 0.48;
-  figTorso.castShadow = true;
-  figure.add(figTorso);
-  for (const sx of [-1, 1] as const) {
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.17, 4, 8), dressMat);
-    arm.position.set(sx * 0.17, 0.47, 0.01);
-    arm.rotation.z = sx * 0.32;
-    arm.castShadow = true;
-    figure.add(arm);
-  }
-
-  // 头 + 露出脸的刘海（只盖住顶部与两侧，正面留出脸）
-  const figHead = new THREE.Mesh(new THREE.SphereGeometry(0.135, 24, 18), skinMat);
-  figHead.position.y = 0.71;
-  figHead.castShadow = true;
-  figure.add(figHead);
-  const figHair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.148, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.46),
-    hairMat,
-  );
-  figHair.position.y = 0.725;
-  figHair.rotation.x = -0.18;
-  figure.add(figHair);
-  // 两侧鬓发
-  for (const sx of [-1, 1] as const) {
-    const sideLock = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.16, 4, 8), hairMat);
-    sideLock.position.set(sx * 0.125, 0.665, 0.03);
-    sideLock.rotation.z = sx * 0.12;
-    figure.add(sideLock);
-  }
-  // 双马尾：从脑后垂到肩
-  for (const sx of [-1, 1] as const) {
-    const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.36, 5, 10), hairMat);
-    tail.position.set(sx * 0.19, 0.55, -0.06);
-    tail.rotation.z = sx * 0.22;
-    tail.castShadow = true;
-    figure.add(tail);
-    const tie = new THREE.Mesh(
-      new THREE.TorusGeometry(0.045, 0.014, 6, 12),
-      new THREE.MeshStandardMaterial({ color: CORAL_SOFT, roughness: 0.5 }),
-    );
-    tie.position.set(sx * 0.16, 0.69, -0.05);
-    tie.rotation.y = Math.PI / 2;
-    figure.add(tie);
-  }
-  // 眼睛：两颗小圆点让手办「睁开眼」
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x2a2320, toneMapped: false });
-  for (const sx of [-1, 1] as const) {
-    const eye = new THREE.Mesh(new THREE.CircleGeometry(0.017, 12), eyeMat);
-    eye.position.set(sx * 0.055, 0.705, 0.128);
-    eye.rotation.y = sx * 0.2;
-    figure.add(eye);
-  }
-  // 呆毛
-  const ahoge = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.12, 3, 6), hairMat);
-  ahoge.position.set(0.02, 0.87, 0);
-  ahoge.rotation.z = -0.5;
-  figure.add(ahoge);
-
-  // 2) 显示器背后的 RGB 氛围灯：两片柔光板，颜色缓慢流动
+  // 1) 显示器背后的 RGB 氛围灯：两片柔光板，颜色缓慢流动
   for (const side of [-1, 1] as const) {
     const mat = new THREE.MeshBasicMaterial({
       map: rgbTex,
@@ -2111,34 +2127,10 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
     scene.add(strip);
   }
 
-  // 3) 耳机：头梁 + 两个耳罩，挂在屏幕前
-  const headset = new THREE.Group();
-  headset.position.set(5.35, 0.06, 2.45);
-  headset.rotation.y = -0.5;
-  scene.add(headset);
-  const headsetMat = new THREE.MeshStandardMaterial({ color: 0x27262b, roughness: 0.45, metalness: 0.3 });
-  const band = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.035, 10, 20, Math.PI), headsetMat);
-  band.rotation.z = Math.PI;
-  band.position.y = 0.3;
-  headset.add(band);
-  for (const sx of [-1, 1] as const) {
-    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.11, 0.09, 20), headsetMat);
-    cup.rotation.z = Math.PI / 2;
-    cup.position.set(sx * 0.3, 0.3, 0);
-    cup.castShadow = true;
-    headset.add(cup);
-    const cushion = new THREE.Mesh(
-      new THREE.TorusGeometry(0.085, 0.032, 8, 18),
-      new THREE.MeshStandardMaterial({ color: 0x3b3940, roughness: 0.7 }),
-    );
-    cushion.rotation.y = Math.PI / 2;
-    cushion.position.set(sx * 0.3, 0.3, 0);
-    headset.add(cushion);
-  }
-
-  // 4) 桌角植物：陶盆 + 几片叶子
+  // 2) 桌角植物：陶盆 + 几片叶子（桌面唯一一件纯装饰，但程序员桌上
+  // 一盆绿植不算杂物——它负责给整块暖色桌面一点冷色）
   const plant = new THREE.Group();
-  plant.position.set(-7.9, 0, 2.1);
+  plant.position.set(-7.25, 0, 2.0);
   scene.add(plant);
   const pot = new THREE.Mesh(
     new THREE.CylinderGeometry(0.3, 0.24, 0.42, 22),
@@ -2202,24 +2194,9 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   macGlow.renderOrder = 1;
   scene.add(macGlow);
 
-  /* ---------------- 「二次元程序员」的桌面小物 + 持续动画 ---------------- */
+  /* ---------------- 桌面上的持续动画（不添东西，只让已有东西会呼吸） ---------------- */
 
-  // 1) 猫耳耳机：拱形头梁 + 两只耳罩，耳机罩上各戴一只猫耳（软毛材质）
-  const catEarMat = new THREE.MeshStandardMaterial({ color: 0xf3e6d4, roughness: 0.85 });
-  const catEarInner = new THREE.MeshStandardMaterial({ color: 0xf49a9a, roughness: 0.8 });
-  for (const sx of [-1, 1] as const) {
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.16, 16), catEarMat);
-    ear.position.set(sx * 0.3, 0.455, 0.0);
-    ear.rotation.z = sx * -0.22;
-    ear.castShadow = true;
-    headset.add(ear);
-    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.1, 14), catEarInner);
-    inner.position.set(sx * 0.3, 0.44, 0.045);
-    inner.rotation.z = sx * -0.22;
-    headset.add(inner);
-  }
-
-  // 2) 显示器正下方的 RGB 灯条（两段，随氛围灯一起呼吸）
+  // 1) 显示器正下方的 RGB 灯条（两段，随氛围灯一起呼吸）
   // 必须贴在桌面上（y≈0.02）：抬高 0.12 会悬空，在透视里像两条漂着的荧光管。
   const rgbStrips: THREE.MeshBasicMaterial[] = [];
   for (const side of [-1, 1] as const) {
@@ -2237,7 +2214,7 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
     scene.add(strip);
   }
 
-  // 3) 键盘背光：MacBook 底盘前沿的一条暖色灯，随打字节奏明暗
+  // 2) 键盘背光：MacBook 底盘前沿的一条暖色灯，随打字节奏明暗
   const kbGlowMat = new THREE.MeshBasicMaterial({
     color: 0xffb27a,
     transparent: true,
@@ -2252,79 +2229,7 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   kbGlow.renderOrder = 3;
   mac.add(kbGlow);
 
-  // 4) 桌面角落的霓虹灯牌：一小块发光贴图，色相和 RGB 灯同步
-  const neonMat = new THREE.MeshBasicMaterial({
-    map: toTexture(drawNeonTexture(), maxAniso),
-    transparent: true,
-    opacity: 0.9,
-    toneMapped: false,
-  });
-  const neon = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.72), neonMat);
-  neon.position.set(7.15, 0.62, 2.55);
-  neon.rotation.y = -0.42;
-  neon.renderOrder = 1;
-  scene.add(neon);
-
-  // 5) 便签本旁的小闹钟：两个铃铛 + 一个指针盘，指针缓慢转
-  const clock = new THREE.Group();
-  clock.position.set(6.85, 0, 0.72);
-  scene.add(clock);
-  const clockBody = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.22, 0.22, 0.1, 24),
-    new THREE.MeshStandardMaterial({ color: 0xf26b4e, roughness: 0.5, metalness: 0.2 }),
-  );
-  clockBody.rotation.x = Math.PI / 2;
-  clockBody.position.y = 0.24;
-  clockBody.castShadow = true;
-  clock.add(clockBody);
-  const clockFace = new THREE.Mesh(
-    new THREE.CircleGeometry(0.18, 24),
-    new THREE.MeshStandardMaterial({ color: 0xfff8ec, roughness: 0.6 }),
-  );
-  clockFace.position.set(0, 0.24, 0.052);
-  clock.add(clockFace);
-  const clockHand = new THREE.Mesh(
-    new THREE.BoxGeometry(0.012, 0.14, 0.004),
-    new THREE.MeshBasicMaterial({ color: 0x3a2e25, toneMapped: false }),
-  );
-  clockHand.position.set(0, 0.3, 0.056);
-  clock.add(clockHand);
-  for (const sx of [-1, 1] as const) {
-    const bell = new THREE.Mesh(
-      new THREE.SphereGeometry(0.05, 12, 10),
-      new THREE.MeshStandardMaterial({ color: 0xf2b64a, roughness: 0.35, metalness: 0.6 }),
-    );
-    bell.position.set(sx * 0.16, 0.42, 0);
-    clock.add(bell);
-  }
-
-  // 6) 桌面右前角：一只键帽摆件（程序员桌上最经典的解压小物）
-  const capKey = new THREE.Group();
-  capKey.position.set(4.75, 0, 3.1);
-  capKey.rotation.y = 0.42;
-  scene.add(capKey);
-  const capBody = new THREE.Mesh(
-    new THREE.BoxGeometry(0.42, 0.26, 0.42),
-    new THREE.MeshStandardMaterial({ color: 0xf6efe2, roughness: 0.42, metalness: 0.08 }),
-  );
-  capBody.position.y = 0.13;
-  capBody.castShadow = true;
-  capKey.add(capBody);
-  const capTop = new THREE.Mesh(
-    new THREE.BoxGeometry(0.32, 0.02, 0.32),
-    new THREE.MeshStandardMaterial({ color: 0xe8dfce, roughness: 0.6 }),
-  );
-  capTop.position.y = 0.27;
-  capKey.add(capTop);
-  const capLetter = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.2, 0.2),
-    new THREE.MeshStandardMaterial({ color: 0xe64a33, roughness: 0.5, transparent: true, opacity: 0.0 }),
-  );
-  capLetter.rotation.x = -Math.PI / 2;
-  capLetter.position.y = 0.283;
-  capKey.add(capLetter);
-
-  // 7) 显示器之间缠着的 Type-C 线：三节折线，有个小弯，暗示桌上全是线
+  // 3) 显示器之间缠着的 Type-C 线：三节折线，有个小弯，暗示桌上全是线
   const cableMat = new THREE.MeshStandardMaterial({ color: 0x2b2a2e, roughness: 0.7, metalness: 0.1 });
   // 沿两块显示器的底座后方绕过去：只走桌面，不进笔记本/杯子的地盘
   const cablePts = [
@@ -2344,70 +2249,6 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
     seg.castShadow = true;
     scene.add(seg);
   });
-
-  // 8) 左前的贴纸角：一张歪着贴的「V」品牌贴纸，纸质材质
-  const sticker = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.62, 0.62),
-    new THREE.MeshStandardMaterial({
-      map: toTexture(drawStickerTexture(), maxAniso),
-      transparent: true,
-      roughness: 0.85,
-      metalness: 0,
-    }),
-  );
-  sticker.rotation.x = -Math.PI / 2;
-  sticker.rotation.z = 0.24;
-  sticker.position.set(-6.35, 0.004, 3.05);
-  sticker.renderOrder = 1;
-  scene.add(sticker);
-
-  // 9) 一杯冰美式的吸管 + 杯身，和马克杯形成大小对比
-  const sodaGroup = new THREE.Group();
-  sodaGroup.position.set(3.55, 0, 1.85);
-  scene.add(sodaGroup);
-  const sodaCup = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.2, 0.16, 0.62, 24),
-    new THREE.MeshStandardMaterial({
-      color: 0xe9ddc6,
-      transparent: true,
-      opacity: 0.55,
-      roughness: 0.18,
-      metalness: 0.05,
-    }),
-  );
-  sodaCup.position.y = 0.31;
-  sodaGroup.add(sodaCup);
-  const sodaFill = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.185, 0.15, 0.42, 24),
-    new THREE.MeshStandardMaterial({ color: 0x8a4b28, roughness: 0.3, metalness: 0.05 }),
-  );
-  sodaFill.position.y = 0.23;
-  sodaGroup.add(sodaFill);
-  const straw = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.022, 0.022, 0.9, 10),
-    new THREE.MeshStandardMaterial({ color: 0xf26b4e, roughness: 0.5 }),
-  );
-  straw.position.set(0.06, 0.55, 0.02);
-  straw.rotation.z = 0.16;
-  straw.castShadow = true;
-  sodaGroup.add(straw);
-
-  // 10) 键盘左上角一张便签贴：写着一行待办，纸质 + 微微翘边
-  const miniNote = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.72, 0.72),
-    new THREE.MeshStandardMaterial({
-      map: toTexture(drawMiniNoteTexture(), maxAniso),
-      transparent: true,
-      roughness: 0.92,
-      metalness: 0,
-    }),
-  );
-  miniNote.rotation.x = -Math.PI / 2;
-  miniNote.rotation.z = 0.26;
-  // 放在笔记本左侧的桌垫上，和马克杯、手办构成左前角的「生活区」
-  miniNote.position.set(-3.62, 0.026, 1.05);
-  miniNote.renderOrder = 2;
-  scene.add(miniNote);
 
   /* 飞行窗口与提示 */
   const [flyerCanvas, flyerCtx] = makeCanvas(1400, 844);
@@ -2475,7 +2316,23 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
 
   scene.updateMatrixWorld(true);
   const restPose = readPose(selectedTile.group);
+  // 落点不是「整块屏幕」，而是 Mac 桌面上那块终端窗口的位置：
+  // 窗口落地时 Dock 与壁纸仍然露在四周，才像真的 macOS。
   const landPose = readPose(macScreen);
+  {
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(landPose.quat);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(landPose.quat);
+    const cx = (MAC_WINDOW.x + MAC_WINDOW.w / 2) / 1400;
+    const cy = (MAC_WINDOW.y + MAC_WINDOW.h / 2) / 844;
+    landPose.pos
+      .addScaledVector(right, (cx - 0.5) * MAC_SCREEN.width)
+      .addScaledVector(up, (0.5 - cy) * MAC_SCREEN.height);
+    landPose.scale.set(
+      landPose.scale.x * (MAC_WINDOW.w / 1400),
+      landPose.scale.y * (MAC_WINDOW.h / 844),
+      1,
+    );
+  }
   // 飞行窗口稍微浮在屏幕前，避免 z-fighting
   const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(landPose.quat);
   landPose.pos.addScaledVector(normal, 0.012);
@@ -2498,6 +2355,10 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   let manualTime = 0;
   let elapsedOffset = 0;
   let lastFlyerPaint = -1;
+  // 屏幕上「已经画出来」的那一帧的进度。键盘高亮直接读它，
+  // 而不是再用 t 推一个理论上应该到哪儿的进度——纹理重绘有节流，
+  // 用理论值会让手指比屏幕快半拍。
+  let lastPaintProgress = MAC_IDLE_PROGRESS;
   let lastKeyboardSignature = '';
   let keyboardAnimated = false;
 
@@ -2686,16 +2547,14 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
       paintSession(flyerCtx, 1400, 844, progress, true);
       terminalTex.needsUpdate = true;
       lastFlyerPaint = t;
+      lastPaintProgress = progress;
     }
 
-    // 键盘高亮跟随真实交互：打字 → Enter → ⌃Q 返回
-    // 起飞时窗口还没落地，但屏幕上已经开始回放打字了——键盘从后撤阶段
-    // 就该跟着亮，否则观众只看到屏幕在动、手却静止。
-    const keyPressWindow = landed || (t >= phases.back[0] - 0.42 && t <= phases.back[0] + 0.18);
-    if (keyPressWindow) {
-      const travel = clamp01((t - phases.fly[0]) / (phases.hold[1] - phases.fly[0]));
-      const progress = MAC_IDLE_PROGRESS + travel * (1 - MAC_IDLE_PROGRESS);
-      const pressed = keyboardKeys(t, progress);
+    // 键盘高亮跟随屏幕上「真正画出来」的那一帧：打字 → Enter → ⌃Q 返回。
+    // 只在窗口落在 MacBook 上时亮：飞行途中屏幕上看到的还是旧画面，
+    // 这时敲键反而对不上；落地后键位与输入条逐字同步。
+    if (landed) {
+      const pressed = keyboardKeys(t, lastPaintProgress);
       const signature = [...pressed].sort().join(',');
       if (signature !== lastKeyboardSignature) {
         keyboardTex.image = drawKeyboardTexture(pressed);
@@ -2726,15 +2585,8 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
       steamMats[i].opacity = Math.sin(phase * Math.PI) * 0.3;
     });
 
-    // 手办底座灯环 + 呆毛：一个缓慢呼吸，一个轻摆
-    (figRing.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t * 1.6));
-    ahoge.rotation.z = -0.5 + Math.sin(t * 1.3) * 0.12;
-
-    // 桌面小物：霓虹灯牌跟随 RGB 呼吸、猫耳耳机轻微点头、闹钟指针转圈
-    neonMat.color.lerp(hueColor, 0.04);
-    neonMat.opacity = 0.6 + 0.3 * (0.5 + 0.5 * Math.sin(t * 1.9));
-    headset.rotation.z = Math.sin(t * 0.9) * 0.03;
-    clockHand.rotation.z = -(t * 0.6) % (Math.PI * 2);
+    // 桌面小物都不再「自顾自地动」：干净桌面的生命感来自咖啡蒸汽、
+    // RGB 氛围灯和键盘背光，不是一群各转各的小摆件。
 
     // 键盘背光：亮度和键盘「有没有在打字」挂钩，指尖停下它也暗下去
     const kbActivity = keyboardAnimated ? 0.85 : 0.34;
@@ -2882,6 +2734,13 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
       renderer,
       renderAt,
       state: () => ({ running, inView, manual, hidden: document.hidden }),
+      // 自动化校验用：返回「屏幕上已经画出的输入」和「此刻键盘亮着的键」，
+      // 两者必须一一对应（打字阶段最后落的字 == 亮起的键）。
+      probe: () => ({
+        progress: lastPaintProgress,
+        typed: CLI_TYPED.slice(0, onScreenTypedCount(lastPaintProgress)),
+        keys: [...keyboardKeys(manualTime, lastPaintProgress)].sort(),
+      }),
     };
   }
 
