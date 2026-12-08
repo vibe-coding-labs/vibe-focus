@@ -69,6 +69,32 @@ git commit -m "..." -- <具体文件...>
 仅当确认无并行会话且改动为单文件小改时，可就地提交，但 add 仍须定向；
 用户在当前会话明确要求就地改时从其指示。
 
+## website/ 改动必须部署到 GitHub Pages（2026-12-08 起）
+
+用户看网站（含首屏 3D 场景）效果的唯一通道是线上 Pages：
+<https://vibe-coding-labs.github.io/vibe-focus/>。**本地 dev server、截图、`npm run build`
+通过都不算「能看效果」**——`website/**` 的改动合并推送 `main` 后必须确认 Pages 重新部署成功，
+并主动把线上 URL 交给用户。
+
+1. **自动部署**：`.github/workflows/deploy-website.yml` 监听 `main` 上的 `website/**`
+   变更，自动 `npm ci` + `npm run build` + 部署，约 30–45s。推到 main 不等于结束，
+   必须等最新 run 成功：
+   ```bash
+   gh run list --workflow=deploy-website.yml --limit 2
+   gh run view <run-id> --log-failed   # 失败时
+   ```
+2. **未自动触发时手动部署**：`gh workflow run deploy-website.yml`（需在 main 上）。
+   不要手推 `gh-pages` 分支、不要用其它发布通道。
+3. **确认线上是新构建**：线上 `index.html` 引用的 bundle 哈希必须等于本地构建产物：
+   ```bash
+   grep -o 'assets/index-[^"]*\.js' website/dist/index.html
+   curl -sL https://vibe-coding-labs.github.io/vibe-focus/ | grep -o 'assets/index-[^"]*\.js'
+   ```
+4. **website 门禁**（无 Swift 工具链的 Linux 会话即可跑）：
+   `npx tsc -p tsconfig.app.json --noEmit`、`node scripts/check_hero_motion.mjs`、
+   `npm run build`（均在 `website/` 下）。
+5. **汇报给用户时给线上 URL**（可带 `?v=<bundle哈希>` 强制刷新缓存），不要只说本地验证通过。
+
 ## 单一事实源契约（2026-09-08 起，BundleIdentityContractTests 守护）
 
 1. **bundle id**：canonical = `com.openai.vibe-focus`（run.sh 装机现状）。退役 id
