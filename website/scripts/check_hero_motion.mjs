@@ -108,7 +108,7 @@ const notes = [];
     [/const dockW/, 'MacBook 屏幕上的程序坞'],
     [/const MAC_WINDOW = \{/, 'Mac 桌面里终端窗口的落点（窗口落在这里而不是铺满整屏）'],
     // 桌面只留程序员真正会放的东西（杯子 / 本子 / 绿植），别再摆装饰小物。
-    [/\bconst mugGroup\b/, '桌面马克杯'],
+    [/\bconst tumblerGroup\b/, '桌面吨吨桶（大水壶）'],
     [/\bconst plant\b/, '桌面绿植'],
   ];
   for (const [re, label] of required) {
