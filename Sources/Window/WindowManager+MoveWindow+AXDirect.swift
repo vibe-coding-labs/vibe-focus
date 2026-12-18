@@ -91,6 +91,14 @@ extension WindowManager {
         spaceController.queryWindow(windowID: windowID, ignoreCache: false) != nil
     }
 
+    /// CGWindowList 实时快照解析 owner pid（原子通道 bundle 判定的兜底来源）。
+    /// 用途：yabai-blind 窗口（has-ax-reference=false）的 yabaiWindowInfo 可能缺失或
+    /// 无 pid，而原子通道的白名单判定只需要「这个窗口属于谁」——不依赖 yabai 可管理性。
+    func liveOwnerPID(windowID: UInt32) -> pid_t? {
+        Self.ownerPID(fromSnapshot: Self.rawWindowListSnapshot(), windowID: windowID)
+            .map { pid_t($0) }
+    }
+
     /// AX 直写通道：把窗口 frame 写到位并按 CGWindowList 读回收敛。
     ///
     /// ## 场景

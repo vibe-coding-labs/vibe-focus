@@ -29,7 +29,7 @@ final class AtomicBoundsGateState: @unchecked Sendable {
 }
 
 extension RunnerHarness {
-    private func makeAtomicBoundsEnv(_ state: AtomicBoundsGateState) -> AtomicBoundsEnvironment {
+    func makeAtomicBoundsEnv(_ state: AtomicBoundsGateState) -> AtomicBoundsEnvironment {
         AtomicBoundsEnvironment(
             bundleIdentifier: { pid in
                 state.bundleQueries.append(pid)

@@ -26,6 +26,12 @@ struct YabaiMoveEnvironment {
     /// Runner 用它锁定「原子成功不发两段令 / 原子失败照走两段」契约；生产为 nil，
     /// 走 AtomicBoundsChannel 白名单 + 跨屏门控的真实实现。
     var attemptAtomicBounds: ((UInt32, CGRect) -> Bool)? = nil
+    /// 原子门控的 bundle/displayID/发令/读回注入（Runner 直测生产门控，零 fork）；
+    /// nil → 生产真实实现（productionAtomicBoundsEnvironment）。
+    var atomicEnvironment: AtomicBoundsEnvironment? = nil
+    /// yabai-blind 窗口的 owner pid 兜底（原子 bundle 判定用；生产走 CGWindowList
+    /// 实时快照 liveOwnerPID，Runner 注入锁定「无 yabai pid 也能过白名单」）。
+    var liveOwnerPID: ((UInt32) -> pid_t?)? = nil
     // useCombinedWrite / writePositionViaAX 已移除（2026-11-23）：合发改由 yabai 写尺寸
     // 导致终端吸附 664；AX 跨屏 position 被 WindowServer 钳回源屏。两者均被真机否掉。
     // （2026-11-24 勘误：AX 跨屏钳回论断被探针部分证伪——尺寸合适的窗口裸 AX position
@@ -194,18 +200,46 @@ extension WindowManager {
         var axResizeWriteMs = 0
         var axResizeSendCount = 0
         var yabaiSendCount = 0
-        // AX 直写分流（2026-09-29 Terminal.app 支持拍；2026-09-30 判据升级为
-        // isManageableByYabai）：yabai 全量兜底查询能列出无 AX 引用的窗（看得见），
-        // 但 --move/--resize 全部失败（动不了，8064 九发全败实证）——判据必须是
-        // 「持有 AX 引用可管理」。不可管理 → AX 直写通道（收敛读回语义与本函数一致）。
-        // 管理窗一次 queryWindow 命中缓存 ~0ms，行为零改动。查询结果顺手复用给
-        // resize 的 AX 解析（省一次 fork）。
         let yabaiWindowInfo: YabaiWindowInfo?
         if let environment {
             yabaiWindowInfo = environment.queryWindow(windowID)
         } else {
             yabaiWindowInfo = spaceController.queryWindow(windowID: windowID, ignoreCache: false)
         }
+        // 写前 frame 快照：顺序判定依据（查询失败走历史顺序，见 FrameConvergence.writeOrder）。
+        // 2026-12-19 前移到 AX 直写分流之前：原子通道也要用写前帧判跨屏（displayID）。
+        func readBounds() -> CGRect? {
+            if let environment { return environment.cgWindowBounds(windowID) }
+            return cgWindowBounds(for: windowID)
+        }
+        let preWriteBounds = readBounds()
+        // ===== 原子 bounds 通道（2026-11-24，iTerm2 跨屏专属，一切分流之前）=====
+        // 一次 AppleEvent 同时写位置+尺寸：单帧瞬移（探针 145 拍采样零中间态、像素精确），
+        // 绕开 iTerm2 对 AX/yabai 多段写的内部动画与 pos+size 背靠背吞 position 的楔死面。
+        // 必须在 MoveChannelPolicy 分流之前：yabai-blind（has-ax-reference=false）的
+        // iTerm2 窗口走 AX 直写两段，而 iTerm2 对每次 AX 写都做 ~300ms 内部动画 →
+        // 2026-12-19 真机回归（日志 30+ 次该路径、atomicBounds 0 条）。先试原子，
+        // 不适用/不收敛才落回下方通道；本通道只加速不依赖。
+        // pid 兜底：blind 窗口的 yabaiWindowInfo 可能缺失/无 pid，改由 CGWindowList
+        // 实时快照解析 owner pid——原子通道的 bundle 白名单判定不依赖 yabai 可管理性。
+        let yabaiPIDValue = yabaiWindowInfo?.pid.map { pid_t($0) }
+        // 生产路径只做一次 liveOwnerPID 兜底；注入路径走注入闭包（Runner E′ 锁门径）。
+        let atomicPID = yabaiPIDValue
+            ?? (environment.map { $0.liveOwnerPID?(windowID) } ?? liveOwnerPID(windowID: windowID))
+        if attemptAtomicBoundsMove(
+            windowID: windowID, frame: frame, op: op, stage: stage,
+            preWriteBounds: preWriteBounds,
+            yabaiPID: atomicPID,
+            environment: environment,
+            atomicEnvironment: environment?.atomicEnvironment) {
+            return true
+        }
+        // AX 直写分流（2026-09-29 Terminal.app 支持拍；2026-09-30 判据升级为
+        // isManageableByYabai）：yabai 全量兜底查询能列出无 AX 引用的窗（看得见），
+        // 但 --move/--resize 全部失败（动不了，8064 九发全败实证）——判据必须是
+        // 「持有 AX 引用可管理」。不可管理 → AX 直写通道（收敛读回语义与本函数一致）。
+        // 管理窗一次 queryWindow 命中缓存 ~0ms，行为零改动。查询结果顺手复用给
+        // resize 的 AX 解析（省一次 fork）。
         if MoveChannelPolicy.channel(yabaiManageable: yabaiWindowInfo?.isManageableByYabai == true) == .axDirect {
             log("[WindowManager] moveWindowToFrameViaYabai: yabai-blind window, AX direct channel", level: .info, fields: [
                 "op": op, "stage": stage, "windowID": String(windowID),
@@ -218,12 +252,6 @@ extension WindowManager {
                 stage: stage,
                 sourceVisibleFrame: sourceVisibleFrame)
         }
-        // 写前 frame 快照：顺序判定依据（查询失败走历史顺序，见 FrameConvergence.writeOrder）。
-        func readBounds() -> CGRect? {
-            if let environment { return environment.cgWindowBounds(windowID) }
-            return cgWindowBounds(for: windowID)
-        }
-        let preWriteBounds = readBounds()
         let writeOrder = FrameConvergence.writeOrder(
             currentSize: preWriteBounds?.size,
             targetSize: frame.size,
@@ -405,11 +433,12 @@ extension WindowManager {
     ///
     /// 门控序列（全场景自适应，任一不满足即静默落回，无额外可见行为）：
     /// 1. 注入环境带 attemptAtomicBounds 缝（Runner）→ 直接尝试（契约测试）；
-    /// 2. 注入环境无缝（历史 Runner 用例）→ 跳过（保持注入环境的确定性）；
-    /// 3. 生产：bundle 白名单（仅 com.googlecode.iterm2，Terminal set bounds 跨屏坐标
+    /// 2. 注入环境无缝且无 atomicEnvironment（历史 Runner 用例）→ 跳过（保持确定性）；
+    /// 3. 注入环境带 atomicEnvironment（Runner E′）→ 直测生产门控各分支，零 fork；
+    /// 4. 生产：bundle 白名单（仅 com.googlecode.iterm2，Terminal set bounds 跨屏坐标
     ///    语义破损，仓库 2026-09-04 实证）→ 跳过；
-    /// 4. 生产：跨屏判定（写前帧与目标帧 displayID 不同）→ 同屏不启用（AX resize 快、
-    ///    无 fork，网格摆放等同屏热路径不回退 osascript ~200ms）。
+    /// 5. 生产/注入：跨屏判定（写前帧与目标帧 displayID 不同）→ 同屏不启用（AX resize
+    ///    快、无 fork，网格摆放等同屏热路径不回退 osascript ~200ms）。
     func attemptAtomicBoundsMove(
         windowID: UInt32,
         frame: CGRect,
@@ -428,7 +457,22 @@ extension WindowManager {
             ])
             return ok
         }
-        guard environment == nil, let pid = yabaiPID else { return false }
+        // 注入环境仅在显式提供 atomicEnvironment（或 pid 兜底缝）时直测门控；
+        // 历史 Runner 用例保持「注入环境确定性」，生产 environment 恒 nil。
+        let injectedGate = environment.map {
+            $0.atomicEnvironment != nil || $0.liveOwnerPID != nil
+        } ?? false
+        guard environment == nil || injectedGate else { return false }
+        // 2026-12-19 真机回归修复：yabai-blind 窗口的 yabaiWindowInfo 可能缺失 → pid
+        // 由 CGWindowList 实时快照兜底；原子通道的 bundle 白名单判定不应依赖 yabai
+        // 可管理性（否则 iTerm2 blind 窗口永远到不了本通道，回到 AX 直写两段动画）。
+        let pid: pid_t?
+        if let environment {
+            pid = yabaiPID ?? environment.liveOwnerPID?(windowID)
+        } else {
+            pid = yabaiPID ?? liveOwnerPID(windowID: windowID)
+        }
+        guard let pid else { return false }
         let env = atomicEnvironment ?? Self.productionAtomicBoundsEnvironment(for: self)
         let bundleID = env.bundleIdentifier(pid)
         guard AtomicBoundsChannel.supports(bundleID: bundleID) else { return false }
@@ -601,6 +645,16 @@ extension WindowManager {
                 },
                 applyFrameDirect: { self.moveWindowToFrameViaYabai(windowID: $0, frame: $1, op: $2, stage: "move_to_main", sourceVisibleFrame: $3) },
                 applyAX: { ax, frame, applyOp, axWindowID in
+                    // iTerm2 跨屏原子通道（2026-12-19 回归修复）：本闭包是 ⌃Q 移主屏的
+                    // 管线入口，历史在 MoveChannelPolicy 分支内分流——blind 窗口落到
+                    // AX 直写两段，iTerm2 对每次 AX 写做 ~300ms 内部动画 → 转场动画。
+                    // 先试原子（iTerm2 + 跨屏才启用；同屏/其他 app/失败即落回下方分支）。
+                    if self.attemptAtomicBoundsMove(
+                        windowID: axWindowID, frame: frame, op: applyOp, stage: "move_to_main",
+                        preWriteBounds: cgWindowBounds(for: axWindowID),
+                        yabaiPID: nil, environment: nil) {
+                        return true
+                    }
                     // yabai-blind 窗口（Terminal.app 等）：跨屏 position 写走 AX 直写通道
                     //（带 CGWindowList 读回收敛——历史 apply 两阶段写无 position 读回，
                     // AX 写异步落地慢时管线假成功、toggle 方向失同步）；管理窗保持历史
@@ -608,12 +662,11 @@ extension WindowManager {
                     if MoveChannelPolicy.channel(
                         yabaiManageable: self.spaceController.queryWindow(windowID: axWindowID, ignoreCache: false)?.isManageableByYabai == true
                     ) == .axDirect {
-                        self.moveWindowToFrameViaAX(
+                        return self.moveWindowToFrameViaAX(
                             windowID: axWindowID, frame: frame, op: applyOp,
                             stage: "move_to_main", sourceVisibleFrame: nil)
-                    } else {
-                        self.apply(frame: frame, to: ax, operationID: applyOp, stage: "move_to_main", maxAttempts: 3, windowID: axWindowID)
                     }
+                    return self.apply(frame: frame, to: ax, operationID: applyOp, stage: "move_to_main", maxAttempts: 3, windowID: axWindowID)
                 },
                 postCheck: { self.verifyAndCorrectPostMoveSize(windowAX: $0, windowID: $1, targetFrame: $2, origFrame: $3, mainScreen: $4, op: $5) },
                 save: { self.saveToggleRecordForMainMove(identity: $0, windowID: $1, origFrame: $2, spaceContext: $3, targetFrame: $4, targetDisplayIndex: $5, reason: reason, sessionID: sessionID, op: $6) }

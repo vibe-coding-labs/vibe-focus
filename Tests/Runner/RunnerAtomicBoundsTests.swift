@@ -27,6 +27,8 @@ final class AtomicBoundsSeamState: @unchecked Sendable {
     var bounds: CGRect
     var yabaiArgs: [[String]] = []
     var atomicAttempted = 0
+    /// 窗口是否 yabai 可管理（has-ax-reference）。false = yabai-blind（iTerm2 真机回归形态）。
+    var manageable = true
 
     init(bounds: CGRect? = nil) {
         self.bounds = bounds ?? CGRect(x: 0, y: -700, width: 640, height: 525)
@@ -34,12 +36,12 @@ final class AtomicBoundsSeamState: @unchecked Sendable {
 
     func makeEnv() -> YabaiMoveEnvironment {
         YabaiMoveEnvironment(
-            queryWindow: { _ in
+            queryWindow: { [weak self] _ in
                 YabaiWindowInfo(
                     id: 88, pid: 4242, app: "iTerm2", title: "t",
                     space: 1, display: 2,
                     frame: YabaiWindowInfo.Frame(x: 0, y: -700, w: 640, h: 525),
-                    isFloatingRaw: true, hasAXReferenceRaw: true)
+                    isFloatingRaw: true, hasAXReferenceRaw: self?.manageable ?? true)
             },
             cgWindowBounds: { [weak self] _ in self?.bounds },
             runYabai: { [weak self] args in
@@ -131,6 +133,60 @@ extension RunnerHarness {
                 sourceVisibleFrame: nil, environment: env3)
             check("atomic D7: 注入环境无缝不进原子通道且两段收敛", ok3)
             check("atomic D8: 两段有发令", state3.yabaiArgs.isEmpty == false)
+        }
+
+        // MARK: E. 原子前置于 AX 直写分流（2026-12-19 真机回归锁）
+        // 回归现场：yabai-blind（has-ax-reference=false）的 iTerm2 窗口被
+        // MoveChannelPolicy 直接分流进 moveWindowToFrameViaAX（两段 AX 写），原子通道
+        // 位于分流之后 → 永远到不了；iTerm2 对每次 AX 写做 ~300ms 内部动画 = 转场动画。
+        // 修复 = 原子尝试前移到分流之前。修复前 E1–E3 全 FAIL（blind 直接进 AX 直写）。
+        do {
+            let blind = AtomicBoundsSeamState()
+            blind.manageable = false
+            var blindEnv = blind.makeEnv()
+            blindEnv.attemptAtomicBounds = { [weak blind] _, _ in
+                blind?.atomicAttempted += 1
+                return true
+            }
+            let ok = WindowManager.shared.moveWindowToFrameViaYabai(
+                windowID: 88, frame: blind.target, op: "atomic-t", stage: "atomic_e1",
+                sourceVisibleFrame: nil, environment: blindEnv)
+            check("atomic E1: yabai-blind 窗口原子成功 → 返回 true", ok)
+            check("atomic E2: 原子缝恰好被调用一次（前置于 AX 直写分流）", blind.atomicAttempted == 1)
+            check("atomic E3: 全程零 yabai 发令（不再进入 AX 直写两段）", blind.yabaiArgs.isEmpty)
+        }
+
+        // MARK: E′. 生产门控真实门径（blind 窗口 + 无 yabai pid → liveOwnerPID 兜底）
+        // 注入 environment 不带 attemptAtomicBounds 缝时，生产门控（bundle 白名单 /
+        // displayID 跨屏）必须能跑到：yabaiWindowInfo.pid 为 nil 时由 liveOwnerPID
+        // 兜底（Runner 注入 + 注入 env.atomicEnvironment 的 bundle/displayID/发令/读回）。
+        // 这条锁的是 attemptAtomicBoundsMove 的 `yabaiPID ?? liveOwnerPID` 兜底。
+        do {
+            let blind = AtomicBoundsSeamState()
+            blind.manageable = false
+            var blindEnv = blind.makeEnv()
+            // 去掉 yabai 查询可得的 pid（blind 窗口信息缺失形态）
+            blindEnv.queryWindow = { _ in nil }
+            blindEnv.liveOwnerPID = { _ in 4242 }
+            let gate = AtomicBoundsGateState()
+            gate.bundleID = "com.googlecode.iterm2"
+            gate.displayIDs = [(blind.source, 1), (blind.target, 2)]
+            gate.osascriptResult = YabaiClient.YabaiResult(exitCode: 0, stdout: "", stderr: "")
+            gate.windowBounds = [88: blind.target]
+            gate.pollOutcome = .satisfied(checks: 1)
+            blindEnv.atomicEnvironment = makeAtomicBoundsEnv(gate)
+            blind.bounds = blind.source
+            let ok = WindowManager.shared.attemptAtomicBoundsMove(
+                windowID: 88, frame: blind.target, op: "atomic-t", stage: "atomic_e9",
+                preWriteBounds: blind.source, yabaiPID: nil,
+                environment: blindEnv, atomicEnvironment: blindEnv.atomicEnvironment)
+            check("atomic E9: blind 窗口无 yabai pid → liveOwnerPID 兜底后原子通道收敛", ok)
+            check("atomic E10: bundle 判定用兜底 pid（CGWindowList 快照）", gate.bundleQueries == [4242])
+            check("atomic E11: 跨屏门控按写前帧判定（副屏→主屏取到两个 displayID）",
+                  gate.displayQueries == [blind.source, blind.target])
+            check("atomic E12: 原子脚本投递一次且携带目标窗口", gate.osascriptScripts.count == 1
+                  && gate.osascriptScripts.first?.contains("window id 88") == true)
+            check("atomic E13: 全程零 yabai 发令", blind.yabaiArgs.isEmpty)
         }
     }
 }
