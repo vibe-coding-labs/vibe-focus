@@ -269,17 +269,6 @@ extension WindowManager {
             "order": writeOrder == .resizeThenMove ? "resize_then_move" : "move_then_resize",
             "target": QuartzRect(frame).description
         ])
-        // ===== 原子 bounds 通道（2026-11-24，iTerm2 跨屏专属，两段路径之前）=====
-        // 一次 AppleEvent 同时写位置+尺寸：单帧瞬移（探针 145 拍采样零中间态、像素精确），
-        // 绕开 iTerm2 对 AX/yabai 多段写的内部动画与 pos+size 背靠背吞 position 的楔死面。
-        // 发令失败/不收敛 → 落回下方历史两段路径自愈，本通道只加速不依赖。
-        if attemptAtomicBoundsMove(
-            windowID: windowID, frame: frame, op: op, stage: stage,
-            preWriteBounds: preWriteBounds,
-            yabaiPID: yabaiWindowInfo?.pid.map({ pid_t($0) }),
-            environment: environment) {
-            return true
-        }
         /// yabai 发令统一出口（生产走 SpaceController，注入走 environment.runYabai）。
         let sendYabai: ([String], String) -> Void = { args, operation in
             yabaiSendCount += 1
