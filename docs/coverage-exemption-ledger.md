@@ -856,6 +856,13 @@ suppressMoveTracking/keyEventPoster/提交 provider` 与三项 UserDefaults 原�
 `RunnerYabaiMoveSeamTests` / `RunnerCrossDisplayModuleTests` / `RunnerConvergencePipelineTests`
 覆盖，生产物理生效由真机 E2E 覆盖。
 
+> **2026-12-19 行号勘正**：原子通道前移到 `MoveChannelPolicy` 分流之前后，
+> `attemptAtomicBoundsMove` / `moveWindowToFrameViaYabai` 的代码块行号整体下移
+> 约 +33 行（下表行段按 2026-12-19 前的版面记录，内容与归因不变）。新增的 pid
+> 兜底分支（`liveOwnerPID`）由 `RunnerAtomicBoundsTests` E′ 组（注入 liveOwnerPID
+> + 注入 atomicEnvironment，零 fork）与 E1–E3（blind + 注入原子缝恰一次/零 yabai
+> 发令）直测；仅 `liveOwnerPID` 的生产体（真实 CGWindowList 快照）归 **B-env**。
+
 | 行段 | 内容 | 归因 |
 |---|---|---|
 | 147 | `cgWindowBounds` 生产读回 | **B-env**（真实 CGWindowList） |
@@ -863,15 +870,16 @@ suppressMoveTracking/keyEventPoster/提交 provider` 与三项 UserDefaults 原�
 | 201 | `findWindowByPID` 生产 AX 解析 | C3 / **B-env** |
 | 234-238 | `resizeViaAX` 生产写 | C3 / **B-env** |
 | 305-306 | `.writeFailed` 防御分支（yabai 写不可达） | C5 |
-| 354-365 | 原子 bounds 生产门控：bundle 白名单 / displayID / 同屏跳过 | **B-env**（真实 iTerm2 跨屏） |
-| 376-410 | iTerm2 原子 bounds：osascript fork + CG 读回收敛 | **B-env**（AXWRITE / GRID） |
+| 354-365 | 原子 bounds 生产门控：bundle 白名单 / displayID / 同屏跳过 | **B-env**（真实 iTerm2 跨屏）；注入门径由 E′ 组覆盖 |
+| 376-410 | iTerm2 原子 bounds：osascript fork + CG 读回收敛 | **B-env**（AXWRITE / GRID）；注入版本由 B338 seam 覆盖 |
 | 507-509 | `deps.isSettable` 生产闭包 | C3 / **B-env** |
 | 515-517 | `deps.visibleFrameOfYabaiDisplay` 生产闭包 | **B-env** |
-| 520-533 | `deps.applyAX` 生产闭包（yabai-blind AX 直写 / 两阶段写） | C3 / **B-env** |
+| 520-533 | `deps.applyAX` 生产闭包（原子尝试 → yabai-blind AX 直写 / 两阶段写） | C3 / **B-env**；原子首试注入门径由 E′ 覆盖 |
 | 548-566 | `moveWindowToMainScreen` 失败回滚生产落笔 | **B-env** |
 | 569 | `.alreadyOnMain` 返回 true | **B-env**（真实已在主屏窗口） |
 | 571-594 | `.moved` 成功记账 / 日志 | **B-env**（真实移动成功） |
 | 623-640 | 离屏救援：真实 space 切换 + 轮询上屏 | **B-env**（GRID_SPACE） |
+| `liveOwnerPID` 生产体（AXDirect 文件） | CGWindowList 实时快照 → owner pid | **B-env**（真实 CGWindowList） |
 
 ### `Sources/Window/WindowManager+Toggle+Routes.swift`（84 → 68，全部为生产分支）
 

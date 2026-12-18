@@ -175,6 +175,12 @@ DistributedNotificationCenter.default().post(name: Notification.Name("com.vibefo
 > ⚠️ 同批探针实证：iTerm2 对一切 AX 写做 ~300ms 内部动画、pos+size 背靠背会**吞掉
 > position**（延迟落地，可楔死窗口状态机）——所以 iTerm2 永远不要回到多段 AX/yabai 写。
 > 通道选择在 `attemptAtomicBoundsMove`（仅 iTerm2、仅跨屏；失败/不收敛落回两段自愈）。
+> ⚠️ 2026-12-19 回归注记（修完必读）：原子尝试**必须早于** `MoveChannelPolicy` 的
+> yabai-blind 分流，且 bundle 门控的 pid 需有 CGWindowList 兜底（`liveOwnerPID`）——
+> 否则 `has-ax-reference=false` 的 iTerm2 直接被送进 AX 直写两段，每次写触发一次
+> iTerm2 内部动画 = 转场动画回归。排查看 `yabai-blind window, AX direct channel`
+> 是否伴随 `atomicBounds: same-display` 或 `osascript failed`；iTerm2 跨屏出现
+> 该分流行而无原子行 = 通道没跑到，属回归。
 > 真机单步判定：
 >
 > ```bash
@@ -212,7 +218,7 @@ grep 'moveWindowToFrameViaYabai: segment timing' ~/Library/Logs/VibeFocus/vibefo
 | `phase1Plan=yabai_polled_*` + `axResizeSendCount≥1` + `yabaiSendCount=1` | 两段路径（Terminal/其他 app/同屏）：尺寸走 AX（精确），位置走 yabai |
 | `axResizeUnreliable=true` | AX 尺寸通道被 app 吞写，已降级 yabai —— 尺寸可能不精确 |
 | `convergeRounds>1` 或 `stallResendCount>0` | 首轮未收敛、段二补发过 —— 写丢失或 app 延迟 |
-| iTerm2 看起来仍有两段 | 原子通道没命中（查上方 atomicBounds 行）；**这不是物理下限，是回归** |
+| iTerm2 看起来仍有两段 | 原子通道没命中（查上方 atomicBounds 行 + 是否紧跟 `yabai-blind window, AX direct channel`——出现即 2026-12-19 型回归：原子块被挪回分流之后）；**这不是物理下限，是回归** |
 | Terminal/其他 app 看起来仍有两段 | 跨屏改尺寸在 AX/yabai 通道内的已知形态（见 2026-11-23 表） |
 | 窗口不动 / 整屏横向滑动 | 系统 space 切换动画（App 层无 API 关闭） |
 
