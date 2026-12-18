@@ -223,9 +223,14 @@ extension WindowManager {
         // pid 兜底：blind 窗口的 yabaiWindowInfo 可能缺失/无 pid，改由 CGWindowList
         // 实时快照解析 owner pid——原子通道的 bundle 白名单判定不依赖 yabai 可管理性。
         let yabaiPIDValue = yabaiWindowInfo?.pid.map { pid_t($0) }
-        // 生产路径只做一次 liveOwnerPID 兜底；注入路径走注入闭包（Runner E′ 锁门径）。
-        let atomicPID = yabaiPIDValue
-            ?? (environment.map { $0.liveOwnerPID?(windowID) } ?? liveOwnerPID(windowID: windowID))
+        // 生产路径只做一次 liveOwnerPID 兜底（?? 为 autoclosure，yabai pid 非空时零开销）；
+        // 注入路径走注入闭包（Runner E′ 锁门径）。
+        let atomicPID: pid_t?
+        if let environment {
+            atomicPID = yabaiPIDValue ?? environment.liveOwnerPID?(windowID)
+        } else {
+            atomicPID = yabaiPIDValue ?? liveOwnerPID(windowID: windowID)
+        }
         if attemptAtomicBoundsMove(
             windowID: windowID, frame: frame, op: op, stage: stage,
             preWriteBounds: preWriteBounds,
