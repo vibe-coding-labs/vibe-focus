@@ -32,6 +32,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     **cross-display-only** (same-display moves keep the fast AX path; grid placement
     keeps its no-fork latency), and **falls back** to the historical two-phase path on
     any send failure or non-convergence. Fallback verification budget: 800 ms.
+  - Regression fix (2026-12-19, real-machine logs): the atomic attempt used to sit
+    *after* the `MoveChannelPolicy` split, so a yabai-blind iTerm2 window
+    (`has-ax-reference=false`) was handed straight to the AX-direct two-phase path and
+    never reached it — each AX write triggering iTerm2's own ~300 ms animation = the
+    transition animation came back. The atomic attempt now runs **before** the split
+    (in `moveWindowToFrameViaYabai` and in the ⌃Q pipeline's `applyAX` entry), and its
+    bundle gate falls back to the live CGWindowList owner pid when the yabai query
+    yields none — the whitelist check no longer depends on yabai manageability.
   - Honesty amendment: the 2026-11-23 claim "one-step cross-display+resize is physically
     impossible" was wrong in scope — it held for the AX/yabai channels only. The
     AppleScript `set bounds` channel (never tried before) achieves it for iTerm2.
