@@ -311,9 +311,10 @@ extension RunnerHarness {
             let ordered = Plan.marker(prefix: "1. item")
             check("listPlan: `1. ` 有序标记解析（数字 1 / 点号 / 前缀长 3）",
                   ordered?.kind == .ordered(number: 1, punctuation: ".") && ordered?.prefixLength == 3)
+            let parenMarker = Plan.marker(prefix: "12) x")
             check("listPlan: `12) ` 右括号变体解析（数字 12 / 前缀长 4）",
-                  Plan.marker(prefix: "12) x")?.kind == .ordered(number: 12, punctuation: ")")
-                  == true && Plan.marker(prefix: "12) x")?.prefixLength == 4)
+                  parenMarker?.kind == .ordered(number: 12, punctuation: ")")
+                  && parenMarker?.prefixLength == 4)
             check("listPlan: `  - ` 前导空白保留", Plan.marker(prefix: "  - x")?.indent == "  ")
             check("listPlan: `1.` 无空白不是列表", Plan.marker(prefix: "1.item") == nil)
             check("listPlan: 标记后紧跟行尾（`1.`）不算列表（对齐渲染口径）",
