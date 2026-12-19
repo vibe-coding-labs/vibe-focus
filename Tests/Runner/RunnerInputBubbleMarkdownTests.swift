@@ -294,6 +294,191 @@ extension RunnerHarness {
                 check("mdSettings: 编辑器形态行 \(kind.rawValue) 渲染出图", renderer.nsImage != nil)
             }
         }
+
+        runBubbleListContinuationTests()
+    }
+
+    // MARK: - B383 列表自动编号 / 回车续接（2026-12-20）
+
+    /// 纯逻辑口径 + 视图层真实编辑路径（shouldChangeText/replaceCharacters/didChangeText）。
+    /// 回归锁语义：任何新增「回车改走 doCommandBy 或别的换行路径」的分支若绕过
+    /// insertListContinuationIfAppropriate，正文段断言即翻红。
+    private func runBubbleListContinuationTests() {
+        typealias Plan = BubbleListContinuationPlan
+
+        // ===== K1. 标记解析（与 MarkdownLiveRenderPlan 列表口径对齐） =====
+        do {
+            let ordered = Plan.marker(prefix: "1. item")
+            check("listPlan: `1. ` 有序标记解析（数字 1 / 点号 / 前缀长 3）",
+                  ordered?.kind == .ordered(number: 1, punctuation: ".") && ordered?.prefixLength == 3)
+            check("listPlan: `12) ` 右括号变体解析（数字 12 / 前缀长 4）",
+                  Plan.marker(prefix: "12) x")?.kind == .ordered(number: 12, punctuation: ")")
+                  == true && Plan.marker(prefix: "12) x")?.prefixLength == 4)
+            check("listPlan: `  - ` 前导空白保留", Plan.marker(prefix: "  - x")?.indent == "  ")
+            check("listPlan: `1.` 无空白不是列表", Plan.marker(prefix: "1.item") == nil)
+            check("listPlan: 标记后紧跟行尾（`1.`）不算列表（对齐渲染口径）",
+                  Plan.marker(prefix: "1.") == nil && Plan.marker(prefix: "-") == nil)
+            check("listPlan: `-x` 无空白不是列表", Plan.marker(prefix: "-x") == nil)
+            check("listPlan: `1234567890.` 十位不是列表（对齐渲染口径）",
+                  Plan.marker(prefix: "1234567890. x") == nil)
+            check("listPlan: 正文不是列表", Plan.marker(prefix: "正文 1. x") == nil)
+            check("listPlan: 空行不是列表", Plan.marker(prefix: "") == nil)
+        }
+
+        // ===== K2. 回车续接计划：纯函数真值表 =====
+        do {
+            check("listPlan: `1. foo` 行尾回车 → 插入 `\\n2. `",
+                  Plan.planForReturn(source: "1. foo", cursorLocation: 6) == .insert(text: "\n2. "))
+            check("listPlan: `9. foo` → `10. `（进位后两位编号）",
+                  Plan.planForReturn(source: "9. foo", cursorLocation: 6) == .insert(text: "\n10. "))
+            check("listPlan: `1) foo` 保留右括号变体 → `2) `",
+                  Plan.planForReturn(source: "1) foo", cursorLocation: 6) == .insert(text: "\n2) "))
+            check("listPlan: `- foo` → `- `（无序沿用同符号）",
+                  Plan.planForReturn(source: "- foo", cursorLocation: 5) == .insert(text: "\n- "))
+            check("listPlan: `  * foo` 缩进照搬 → `  * `",
+                  Plan.planForReturn(source: "  * foo", cursorLocation: 7) == .insert(text: "\n  * "))
+            check("listPlan: 行中回车（拆行）不续接",
+                  Plan.planForReturn(source: "1. foo", cursorLocation: 4) == .none)
+            check("listPlan: 文本行不续接",
+                  Plan.planForReturn(source: "正文", cursorLocation: 2) == .none)
+            check("listPlan: `1.item` 非列表不续接",
+                  Plan.planForReturn(source: "1.item", cursorLocation: 6) == .none)
+            check("listPlan: 空列表项 `1. ` 命中退出列表（判据独立于续接）",
+                  Plan.shouldExitList(context: Plan.lineContext(source: "1. ", cursorLocation: 3)))
+            check("listPlan: 空无序项 `- ` 命中退出列表",
+                  Plan.shouldExitList(context: Plan.lineContext(source: "- ", cursorLocation: 2)))
+            check("listPlan: 含内容的列表项不是退出",
+                  !Plan.shouldExitList(context: Plan.lineContext(source: "1. a", cursorLocation: 4)))
+            check("listPlan: 行中光标不触发退出",
+                  !Plan.shouldExitList(context: Plan.lineContext(source: "1. ", cursorLocation: 1)))
+            check("listPlan: 空列表项续接计划仍为插入（视图层先判退出）",
+                  Plan.planForReturn(source: "1. ", cursorLocation: 3) == .insert(text: "\n2. "))
+            check("listPlan: 多行文本中光标在第二行列表续接（lineStart 偏移正确）",
+                  Plan.planForReturn(source: "前言\n3. 第三", cursorLocation: 9)
+                  == .insert(text: "\n4. "))
+            check("listPlan: 上文空列表项退出时 lineStart 同步",
+                  Plan.shouldExitList(context: Plan.lineContext(source: "前言\n1. ", cursorLocation: 6))
+                  && Plan.lineContext(source: "前言\n1. ", cursorLocation: 6).lineStart == 3)
+            check("listPlan: 光标越界夹回（文末回车）",
+                  Plan.planForReturn(source: "1. abc", cursorLocation: 999) == .insert(text: "\n2. "))
+            check("listPlan: 行上下文定位（第二行列号）",
+                  Plan.lineContext(source: "abc\ndef", cursorLocation: 5)
+                  == Plan.LineContext(lineStart: 4, cursorInLine: 1, line: "def"))
+            check("listPlan: 行上下文定位（文末换行后空行）",
+                  Plan.lineContext(source: "abc\n", cursorLocation: 4)
+                  == Plan.LineContext(lineStart: 4, cursorInLine: 0, line: ""))
+        }
+
+        // ===== K3. 视图层真实编辑路径：NSTextView 消费回车并改写文本 =====
+        do {
+            let tv = InputBubbleTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 60))
+            tv.string = "1. foo"
+            tv.setSelectedRange(NSRange(location: 6, length: 0))
+            check("listView: 有序行尾回车消费键位", tv.insertListContinuationIfAppropriate())
+            check("listView: 文本落为 `1. foo\\n2. `", tv.string == "1. foo\n2. ")
+            check("listView: 光标落在新标记之后", tv.selectedRange() == NSRange(location: 11, length: 0))
+
+            tv.string = "- a"
+            tv.setSelectedRange(NSRange(location: 3, length: 0))
+            check("listView: 无序行尾回车沿用同符号", tv.insertListContinuationIfAppropriate())
+            check("listView: 文本落为 `- a\\n- `", tv.string == "- a\n- ")
+
+            tv.string = "普通文本"
+            tv.setSelectedRange(NSRange(location: 4, length: 0))
+            check("listView: 非列表返回 false（调用方走默认换行）",
+                  !tv.insertListContinuationIfAppropriate())
+
+            tv.string = "1. foo"
+            tv.setSelectedRange(NSRange(location: 0, length: 6))
+            check("listView: 有选区不套模板（交给文本系统替换）",
+                  !tv.insertListContinuationIfAppropriate())
+
+            tv.string = "1. "
+            tv.setSelectedRange(NSRange(location: 3, length: 0))
+            check("listView: 空列表项回车退出列表", tv.insertListContinuationIfAppropriate())
+            check("listView: 空列表项退化为空行且光标在行首",
+                  tv.string == "" && tv.selectedRange() == NSRange(location: 0, length: 0))
+        }
+
+        // ===== K4. Markdown 视图：续接后的新行仍走实时渲染 =====
+        do {
+            let md = MarkdownBubbleTextView(frame: NSRect(x: 0, y: 0, width: 250, height: 80))
+            md.string = "1. **粗** 项"
+            md.setSelectedRange(NSRange(location: (md.string as NSString).length, length: 0))
+            check("listMd: Markdown 视图有序续接消费", md.insertListContinuationIfAppropriate())
+            check("listMd: 源码续接为 `\\n2. `（字符串逐字可预期）",
+                  md.string == "1. **粗** 项\n2. ")
+            check("listMd: 续接后实时渲染仍生效（首行粗体特征保留）",
+                  hasTrait(font(at: md.textStorage ?? NSAttributedString(), 4), .bold))
+        }
+
+        // ===== K5. 控制器键位臂：Enter 换行 → 续接；⇧Enter 委托 → 续接 =====
+        // 注意：本段绝不能让 .submit/.pasteOnly 真的走 submit(mode:)——那会 orderOut
+        // 面板、写剪贴板、激活目标进程，在真机上会把文本注入用户前台窗。提交语义
+        // 只做 resolveEnterAction 纯决策断言；行为级闭环归 env-gated E2E 域。
+        do {
+            let controller = InputBubbleController.shared
+            let savedPhase = controller.phase
+            let savedTextView = controller.textView
+            let savedSubmitOnEnter = InputBubblePreferences.submitOnEnter
+
+            // 每个场景都用独立 textView（复用它会残留上一场景的 delegate 回调）
+            func freshTextView(_ text: String) -> InputBubbleTextView {
+                let tv = InputBubbleTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 60))
+                tv.string = text
+                controller.textView = tv
+                return tv
+            }
+
+            // --- 5a. Enter=换行语义（默认）：handleEnter 的 else 臂 ---
+            InputBubblePreferences.submitOnEnter = false
+            controller.phase = .open
+            do {
+                let tv = freshTextView("2. x")
+                tv.setSelectedRange(NSRange(location: 4, length: 0))
+                controller.handleEnter(commandHeld: false)
+                check("listCtl: Enter 换行臂续编号", tv.string == "2. x\n3. ")
+                let tv2 = freshTextView("纯文本")
+                tv2.setSelectedRange(NSRange(location: 3, length: 0))
+                controller.handleEnter(commandHeld: false)
+                check("listCtl: 非列表行回车落默认换行", tv2.string == "纯文本\n")
+            }
+
+            // --- 5b. ⇧Enter 走 doCommandBy 委托：与 Enter 同语义续接 ---
+            do {
+                let tv = freshTextView("7. z")
+                tv.setSelectedRange(NSRange(location: 4, length: 0))
+                check("listCtl: ⇧Enter 委托路径同样续编号（消费=true）",
+                      controller.textView(tv, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+                check("listCtl: ⇧Enter 续接结果 `7. z\n8. `", tv.string == "7. z\n8. ")
+                let plain = freshTextView("正文")
+                plain.setSelectedRange(NSRange(location: 2, length: 0))
+                check("listCtl: 非列表 ⇧Enter 委托返回 false（落默认换行）",
+                      !controller.textView(plain, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+            }
+
+            // --- 5c. 提交语义纯决策：编辑器不得夹带续接 ---
+            check("listCtl: ⌘Enter 默认解析为提交（不走续接）",
+                  InputBubbleKeyPlan.resolveEnterAction(commandHeld: true, submitOnEnter: false) == .submit)
+            check("listCtl: submitOnEnter 时 Enter=提交、⌘Enter=仅粘贴",
+                  InputBubbleKeyPlan.resolveEnterAction(commandHeld: false, submitOnEnter: true) == .submit
+                  && InputBubbleKeyPlan.resolveEnterAction(commandHeld: true, submitOnEnter: true) == .pasteOnly)
+            check("listCtl: 默认 Enter 解析 nil（换行语义→走续接）",
+                  InputBubbleKeyPlan.resolveEnterAction(commandHeld: false, submitOnEnter: false) == nil)
+
+            // --- 5d. 非 open 态一律早退（不留光标改动） ---
+            controller.phase = .idle
+            do {
+                let tv = freshTextView("1. x")
+                tv.setSelectedRange(NSRange(location: 4, length: 0))
+                controller.handleEnter(commandHeld: false)
+                check("listCtl: 非 open 态 handleEnter 早退", tv.string == "1. x")
+            }
+
+            controller.phase = savedPhase
+            controller.textView = savedTextView
+            InputBubblePreferences.submitOnEnter = savedSubmitOnEnter
+        }
     }
 }
 

@@ -76,6 +76,46 @@ class InputBubbleTextView: NSTextView {
     }
 }
 
+// MARK: - 输入框回车续接（B383：列表自动编号/续接，2026-12-20）
+/// 用户诉求：打 `1. foo` 回车下一行自动接 `2. `；`- foo` 回车接 `- `。
+/// 纯逻辑全在 BubbleListContinuationPlan（Runner 直测），这里只把计划落到
+/// textStorage 并恢复选区/滚动——文本系统编辑走 shouldChangeText/didChangeText，
+/// Markdown 实时渲染与草稿保存照常被触发。
+extension NSTextView {
+    /// 若光标处是列表行尾，则按续接计划插入换行与下一行标记；返回 true=已消费。
+    /// 非列表行 / 行中回车返回 false（调用方落默认换行）。
+    func insertListContinuationIfAppropriate() -> Bool {
+        guard let storage = textStorage else { return false }
+        // IME 组词态：回车是「确认候选词」，绝不能当列表续接（B172 同款铁律）
+        guard !hasMarkedText() else { return false }
+        let cursor = selectedRange()
+        guard cursor.length == 0 else { return false }   // 有选区 = 用户要替换，不套模板
+        let source = storage.string
+        let ctx = BubbleListContinuationPlan.lineContext(source: source, cursorLocation: cursor.location)
+        if BubbleListContinuationPlan.shouldExitList(context: ctx) {
+            // 空列表项回车 = 退出列表：标记删掉、行留空、光标落行首
+            let range = NSRange(location: ctx.lineStart, length: ctx.line.utf16.count)
+            guard shouldChangeText(in: range, replacementString: "") else { return true }
+            storage.replaceCharacters(in: range, with: "")
+            setSelectedRange(NSRange(location: ctx.lineStart, length: 0))
+            didChangeText()
+            return true
+        }
+        switch BubbleListContinuationPlan.planForReturn(context: ctx) {
+        case .none:
+            return false
+        case .insert(let text):
+            guard shouldChangeText(in: NSRange(location: cursor.location, length: 0), replacementString: text) else {
+                return true   // 取消费用——不落编辑但已消费键位
+            }
+            storage.replaceCharacters(in: NSRange(location: cursor.location, length: 0), with: text)
+            setSelectedRange(NSRange(location: cursor.location + (text as NSString).length, length: 0))
+            didChangeText()
+            return true
+        }
+    }
+}
+
 // MARK: - Markdown 实时渲染输入框（Typora 式编辑即预览，2026-09-20）
 /// 键位语义与 InputBubbleTextView 完全一致（Enter/⌘Enter 拦截、↑↓ 历史、⌘Y 全继承），
 /// 差异仅在显示层：用户编辑 / 程序化赋值后全文重渲染（源码零改动只换属性，

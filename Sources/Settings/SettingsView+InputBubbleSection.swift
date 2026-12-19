@@ -131,7 +131,7 @@ private struct InputBubbleSectionView: View {
 
             SettingsRow(
                 title: "编辑器形态",
-                detail: "多行文本 = 现行纯文本编辑；Markdown 实时预览 = Typora 式输入即渲染（标题/粗体/代码块等边输入边上样式，语法标记保留，提交的仍是 Markdown 源文本，注入语义不变）。改动立即生效，气泡开着时自动热切换。"
+                detail: "多行文本 = 现行纯文本编辑；Markdown 实时预览 = Typora 式输入即渲染（标题/粗体/代码块等边输入边上样式，语法标记保留，提交的仍是 Markdown 源文本，注入语义不变）。改动立即生效，气泡开着时自动热切换。两种形态都支持列表自动编号：行尾回车时 `1. 项` 自动接 `2. `、`- 项` 自动接 `- `，空列表项再回车即退出列表。"
             ) {
                 Picker("", selection: $editorKind) {
                     Text("多行文本").tag(InputBubbleEditorKind.plain)

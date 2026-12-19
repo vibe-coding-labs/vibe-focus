@@ -69,7 +69,7 @@ Bindings are per session, so several Claude Code instances can run in parallel w
 
 ### Type without switching windows
 
-Press **⌃X** to open the input bubble. Type the prompt where you are, and Vibe Focus injects it into the target terminal in one shot — no focus switch, no per-keystroke lag on SSH sessions. The bubble supports live Markdown rendering, ↑/↓ history, a `⌘Y` history panel, per-window drafts, and an Accessibility write-back check before submitting so long prompts are not lost between "pasted" and "sent".
+Press **⌃X** to open the input bubble. Type the prompt where you are, and Vibe Focus injects it into the target terminal in one shot — no focus switch, no per-keystroke lag on SSH sessions. The bubble supports live Markdown rendering, automatic list numbering (Return at the end of `1. item` continues with `2. `; Return on an empty item exits the list), ↑/↓ history, a `⌘Y` history panel, per-window drafts, and an Accessibility write-back check before submitting so long prompts are not lost between "pasted" and "sent".
 
 ### Organize terminals into a grid
 

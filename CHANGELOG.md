@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The input bubble now auto-numbers lists.** Press Return at the end of a list
+  item and the next line is prefilled: `1. foo` → `2. `, `9. foo` → `10. `,
+  `1) foo` → `2) `, `- foo` → `- ` (leading indentation is carried over).
+- Boundary rules are honest and narrow: Return in the middle of a line (a split,
+  not a continuation) and lines whose marker lacks the required space after it
+  (`1.item`) are left to the plain newline; Return on an empty list item
+  (`1. ` / `- ` with nothing typed) exits the list (deletes the marker).
+- Works in both editor modes (plain and Markdown live preview) and on both
+  Return paths (⏎ continuation and ⇧⏎ `insertNewline` delegate), while any submit
+  semantics (⏎ in submit-on-Enter mode, ⌘⏎ paste-only, Esc) are untouched —
+  submission never carries editor behavior. IME composition and selections are
+  never rewritten.
+- Logic lives in the pure, AppKit-free `BubbleListContinuationPlan`
+  (`Sources/Bubble/BubbleListContinuationPlan.swift`); the same marker grammar
+  as `MarkdownLiveRenderPlan`, so a line that continues also renders as a list.
+  Runner coverage: `runInputBubbleMarkdownTests` K1–K5 (pure truth table,
+  line-context math, real `NSTextView` edit path, Markdown view re-render,
+  controller key arms).
+
 ### Fixed
 
 - **Cross-display moves of iTerm2 windows are now a single frame — the two-step

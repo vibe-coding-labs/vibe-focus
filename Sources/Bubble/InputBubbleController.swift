@@ -611,6 +611,9 @@ final class InputBubbleController: NSObject {
 extension InputBubbleController: NSTextViewDelegate {
     /// B162：InputBubbleTextView.keyDown 的 Enter/⌘Enter 拦截回调。
     /// 解析 nil = 不注入、插字面换行（默认交互 Enter 换行；⇧Enter 不会到达此处）。
+    /// B383（2026-12-20）：只有「插入换行」臂（解析 nil）走列表续接——`1. foo` 回车
+    /// 接 `2. `、`- foo` 接 `- `；有任何提交语义（.submit / .pasteOnly / .cancel）
+    /// 一律原样注入，绝不夹带编辑器行为（.pasteOnly = 只粘贴到终端，不是换行）。
     func handleEnter(commandHeld: Bool) {
         guard phase == .open else { return }
         if let mode = InputBubbleKeyPlan.resolveEnterAction(
@@ -618,16 +621,17 @@ extension InputBubbleController: NSTextViewDelegate {
             submitOnEnter: InputBubblePreferences.submitOnEnter
         ) {
             submit(mode: mode)
-        } else {
+        } else if textView?.insertListContinuationIfAppropriate() != true {
             textView?.insertNewline(nil)
         }
     }
 
     func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         // 到此的 insertNewline 只有 ⇧Enter / IME 路径（⌘Enter 在文本系统派发 noop:，
-        // 从未到过这层——B129~B161 静默失效根因），一律默认行为：插入字面换行。
+        // 从未到过这层——B129~B161 静默失效根因）。B383：⇧Enter 同为「插入换行」，
+        // 列表续接语义与 Enter 一致（Typora/Excel 同款：换行就续编号）。
         if commandSelector == #selector(NSResponder.insertNewline(_:)) {
-            return false
+            return textView.insertListContinuationIfAppropriate()
         }
         switch commandSelector {
         case #selector(NSResponder.cancelOperation(_:)):
