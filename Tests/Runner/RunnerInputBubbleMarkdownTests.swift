@@ -377,7 +377,7 @@ extension RunnerHarness {
             tv.setSelectedRange(NSRange(location: 6, length: 0))
             check("listView: 有序行尾回车消费键位", tv.insertListContinuationIfAppropriate())
             check("listView: 文本落为 `1. foo\\n2. `", tv.string == "1. foo\n2. ")
-            check("listView: 光标落在新标记之后", tv.selectedRange() == NSRange(location: 11, length: 0))
+            check("listView: 光标落在新标记之后", tv.selectedRange() == NSRange(location: 10, length: 0))
 
             tv.string = "- a"
             tv.setSelectedRange(NSRange(location: 3, length: 0))
