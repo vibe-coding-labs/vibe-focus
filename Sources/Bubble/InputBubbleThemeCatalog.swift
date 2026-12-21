@@ -16,19 +16,12 @@ import Foundation
 // 缓存策略：用户主题文件在每次「设置页打开/主题切换/显式 reloadUserThemes」时重读；
 // 运行期渲染只读缓存，绝不在 draw 里碰文件系统。
 
-// MARK: - 内置主题值助手（模块内视图/Markdown 渲染共用，避免各文件重复字面量）
+// MARK: - 内置主题值助手（hex 字面量 → 主题色值，模块内共用）
+// 注：不写成 ThemeColorPair 的扩展——枚举 InputBubbleThemeCatalog 里的静态
+// 属性初始化器不能裸调「兄弟类型的静态成员」（CI emit-module 实测
+// "cannot find 'pair' in scope"），必须走枚举内部私有助手（见 builtins 段）。
 
-extension ThemeColorPair {
-    /// 单值 → 亮暗同色
-    static func same(_ value: UInt32) -> ThemeColorPair {
-        ThemeColorPair(light: hex(value), dark: hex(value))
-    }
-
-    /// 亮暗双值（hex 字面量）
-    static func pair(dark: UInt32, light: UInt32) -> ThemeColorPair {
-        ThemeColorPair(light: hex(light), dark: hex(dark))
-    }
-
+enum ThemeHexLiterals {
     static func hex(_ value: UInt32) -> ThemeHexColor {
         ThemeHexColor(red: UInt8((value >> 16) & 0xFF),
                       green: UInt8((value >> 8) & 0xFF),
@@ -70,11 +63,11 @@ enum InputBubbleThemeCatalog {
 
     // MARK: 内置主题
 
-    /// 枚举内构造期使用的值助手（转调 ThemeColorPair 扩展的静态构造函数；
-    /// 静态属性初始化器里不能裸调兄弟类型的成员，必须经限定名）。
-    private static func hex(_ value: UInt32) -> ThemeHexColor { ThemeColorPair.hex(value) }
+    /// 枚举内构造期使用的值助手（静态属性初始化器里不能裸调兄弟类型的成员，
+    /// 这里给出同文件内的显式入口）。
+    private static func hex(_ value: UInt32) -> ThemeHexColor { ThemeHexLiterals.hex(value) }
     private static func pair(dark: UInt32, light: UInt32) -> ThemeColorPair {
-        ThemeColorPair.pair(dark: dark, light: light)
+        ThemeColorPair(light: hex(light), dark: hex(dark))
     }
 
     /// 已知品牌白的半透明描边（border 在暗色下刻意是白 12%）
