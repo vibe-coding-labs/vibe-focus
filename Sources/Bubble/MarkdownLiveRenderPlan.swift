@@ -268,6 +268,8 @@ enum MarkdownLiveRenderPlan {
     @MainActor static var dimColor: NSColor { dimTint(theme: ThemeContext.current()) }
     static func dimTint(theme: ThemeContext) -> NSColor { theme.theme.dimColor(dark: theme.isDark) }
     static func codeTint(theme: ThemeContext) -> NSColor { theme.theme.codeBackgroundColor(dark: theme.isDark) }
+    /// 代码底色（旧公开属性名，测试/外部引用面沿用；语义 = 当前主题代码底色）
+    @MainActor static var codeBackgroundColor: NSColor { codeTint(theme: ThemeContext.current()) }
 
     /// 正文基样式（全文先铺底，再逐块/逐行内叠加）。
     @MainActor static func baseAttributes() -> [NSAttributedString.Key: Any] { baseAttributes(theme: ThemeContext.current()) }

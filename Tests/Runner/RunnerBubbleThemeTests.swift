@@ -174,17 +174,17 @@ extension RunnerHarness {
             ]
             """
             let arrayData = Data(arrayJSON.utf8)
-            let (themes, warnings) = InputBubbleThemeCatalog.parseUserThemes(data: arrayData)
-            check("themeFile: 数组形态解析两条", themes.count == 2)
+            let (parsedThemes, warnings) = InputBubbleThemeCatalog.parseUserThemes(data: arrayData)
+            check("themeFile: 数组形态解析两条", parsedThemes.count == 2)
             check("themeFile: 自定义 parent 链继承（accent 传递）",
-                  themes["child"]?.accent == themes["base-blue"]?.accent)
+                  parsedThemes["child"]?.accent == parsedThemes["base-blue"]?.accent)
             check("themeFile: 自定义 parent 链的基点 = 内置 midnight",
-                  themes["child"]?.baseID == "base-blue"
-                  && themes["base-blue"]?.accent.light == ThemeHexColor.parse("#1122FF"))
+                  parsedThemes["child"]?.baseID == "base-blue"
+                  && parsedThemes["base-blue"]?.accent.light == ThemeHexColor.parse("#1122FF"))
             check("themeFile: 数组形态零告警", warnings.isEmpty)
 
             // themes 顶层形态（示例模板同款）
-            let wrappedJSON = #"{"themes":[{"id":"ocean","parent":"cream","background":"#EEF4FA"}]}"#
+            let wrappedJSON = "{\"themes\":[{\"id\":\"ocean\",\"parent\":\"cream\",\"background\":\"#EEF4FA\"}]}"
             let (wrapped, _) = InputBubbleThemeCatalog.parseUserThemes(data: Data(wrappedJSON.utf8))
             check("themeFile: {\"themes\":[...]} 顶层形态可解析", wrapped["ocean"] != nil)
             check("themeFile: 单值颜色同时作为亮暗槽",
@@ -250,7 +250,7 @@ extension RunnerHarness {
                   && InputBubbleThemeCatalog.userThemeWarnings.isEmpty)
 
             // 写一份自定义主题再重读
-            let custom = #"{"themes":[{"id":"reef","name":"珊瑚礁","parent":"sakura","accent":"#00AA88"}]}"#
+            let custom = "{\"themes\":[{\"id\":\"reef\",\"name\":\"珊瑚礁\",\"parent\":\"sakura\",\"accent\":\"#00AA88\"}]}"
             try? custom.write(toFile: home + "/.vibefocus/bubble-themes.json", atomically: true, encoding: .utf8)
             let warnings = InputBubbleThemeCatalog.reloadUserThemes(home: home)
             check("themeIO: 自定义主题读入缓存且零告警",
@@ -432,8 +432,12 @@ extension RunnerHarness {
                 theme: cream, isDark: false)
             let bodyRender = MarkdownLiveRenderPlan.render("正文", theme: bodyCtx)
             let bodyColor = bodyRender.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
-            check("themeView: cream 亮色正文色 = #40362B",
-                  bodyColor?.hexString == "#40362B")
+            var br: CGFloat = 0, bg: CGFloat = 0, bb: CGFloat = 0, ba: CGFloat = 0
+            bodyColor?.getRed(&br, green: &bg, blue: &bb, alpha: &ba)
+            let bodyHex = ThemeHexColor(red: UInt8((br * 255).rounded()),
+                                        green: UInt8((bg * 255).rounded()),
+                                        blue: UInt8((bb * 255).rounded()))
+            check("themeView: cream 亮色正文色 = #40362B", bodyHex == ThemeHexColor.parse("#40362B"))
             // 字号缩放：主题 size 12.5 → 标题按 12.5/13 缩放
             // 标题字号按主题正文基础字号缩放（终端主题 family=Menlo size=12.5 →
             // h1 = 20 × 12.5/13 ≈ 19.23；字体在本机可用并命名字体时 pointSize 精确）

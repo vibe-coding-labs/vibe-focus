@@ -115,8 +115,8 @@ extension RunnerHarness {
             // 写前重读用户主题的时序：Agent 先写文件再设主题也能命中（隔离 home）
             let isolatedHome = NSTemporaryDirectory() + "vf-agent-theme-\(UUID().uuidString)"
             try? FileManager.default.createDirectory(atPath: isolatedHome + "/.vibefocus", withIntermediateDirectories: true)
-            let themes = #"{"themes":[{"id":"ai-made","name":"AI 主题","parent":"cream","accent":"#123456"}]}"#
-            try? themes.write(toFile: isolatedHome + "/.vibefocus/bubble-themes.json", atomically: true, encoding: .utf8)
+            let themeJSON = "{\"themes\":[{\"id\":\"ai-made\",\"name\":\"AI 主题\",\"parent\":\"cream\",\"accent\":\"#123456\"}]}"
+            try? themeJSON.write(toFile: isolatedHome + "/.vibefocus/bubble-themes.json", atomically: true, encoding: .utf8)
             InputBubbleThemeCatalog.reloadUserThemes(home: isolatedHome)
             check("catalog: 用户主题加载后可被目录识别",
                   InputBubbleThemeCatalog.allThemes.contains(where: { $0.id == "ai-made" }))

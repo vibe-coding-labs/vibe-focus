@@ -100,7 +100,7 @@ extension RunnerHarness {
         check("agentCLITheme F5: list 为本地直读（无 API 端点）",
               AgentCLICommand.bubbleThemeList.apiEndpoint == nil)
         check("agentCLITheme F6: set 转发 POST /settings 且 body= bubble.theme",
-              AgentCLICommand.bubbleThemeSet(id: "x").apiEndpoint?
+              AgentCLICommand.bubbleThemeSet(id: "x").apiEndpoint
                   == AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
               && (AgentCLICommand.bubbleThemeSet(id: "x").apiBody["key"] as? String) == "bubble.theme"
               && (AgentCLICommand.bubbleThemeSet(id: "x").apiBody["value"] as? String) == "x")
