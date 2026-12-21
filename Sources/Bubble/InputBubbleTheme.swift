@@ -173,6 +173,17 @@ struct InputBubbleThemeSpec: Equatable, Sendable {
     // 色值便捷取用（dark = 解析后的外观槽）
     func color(_ pair: ThemeColorPair, dark: Bool) -> NSColor { pair.nsColor(forAppearance: dark) }
 
+    func borderColor(dark: Bool) -> NSColor { color(border, dark: dark) }
+    func accentColor(dark: Bool) -> NSColor { color(accent, dark: dark) }
+    func accentPeachColor(dark: Bool) -> NSColor { color(accentPeach, dark: dark) }
+    func textColor(dark: Bool) -> NSColor { color(text, dark: dark) }
+    func dimColor(dark: Bool) -> NSColor { color(dim, dark: dark) }
+    func hintColor(dark: Bool) -> NSColor { color(hint, dark: dark) }
+    func codeBackgroundColor(dark: Bool) -> NSColor { color(codeBackground, dark: dark) }
+    func draftBadgeColor(dark: Bool) -> NSColor { color(draftBadge, dark: dark) }
+    func rowFillColor(dark: Bool) -> NSColor { color(rowFill, dark: dark) }
+    func rowBorderColor(dark: Bool) -> NSColor { color(rowBorder, dark: dark) }
+
     /// 半透明叠加后的卡片底色（视图层 draw 直接用）。
     func cardBackground(dark: Bool) -> NSColor {
         background.nsColor(forAppearance: dark).withAlphaComponent(backgroundAlpha)
@@ -187,7 +198,6 @@ struct InputBubbleThemeSpec: Equatable, Sendable {
            let named = NSFont(name: family, size: size) {
             return named
         }
-        if let named = NSFont(name: family, size: size) { return named }
         return NSFont.systemFont(ofSize: size, weight: weight)
     }
 

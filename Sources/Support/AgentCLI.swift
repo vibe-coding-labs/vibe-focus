@@ -93,7 +93,8 @@ public enum AgentCLICommand: Equatable, Sendable {
             return ["key": key, "value": AgentCLIRouter.parseCLIValue(value)]
         case .bubbleThemeSet(let id):
             return ["key": "bubble.theme", "value": id]
-        case .status, .windowsList, .sessionsList, .snapshotsList, .settingsGet:
+        case .status, .windowsList, .sessionsList, .snapshotsList, .settingsGet,
+             .bubbleThemeList:
             return [:]
         }
     }
@@ -359,7 +360,7 @@ public enum AgentCLI {
         case .sessionsList:
             return runSessionsList(home: home)
         case .bubbleThemeList:
-            return runBubbleThemeList(home: home)
+            return runBubbleThemeListOnMain(home: home)
         default:
             return runViaAPI(command, home: home, preferCFPreferences: preferCFPreferences)
         }
@@ -393,6 +394,20 @@ public enum AgentCLI {
             }
             return d
         }
+    }
+
+    /// B384：主题目录是 @MainActor（NSFontManager/UserDefaults 主线程约束），
+    /// CLI 主线程即 App 主线程——直接在 main 上执行；非主线程调用时同步派发
+    /// （只读命令、毫秒级，不持锁等待）。
+    private static func runBubbleThemeListOnMain(home: String) -> Int32 {
+        if Thread.isMainThread {
+            return MainActor.assumeIsolated { runBubbleThemeList(home: home) }
+        }
+        var code: Int32 = AgentCLIExitCode.operationFailed
+        DispatchQueue.main.sync {
+            code = MainActor.assumeIsolated { runBubbleThemeList(home: home) }
+        }
+        return code
     }
 
     // 本地直读：气泡主题清单（内置 6 套 + 用户文件解析结果；免 App 在跑）。

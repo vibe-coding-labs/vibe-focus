@@ -234,10 +234,12 @@ enum InputBubbleThemeCatalog {
 
     // MARK: 字体家族可用性（Resolver 也调，做成目录级静态入口）
 
-    /// 系统可用字体家族名单（首查缓存；NSFontManager 主线程访问）
-    private static var fontFamilyCache: Set<String>?
+    /// 系统可用字体家族名单（首查缓存；NSFontManager 主线程访问）。
+    /// nonisolated(unsafe)：只被 nonisolated 字体可用性检查读/写，实际调用都在
+    /// 主线程（视图构造/主题解析），并发风险面为零（仓库既有模式）。
+    nonisolated(unsafe) private static var fontFamilyCache: Set<String>?
 
-    static func isAvailableFontFamily(_ family: String) -> Bool {
+    nonisolated static func isAvailableFontFamily(_ family: String) -> Bool {
         if let cached = fontFamilyCache { return cached.contains(family) }
         let families = Set(NSFontManager.shared.availableFontFamilies)
         fontFamilyCache = families
@@ -399,13 +401,13 @@ enum InputBubbleThemeCatalog {
     // MARK: 设置页/Agent 用的 JSON 模板
 
     /// 一条完整的 AI 可照抄示例（文件名 bubble-themes.example.json，每次读取时刷新）。
-    static func exampleJSON() -> String {
+    nonisolated static func exampleJSON() -> String {
         // 注意：这是写进用户 home 目录的纯 JSON 文件内容；说明文字用 "_readme"
         // 数组内嵌（JSON 标准允许额外键，解析侧只看 themes）。
         let readme: [String] = [
             "VibeFocus 输入气泡自定义主题示例。改完复制为 bubble-themes.json。",
             "themes 数组每项一套主题；除 id 外字段全可省略（省略=从 parent 继承）。",
-            #"颜色写作 "#RRGGBB" 或 {"light": "#……", "dark": "#……"}；也接受 "#RGB"。"#,
+            "颜色写作 \"#RRGGBB\" 或 {\"light\": \"#……\", \"dark\": \"#……\"}；也接受 \"#RGB\"。",
             "parent 填内置 id（cream/sakura/midnight/terminal/paper/mono）或另一套自定义主题 id。",
             "保存后在「设置 > 输入气泡 > 主题」点「刷新自定义主题」即生效。"
         ]

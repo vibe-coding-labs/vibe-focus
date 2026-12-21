@@ -220,7 +220,8 @@ enum MarkdownLiveRenderPlan {
         }
 
         static func current() -> ThemeContext {
-            InputBubbleThemeCatalog.resolvedTheme(for: NSApp.effectiveAppearance)
+            let resolved = InputBubbleThemeCatalog.resolvedTheme(for: NSApp.effectiveAppearance)
+            return ThemeContext(theme: resolved.theme, isDark: resolved.dark)
         }
     }
 
@@ -255,30 +256,26 @@ enum MarkdownLiveRenderPlan {
     }
 
     /// 颜色全部取自主题（深浅色由解析外观决定）；渲染期调用点先解析一次外观再下传。
-    static var textColor: NSColor { resolvedTextColor(theme: ThemeContext.current()) }
-    static func resolvedTextColor(theme: ThemeContext) -> NSColor { theme.theme.color(theme.theme.text, dark: theme.isDark) }
-    static var accentColor: NSColor { resolvedAccentColor(theme: ThemeContext.current()) }
-    static func resolvedAccentColor(theme: ThemeContext) -> NSColor { theme.theme.color(theme.theme.accent, dark: theme.isDark) }
-    static var dimColor: NSColor { resolvedDimColor(theme: ThemeContext.current()) }
-    static func resolvedDimColor(theme: ThemeContext) -> NSColor { theme.theme.color(theme.theme.dim, dark: theme.isDark) }
-    static var codeBackgroundColor: NSColor { resolvedCodeBackgroundColor(theme: ThemeContext.current()) }
-    static func resolvedCodeBackgroundColor(theme: ThemeContext) -> NSColor {
-        let pair = theme.theme.codeBackground
-        // 代码底色小面积铺在正文上：主题值若是半透明描边色（row 类共用值），
-        // 叠加后仍可读——不额外改透明度，保持主题作者的控制权。
-        return pair.nsColor(forAppearance: theme.isDark)
-    }
+    /// 命名避开 NSColor 属性同名（accentColor 等曾触发「cannot call value of
+    /// non-function type 'NSColor'」的静态 var/函数重载冲突）。
+    static var textColor: NSColor { bodyTextColor(theme: ThemeContext.current()) }
+    static func bodyTextColor(theme: ThemeContext) -> NSColor { theme.theme.textColor(dark: theme.isDark) }
+    static var accentColor: NSColor { accentTint(theme: ThemeContext.current()) }
+    static func accentTint(theme: ThemeContext) -> NSColor { theme.theme.accentColor(dark: theme.isDark) }
+    static var dimColor: NSColor { dimTint(theme: ThemeContext.current()) }
+    static func dimTint(theme: ThemeContext) -> NSColor { theme.theme.dimColor(dark: theme.isDark) }
+    static func codeTint(theme: ThemeContext) -> NSColor { theme.theme.codeBackgroundColor(dark: theme.isDark) }
 
     /// 正文基样式（全文先铺底，再逐块/逐行内叠加）。
     static func baseAttributes() -> [NSAttributedString.Key: Any] { baseAttributes(theme: ThemeContext.current()) }
     static func baseAttributes(theme: ThemeContext) -> [NSAttributedString.Key: Any] {
-        [.font: baseFont(theme: theme), .foregroundColor: resolvedTextColor(theme: theme)]
+        [.font: baseFont(theme: theme), .foregroundColor: bodyTextColor(theme: theme)]
     }
 
     private static func codeAttributes(theme: ThemeContext) -> [NSAttributedString.Key: Any] {
         [.font: codeFont(theme: theme),
-         .foregroundColor: resolvedTextColor(theme: theme),
-         .backgroundColor: codeBackgroundColor(theme: theme)]
+         .foregroundColor: bodyTextColor(theme: theme),
+         .backgroundColor: codeTint(theme: theme)]
     }
 
     // MARK: - 全文渲染
@@ -300,15 +297,15 @@ enum MarkdownLiveRenderPlan {
             case .heading(let level):
                 out.addAttributes([
                     .font: headingFont(level: level, theme: ctx),
-                    .foregroundColor: level <= 3 ? resolvedAccentColor(theme: ctx) : resolvedTextColor(theme: ctx)
+                    .foregroundColor: level <= 3 ? accentTint(theme: ctx) : bodyTextColor(theme: ctx)
                 ], range: block.range)
             case .quote:
                 out.addAttributes([
                     .font: italicFont(of: baseFont(theme: ctx)),
-                    .foregroundColor: resolvedDimColor(theme: ctx)
+                    .foregroundColor: dimTint(theme: ctx)
                 ], range: block.range)
             case .hr:
-                out.addAttribute(.foregroundColor, value: resolvedDimColor(theme: ctx), range: block.range)
+                out.addAttribute(.foregroundColor, value: dimTint(theme: ctx), range: block.range)
             case .fenceMarker, .codeLine:
                 out.addAttributes(codeAttributes(theme: ctx), range: block.range)
             case .listItem, .paragraph:
@@ -318,7 +315,7 @@ enum MarkdownLiveRenderPlan {
             if block.markerLength > 0 {
                 out.addAttribute(
                     .foregroundColor,
-                    value: resolvedDimColor(theme: ctx),
+                    value: dimTint(theme: ctx),
                     range: NSRange(location: block.range.location, length: block.markerLength)
                 )
             }
@@ -336,11 +333,11 @@ enum MarkdownLiveRenderPlan {
             for span in inlineSpans(in: content, baseLocation: contentBase) {
                 switch span.kind {
                 case .code:
-                    out.addAttributes([.font: codeFont(theme: ctx), .backgroundColor: resolvedCodeBackgroundColor(theme: ctx)],
+                    out.addAttributes([.font: codeFont(theme: ctx), .backgroundColor: codeTint(theme: ctx)],
                                       range: span.range)
                 case .link:
                     out.addAttributes([
-                        .foregroundColor: resolvedAccentColor(theme: ctx),
+                        .foregroundColor: accentTint(theme: ctx),
                         .underlineStyle: NSUnderlineStyle.single.rawValue
                     ], range: span.range)
                 case .bold:
@@ -405,11 +402,11 @@ enum MarkdownLiveRenderPlan {
         if let level = headingLevel(ofLine: lineContent) {
             return [
                 .font: headingFont(level: level, theme: ctx),
-                .foregroundColor: level <= 3 ? resolvedAccentColor(theme: ctx) : resolvedTextColor(theme: ctx)
+                .foregroundColor: level <= 3 ? accentTint(theme: ctx) : bodyTextColor(theme: ctx)
             ]
         }
         if quoteMarkerLength(ofLine: lineContent) > 0 {
-            return [.font: italicFont(of: baseFont(theme: ctx)), .foregroundColor: resolvedDimColor(theme: ctx)]
+            return [.font: italicFont(of: baseFont(theme: ctx)), .foregroundColor: dimTint(theme: ctx)]
         }
         switch span.kind {
         case .codeLine, .fenceMarker: return codeAttributes(theme: ctx)

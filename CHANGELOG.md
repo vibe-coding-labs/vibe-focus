@@ -9,6 +9,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The input bubble is now themeable, with user- and AI-authored themes.** Six
+  built-in themes ship in Settings → Input bubble → Theme: `cream` (the existing
+  look, now expressed as theme values), `sakura`, `midnight`, `terminal`,
+  `paper` and `mono`. Each defines background/border/accent/text/dim/hint/
+  code/draft-badge/row colors (light + dark slots), corner radius, button
+  style (gradient pill / solid rounded / outline / square) and font
+  (family/size/weight). The card, submit/close/history buttons, resize grip,
+  the whole history panel and live Markdown rendering all follow the theme;
+  switching applies live to an open bubble without rebuilding it (text, selection
+  and layout are preserved).
+- **Custom themes are a file, not code.** Write `~/.vibefocus/bubble-themes.json`
+  (JSON array or `{"themes": [...]}`); every field except `id` is optional and
+  inherits from `parent` (a built-in id or another custom theme, default
+  `cream`), so a one-color tweak is a three-line entry. Invalid colors, radii,
+  button styles or font families fall back to the inherited value with a
+  warning instead of breaking the whole theme. A ready-to-copy template is
+  written next to it as `bubble-themes.example.json` on every read.
+- **Appearance override**: follow the system, or force light/dark slots for the
+  bubble (and history panel) only — handy for previewing a theme under any
+  system appearance.
+- **Agents can do it through the existing channels.** Settings whitelist gained
+  `bubble.theme` and `bubble.appearance`; the CLI gained `bubble theme list`
+  (local, works without the app) and `bubble theme set --id <id>`; and the
+  installed Claude skill (`SKILL.md`) now documents the exact JSON fields and
+  steps, so an AI session can design and enable a theme end-to-end.
+
+### Changed
+
+- Bubble, history-panel and Markdown-preview colors, fonts and corner radii
+  now come from a single theme source (`InputBubbleTheme` /
+  `InputBubbleThemeCatalog`) instead of per-view hex literals. The default
+  `cream` theme reproduces the previous hardcoded values exactly, so existing
+  installs look identical until a theme is chosen.
+
 - **The input bubble now auto-numbers lists.** Press Return at the end of a list
   item and the next line is prefilled: `1. foo` → `2. `, `9. foo` → `10. `,
   `1) foo` → `2) `, `- foo` → `- ` (leading indentation is carried over).

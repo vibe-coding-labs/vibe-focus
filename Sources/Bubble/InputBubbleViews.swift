@@ -171,6 +171,7 @@ final class MarkdownBubbleTextView: InputBubbleTextView {
 // MARK: - 主题解析（B384：所有气泡自绘视图的取色唯一入口）
 /// 主题 id + 强制外观策略 →（主题, 解析外观暗色位）。视图在 draw / 构造时现查，
 /// 主题切换通知到达后 needsDisplay 重绘即套用新值（不重建面板）。
+@MainActor
 func resolveBubbleTheme(_ appearance: NSAppearance) -> (theme: InputBubbleThemeSpec, dark: Bool) {
     InputBubbleThemeCatalog.resolvedTheme(for: appearance)
 }
@@ -212,6 +213,52 @@ final class BubbleCardView: NSView {
     func applyTheme(_ theme: InputBubbleThemeSpec) {
         layer?.cornerRadius = theme.cornerRadius
         needsDisplay = true
+    }
+
+    /// B175：按面板尺寸统一摆放内容（初建 / 拖拽 relayout / 设置页联动 relayout 共用）。
+    /// 输入区宽度变化后同步 textContainer（与 builtPanel 初建同式）。
+    func applyLayout(size: NSSize) {
+        frame = NSRect(origin: .zero, size: size)
+        let frames = InputBubbleLayout.contentFrames(for: size)
+        hintLabel?.frame = frames.hint
+        scrollView?.frame = frames.scroll
+        submitButton?.frame = frames.button
+        resizeHandle?.frame = frames.grip
+        closeButton?.frame = frames.close
+        historyButton?.frame = frames.history
+        if let scrollView, let textView = scrollView.documentView as? NSTextView {
+            // B178：显式 tile 同步 clip/滚动条与 documentView 宽度（不依赖活窗口布局时机，
+            // legacy 滚动条槽出现/消失的可视宽变化也在这一步收敛）
+            scrollView.tile()
+            // B178：钉死「文档宽 = 可视宽」不变量——isHorizontallyResizable=false 是
+            // 产品语义（放不下就换行），宽度同步不delegate给 autoresizing 的隐式时机
+            //（跨滚动条风格/暂态窗口下 AppKit 可能残留 ±滚动条槽宽的错位）
+            let visibleWidth = scrollView.contentView.bounds.width
+            if abs(textView.frame.width - visibleWidth) > 0.5 {
+                textView.setFrameSize(NSSize(width: visibleWidth, height: textView.frame.height))
+            }
+            textView.textContainer?.containerSize = NSSize(
+                width: scrollView.contentSize.width,
+                height: CGFloat.greatestFiniteMagnitude
+            )
+        }
+        normalizeHorizontalOrigin()
+    }
+
+    /// B178：横向漂移归零——宽度暂态期间（建框/联动 relayout/竖向滚动条出现改变可视宽），
+    /// 光标跳尾的 scrollRangeToVisible 会把 clip/textView 的 origin.x 带偏且无人复位，
+    /// 表现为文本左缘被裁（用户截图实锤「/goal」只剩「oal」，体感即「水平滚动条」）。
+    /// 每次布局与选区落定后强制回零；横向滚动已被策略禁用，这里只清残局。
+    func normalizeHorizontalOrigin() {
+        guard let scrollView, let textView = scrollView.documentView as? NSTextView else { return }
+        let clip = scrollView.contentView
+        if clip.bounds.origin.x != 0 {
+            clip.scroll(to: NSPoint(x: 0, y: clip.bounds.origin.y))
+            scrollView.reflectScrolledClipView(clip)
+        }
+        if textView.bounds.origin.x != 0 {
+            textView.setBoundsOrigin(NSPoint(x: 0, y: textView.bounds.origin.y))
+        }
     }
 }
 
