@@ -248,9 +248,14 @@ enum ThemeColorProvider {
         case codeBackground
     }
 
+    @MainActor
     static func make(for slot: Slot) -> NSColor {
         NSColor(name: nil) { appearance in
-            let (theme, dark) = InputBubbleThemeCatalog.resolvedTheme(for: appearance)
+            // provider 闭包在 AppKit 绘制期于主线程求值（与既有动态色 provider 同款前提）
+            let resolved = MainActor.assumeIsolated {
+                InputBubbleThemeCatalog.resolvedTheme(for: appearance)
+            }
+            let (theme, dark) = (resolved.theme, resolved.dark)
             switch slot {
             case .text: return theme.textColor(dark: dark)
             case .dim: return theme.dimColor(dark: dark)
