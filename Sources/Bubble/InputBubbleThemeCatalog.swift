@@ -70,6 +70,13 @@ enum InputBubbleThemeCatalog {
 
     // MARK: 内置主题
 
+    /// 枚举内构造期使用的值助手（转调 ThemeColorPair 扩展的静态构造函数；
+    /// 静态属性初始化器里不能裸调兄弟类型的成员，必须经限定名）。
+    private static func hex(_ value: UInt32) -> ThemeHexColor { ThemeColorPair.hex(value) }
+    private static func pair(dark: UInt32, light: UInt32) -> ThemeColorPair {
+        ThemeColorPair.pair(dark: dark, light: light)
+    }
+
     /// 已知品牌白的半透明描边（border 在暗色下刻意是白 12%）
     private static let whiteBorderDark = ThemeColorPair(
         light: hex(0xE8DDCB),
