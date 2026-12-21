@@ -447,8 +447,8 @@ enum InputBubbleThemeCatalog {
     }
 
     /// 多行字符串的第二行起按 JSON 展示需要缩进两格（多行字符串自身去掉了
-    /// 代码缩进，这里按字符串行逐行加前缀）。
-    private static func indented(_ raw: String) -> String {
+    /// 代码缩进，这里按字符串行逐行加前缀）。纯计算 → nonisolated（供示例模板调用）。
+    nonisolated private static func indented(_ raw: String) -> String {
         raw.split(separator: "\n", omittingEmptySubsequences: false)
             .map { line in line.isEmpty ? "" : "  " + line }
             .joined(separator: "\n")

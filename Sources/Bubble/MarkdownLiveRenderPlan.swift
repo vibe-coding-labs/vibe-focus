@@ -219,15 +219,18 @@ enum MarkdownLiveRenderPlan {
             return size / 13
         }
 
-        static func current() -> ThemeContext {
+        /// 现查生效主题（NSApp/主题目录都是主线程约束 → @MainActor）。
+        /// 非隔离的渲染纯函数要用它必须先申明主线程上下文；Runner/预览走显式
+        /// `render(_:theme:)` 零全局态。
+        @MainActor static func current() -> ThemeContext {
             let resolved = InputBubbleThemeCatalog.resolvedTheme(for: NSApp.effectiveAppearance)
             return ThemeContext(theme: resolved.theme, isDark: resolved.dark)
         }
     }
 
-    static var baseFont: NSFont { baseFont(theme: ThemeContext.current()) }
+    @MainActor static var baseFont: NSFont { baseFont(theme: ThemeContext.current()) }
     static func baseFont(theme: ThemeContext) -> NSFont { theme.theme.font(role: .body) }
-    static var codeFont: NSFont {
+    @MainActor static var codeFont: NSFont {
         let base = baseFont
         return NSFont(name: "Menlo", size: base.pointSize)
             ?? NSFont.userFixedPitchFont(ofSize: base.pointSize)
@@ -240,7 +243,7 @@ enum MarkdownLiveRenderPlan {
             ?? base
     }
 
-    static func headingFont(level: Int) -> NSFont { headingFont(level: level, theme: ThemeContext.current()) }
+    @MainActor static func headingFont(level: Int) -> NSFont { headingFont(level: level, theme: ThemeContext.current()) }
     static func headingFont(level: Int, theme: ThemeContext) -> NSFont {
         // B384：倍率按「实际可用的正文字号」算——主题 font.size 若是整数，
         // 命名字体可能被取整（12.5→13），此时以系统对同字号的实际落点为准
@@ -258,16 +261,16 @@ enum MarkdownLiveRenderPlan {
     /// 颜色全部取自主题（深浅色由解析外观决定）；渲染期调用点先解析一次外观再下传。
     /// 命名避开 NSColor 属性同名（accentColor 等曾触发「cannot call value of
     /// non-function type 'NSColor'」的静态 var/函数重载冲突）。
-    static var textColor: NSColor { bodyTextColor(theme: ThemeContext.current()) }
+    @MainActor static var textColor: NSColor { bodyTextColor(theme: ThemeContext.current()) }
     static func bodyTextColor(theme: ThemeContext) -> NSColor { theme.theme.textColor(dark: theme.isDark) }
-    static var accentColor: NSColor { accentTint(theme: ThemeContext.current()) }
+    @MainActor static var accentColor: NSColor { accentTint(theme: ThemeContext.current()) }
     static func accentTint(theme: ThemeContext) -> NSColor { theme.theme.accentColor(dark: theme.isDark) }
-    static var dimColor: NSColor { dimTint(theme: ThemeContext.current()) }
+    @MainActor static var dimColor: NSColor { dimTint(theme: ThemeContext.current()) }
     static func dimTint(theme: ThemeContext) -> NSColor { theme.theme.dimColor(dark: theme.isDark) }
     static func codeTint(theme: ThemeContext) -> NSColor { theme.theme.codeBackgroundColor(dark: theme.isDark) }
 
     /// 正文基样式（全文先铺底，再逐块/逐行内叠加）。
-    static func baseAttributes() -> [NSAttributedString.Key: Any] { baseAttributes(theme: ThemeContext.current()) }
+    @MainActor static func baseAttributes() -> [NSAttributedString.Key: Any] { baseAttributes(theme: ThemeContext.current()) }
     static func baseAttributes(theme: ThemeContext) -> [NSAttributedString.Key: Any] {
         [.font: baseFont(theme: theme), .foregroundColor: bodyTextColor(theme: theme)]
     }
@@ -282,7 +285,7 @@ enum MarkdownLiveRenderPlan {
 
     /// 源码 → 带样式 NSAttributedString：字符串逐字一致（Runner 锁此契约），
     /// 超长回落纯基样式（不渲染）。
-    static func render(_ source: String) -> NSAttributedString {
+    @MainActor static func render(_ source: String) -> NSAttributedString {
         render(source, theme: ThemeContext.current())
     }
 
@@ -369,7 +372,7 @@ enum MarkdownLiveRenderPlan {
     /// 光标处打字属性：所在行块的基样式（行内样式不延续——粗体打完回车新行回正文，
     /// Typora 同款语义）。尾随 \n 后的空行（无 span）按围栏闭合态裁决：围栏未闭合
     /// 续代码样式，否则回正文。
-    static func typingAttributes(for source: String, cursorLocation: Int) -> [NSAttributedString.Key: Any] {
+    @MainActor static func typingAttributes(for source: String, cursorLocation: Int) -> [NSAttributedString.Key: Any] {
         typingAttributes(for: source, cursorLocation: cursorLocation, theme: ThemeContext.current())
     }
 
