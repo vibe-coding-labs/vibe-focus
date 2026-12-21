@@ -12,7 +12,7 @@ extension RunnerHarness {
 
         // MARK: A. 目录完备性
         do {
-            check("catalog: 可写项 29 项", AgentSettingsCatalog.specs.count == 29)
+            check("catalog: 可写项 31 项", AgentSettingsCatalog.specs.count == 31)
             let keys = AgentSettingsCatalog.specs.map(\.key)
             check("catalog: 键唯一", Set(keys).count == keys.count)
             check("catalog: 人属清单与白名单无交集",
@@ -69,6 +69,8 @@ extension RunnerHarness {
             let savedGridCols = TerminalGridPreferences.cols
             let savedGridGap = TerminalGridPreferences.gap
             let savedHistory = InputBubblePreferences.historyLimit
+            let savedTheme = InputBubblePreferences.themeID
+            let savedAppearance = InputBubblePreferences.appearanceOverride
             let savedTriggerStop = ClaudeHookPreferences.triggerOnStop
             let savedOverlay = ScreenOverlayManager.shared.preferences.isEnabled
             let savedTitle = TitleEditorPreferences.isEnabled
@@ -84,6 +86,8 @@ extension RunnerHarness {
                 TerminalGridPreferences.cols = savedGridCols
                 TerminalGridPreferences.gap = savedGridGap
                 InputBubblePreferences.historyLimit = savedHistory
+                InputBubblePreferences.themeID = savedTheme
+                InputBubblePreferences.appearanceOverride = savedAppearance
                 ClaudeHookPreferences.triggerOnStop = savedTriggerStop
                 ScreenOverlayManager.shared.setEnabled(savedOverlay)
                 TitleEditorPreferences.isEnabled = savedTitle
@@ -96,13 +100,30 @@ extension RunnerHarness {
                     rejected.append("\(spec.key)=\(error)")
                 }
             }
-            check("catalog: 全表 30 键样值 apply 零拒绝", rejected.isEmpty)
+            check("catalog: 全表 31 键样值 apply 零拒绝", rejected.isEmpty)
 
             // 读回抽查（跨 6 个域各锚一点）
             check("catalog: sound.volume 读回", sound.preferences.volume == 0.5)
             check("catalog: grid.rows 读回", TerminalGridPreferences.rows == 2)
             check("catalog: hook.triggerOnStop 写入读回", ClaudeHookPreferences.triggerOnStop == false)
             check("catalog: bubble.historyLimit 读回", InputBubblePreferences.historyLimit == 200)
+            check("catalog: bubble.theme 读回内置 sakura", InputBubblePreferences.themeID == "sakura")
+            check("catalog: bubble.appearance 读回 dark",
+                  InputBubblePreferences.appearanceOverride == .dark)
+            check("catalog: bubble.theme 未知 id 拒绝",
+                  AgentSettingsCatalog.apply(key: "bubble.theme", raw: "no-such-theme") == "settings_value_invalid")
+            // 写前重读用户主题的时序：Agent 先写文件再设主题也能命中（隔离 home）
+            let isolatedHome = NSTemporaryDirectory() + "vf-agent-theme-\(UUID().uuidString)"
+            try? FileManager.default.createDirectory(atPath: isolatedHome + "/.vibefocus", withIntermediateDirectories: true)
+            let themes = #"{"themes":[{"id":"ai-made","name":"AI 主题","parent":"cream","accent":"#123456"}]}"#
+            try? themes.write(toFile: isolatedHome + "/.vibefocus/bubble-themes.json", atomically: true, encoding: .utf8)
+            InputBubbleThemeCatalog.reloadUserThemes(home: isolatedHome)
+            check("catalog: 用户主题加载后可被目录识别",
+                  InputBubbleThemeCatalog.allThemes.contains(where: { $0.id == "ai-made" }))
+            InputBubblePreferences.themeID = "ai-made"
+            check("catalog: 自定义主题 id 读回", InputBubblePreferences.themeID == "ai-made")
+            InputBubblePreferences.themeID = savedTheme
+            try? FileManager.default.removeItem(atPath: isolatedHome)
             check("catalog: voice.mode 写 none 读回", voice.preferences.mode == .none)
             check("catalog: overlay.enabled 读回", ScreenOverlayManager.shared.preferences.isEnabled == true)
 

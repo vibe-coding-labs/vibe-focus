@@ -137,6 +137,10 @@ enum AgentSettingsCatalog {
         AgentSettingSpec(key: "bubble.autoRestoreOnSubmit", category: "bubble", kind: .bool, summary: "提交后自动归位", sample: true),
         AgentSettingSpec(key: "bubble.submitOnEnter", category: "bubble", kind: .bool, summary: "回车提交", sample: true),
         AgentSettingSpec(key: "bubble.historyLimit", category: "bubble", kind: .int(range: 50...10000), summary: "历史上限条数", sample: 200),
+        // B384 主题样式：主题 id 是开放集合（内置 + 用户自定义），校验器按
+        // option(cases:) 无法枚举 → 样例取内置合法值，apply 侧另查目录兜底。
+        AgentSettingSpec(key: "bubble.theme", category: "bubble", kind: .text(maxLength: 64), summary: "气泡主题 id（内置或 ~/.vibefocus/bubble-themes.json 自定义）", sample: "sakura"),
+        AgentSettingSpec(key: "bubble.appearance", category: "bubble", kind: .option(cases: ["system", "light", "dark"]), summary: "气泡外观策略（跟随系统/始终亮/始终暗）", sample: "dark"),
         // 终端网格
         AgentSettingSpec(key: "grid.rows", category: "grid", kind: .int(range: 1...8), summary: "网格行数", sample: 2),
         AgentSettingSpec(key: "grid.cols", category: "grid", kind: .int(range: 1...8), summary: "网格列数", sample: 3),
@@ -185,7 +189,13 @@ enum AgentSettingsCatalog {
                 "autoHide": InputBubblePreferences.autoHide,
                 "autoRestoreOnSubmit": InputBubblePreferences.autoRestoreOnSubmit,
                 "submitOnEnter": InputBubblePreferences.submitOnEnter,
-                "historyLimit": InputBubblePreferences.historyLimit
+                "historyLimit": InputBubblePreferences.historyLimit,
+                "theme": InputBubblePreferences.themeID,
+                "appearance": InputBubblePreferences.appearanceOverride.rawValue,
+                "availableThemes": InputBubbleThemeCatalog.allThemes.map { [
+                    "id": $0.id, "name": $0.name, "builtin": $0.isBuiltin
+                ] },
+                "themeWarnings": InputBubbleThemeCatalog.userThemeWarnings
             ]
         }()
         let data: [String: Any] = [
@@ -284,6 +294,20 @@ enum AgentSettingsCatalog {
         case "bubble.autoRestoreOnSubmit": InputBubblePreferences.autoRestoreOnSubmit = boolV
         case "bubble.submitOnEnter": InputBubblePreferences.submitOnEnter = boolV
         case "bubble.historyLimit": InputBubblePreferences.historyLimit = intV
+        case "bubble.theme":
+            // 主题 id 须能在当前目录（内置 + 已加载用户主题）里解析；否则拒绝，
+            // 避免写入后气泡落到未知主题。写前重读一次用户主题文件（Agent 刚写完
+            // bubble-themes.json 再设主题的常见时序）。
+            InputBubbleThemeCatalog.reloadUserThemes()
+            let known = InputBubbleThemeCatalog.builtins.map(\.id)
+                + Array(InputBubbleThemeCatalog.userThemes.keys)
+            guard known.contains(stringV) else { return "settings_value_invalid" }
+            InputBubblePreferences.themeID = stringV
+        case "bubble.appearance":
+            guard let mode = ThemeAppearanceOverride(rawValue: stringV) else {
+                return "settings_value_invalid"
+            }
+            InputBubblePreferences.appearanceOverride = mode
         // 网格
         case "grid.rows": TerminalGridPreferences.rows = intV
         case "grid.cols": TerminalGridPreferences.cols = intV

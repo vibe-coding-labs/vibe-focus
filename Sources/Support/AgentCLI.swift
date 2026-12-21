@@ -26,6 +26,9 @@ public enum AgentCLICommand: Equatable, Sendable {
     case snapshotRestore(id: String?)
     case settingsGet
     case settingsSet(key: String, value: String)
+    /// B384：气泡主题命令（读类本地直读、写类转发 App）
+    case bubbleThemeList
+    case bubbleThemeSet(id: String)
 
     /// 转发 App 的 API 端点；nil = 本地直读命令。
     var apiEndpoint: AgentApiEndpoint? {
@@ -58,8 +61,10 @@ public enum AgentCLICommand: Equatable, Sendable {
             return AgentApiEndpoint.match(method: "GET", path: "/api/v1/settings")
         case .settingsSet:
             return AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
-        case .windowsList, .sessionsList:
+        case .bubbleThemeList, .windowsList, .sessionsList:
             return nil
+        case .bubbleThemeSet:
+            return AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
         }
     }
 
@@ -86,6 +91,8 @@ public enum AgentCLICommand: Equatable, Sendable {
             return id.map { ["id": $0] } ?? [:]
         case .settingsSet(let key, let value):
             return ["key": key, "value": AgentCLIRouter.parseCLIValue(value)]
+        case .bubbleThemeSet(let id):
+            return ["key": "bubble.theme", "value": id]
         case .status, .windowsList, .sessionsList, .snapshotsList, .settingsGet:
             return [:]
         }
@@ -120,9 +127,14 @@ public enum AgentCLIRouter {
       space switch --space <N>            切到 yabai space N（1 起）
       settings get                        读取全部设置目录（含可写白名单）
       settings set --key K --value V      修改一项设置（需授权开关，白名单内）
+      bubble theme list                   列出可用气泡主题（内置+自定义，本地直读）
+      bubble theme set --id <主题 id>      切换气泡主题（需设置写授权）
     """
 
-    static let topLevelVerbs: Set<String> = ["status", "windows", "sessions", "snapshots", "grid", "notify", "space", "settings"]
+    static let topLevelVerbs: Set<String> = [
+        "status", "windows", "sessions", "snapshots", "grid", "notify", "space",
+        "settings", "bubble"
+    ]
 
     /// args 不含 argv0。首 token 不是已知动词 → notOurs（App 正常启动）。
     public static func parse(_ args: [String]) -> AgentCLIParseOutcome {
@@ -147,6 +159,8 @@ public enum AgentCLIRouter {
             return rest.first == "switch" ? parseSpaceSwitch(Array(rest.dropFirst())) : .invalid("用法: space switch --space N")
         case "settings":
             return parseSettings(rest)
+        case "bubble":
+            return parseBubble(rest)
         default:
             return .notOurs
         }
@@ -231,6 +245,28 @@ public enum AgentCLIRouter {
             return .command(.settingsSet(key: key, value: value))
         default:
             return .invalid("未知 settings 子命令")
+        }
+    }
+
+    /// bubble theme list | bubble theme set --id <id>
+    /// B384：主题定制通道——AI 写 ~/.vibefocus/bubble-themes.json，再 `bubble theme set
+    /// --id <id>` 一步生效（写类经 App /api/v1/settings 的 bubble.theme 白名单键）。
+    private static func parseBubble(_ rest: [String]) -> AgentCLIParseOutcome {
+        guard rest.first == "theme" else {
+            return .invalid("用法: bubble theme list | bubble theme set --id <主题 id>")
+        }
+        let sub = Array(rest.dropFirst())
+        switch sub.first {
+        case "list":
+            return sub.count == 1 ? .command(.bubbleThemeList) : .invalid("用法: bubble theme list")
+        case "set":
+            guard let id = flagValue(Array(sub.dropFirst()), "--id"),
+                  !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return .invalid("用法: bubble theme set --id <主题 id>")
+            }
+            return .command(.bubbleThemeSet(id: id))
+        default:
+            return .invalid("用法: bubble theme list | bubble theme set --id <主题 id>")
         }
     }
 
@@ -322,6 +358,8 @@ public enum AgentCLI {
             return runWindowsList(includeAll: includeAll)
         case .sessionsList:
             return runSessionsList(home: home)
+        case .bubbleThemeList:
+            return runBubbleThemeList(home: home)
         default:
             return runViaAPI(command, home: home, preferCFPreferences: preferCFPreferences)
         }
@@ -355,6 +393,29 @@ public enum AgentCLI {
             }
             return d
         }
+    }
+
+    // 本地直读：气泡主题清单（内置 6 套 + 用户文件解析结果；免 App 在跑）。
+    // 与 App 内目录同源（InputBubbleThemeCatalog），解析失败按空集回报并附告警，
+    // 便于 AI 自检刚写的 JSON 是否合法。
+    @MainActor
+    private static func runBubbleThemeList(home: String) -> Int32 {
+        let result = InputBubbleThemeCatalog.parseUserThemes(
+            data: (try? Data(contentsOf: URL(fileURLWithPath: home + "/.vibefocus/bubble-themes.json"))) ?? Data(),
+            home: home
+        )
+        var rows: [[String: Any]] = InputBubbleThemeCatalog.builtins.map {
+            ["id": $0.id, "name": $0.name, "builtin": true]
+        }
+        for id in result.themes.keys.sorted() {
+            guard let theme = result.themes[id] else { continue }
+            rows.append(["id": theme.id, "name": theme.name, "builtin": false,
+                         "parent": theme.baseID])
+        }
+        var payload: [String: Any] = ["count": rows.count, "themes": rows]
+        if !result.warnings.isEmpty { payload["warnings"] = result.warnings }
+        printJSON(payload)
+        return AgentCLIExitCode.ok
     }
 
     // 本地直读：session-activity.json（App 侧持久化的会话活动快照）。

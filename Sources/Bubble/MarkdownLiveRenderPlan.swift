@@ -208,15 +208,43 @@ enum MarkdownLiveRenderPlan {
 
     static let headingFontSizes: [Int: CGFloat] = [1: 20, 2: 17, 3: 15, 4: 14, 5: 13, 6: 12]
 
-    static var baseFont: NSFont { NSFont.systemFont(ofSize: 13) }
-    static var codeFont: NSFont {
-        NSFont(name: "Menlo", size: 12)
-            ?? NSFont.userFixedPitchFont(ofSize: 12)
-            ?? baseFont
+    /// B384：主题解析上下文。默认 = 现查生效主题（取色走 draw 期 appearance 解析）；
+    /// 显式传入（测试/预览渲染）零全局态。
+    struct ThemeContext: Equatable {
+        let theme: InputBubbleThemeSpec
+        let isDark: Bool
+        /// 正文等 UI 字号倍数（主题 font.size / 13）——Markdown 各级标题按比例缩放
+        var scale: CGFloat {
+            let size = CGFloat(theme.font.size ?? 13)
+            return size / 13
+        }
+
+        static func current() -> ThemeContext {
+            InputBubbleThemeCatalog.resolvedTheme(for: NSApp.effectiveAppearance)
+        }
     }
 
-    static func headingFont(level: Int) -> NSFont {
-        let size = headingFontSizes[level] ?? 13
+    static var baseFont: NSFont { baseFont(theme: ThemeContext.current()) }
+    static func baseFont(theme: ThemeContext) -> NSFont { theme.theme.font(role: .body) }
+    static var codeFont: NSFont {
+        let base = baseFont
+        return NSFont(name: "Menlo", size: base.pointSize)
+            ?? NSFont.userFixedPitchFont(ofSize: base.pointSize)
+            ?? base
+    }
+    static func codeFont(theme: ThemeContext) -> NSFont {
+        let base = baseFont(theme: theme)
+        return NSFont(name: "Menlo", size: base.pointSize)
+            ?? NSFont.userFixedPitchFont(ofSize: base.pointSize)
+            ?? base
+    }
+
+    static func headingFont(level: Int) -> NSFont { headingFont(level: level, theme: ThemeContext.current()) }
+    static func headingFont(level: Int, theme: ThemeContext) -> NSFont {
+        // B384：倍率按「实际可用的正文字号」算——主题 font.size 若是整数，
+        // 命名字体可能被取整（12.5→13），此时以系统对同字号的实际落点为准
+        //（系统字体一般不做取整，主题里的 12.5 会原样生效）。
+        let size = (headingFontSizes[level] ?? 13) * theme.scale
         return level >= 5
             ? NSFont.systemFont(ofSize: size, weight: .semibold)
             : NSFont.boldSystemFont(ofSize: size)
@@ -226,28 +254,31 @@ enum MarkdownLiveRenderPlan {
         NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
     }
 
-    /// 颜色全部 dynamic（深浅色自动跟随，appearance 变化触发重绘即可）；
-    /// 正文/弱化色与气泡现行色系同源（InputBubbleViews 的 0x40362B / 0xB9A98E 族），
-    /// 强调色 = VibeColors 珊瑚（0xE64A33 / 0xFF8266）。
-    static var textColor: NSColor { dynamicColor(light: 0x40362B, dark: 0xF1E9DE) }
-    static var accentColor: NSColor { dynamicColor(light: 0xE64A33, dark: 0xFF8266) }
-    static var dimColor: NSColor { dynamicColor(light: 0xB9A98E, dark: 0x8A7B68) }
-    static var codeBackgroundColor: NSColor { dynamicColor(light: 0xEFE7D8, dark: 0x342B23) }
-
-    private static func dynamicColor(light: UInt32, dark: UInt32) -> NSColor {
-        NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return NSColor(rgbHex: isDark ? dark : light)
-        }
+    /// 颜色全部取自主题（深浅色由解析外观决定）；渲染期调用点先解析一次外观再下传。
+    static var textColor: NSColor { resolvedTextColor(theme: ThemeContext.current()) }
+    static func resolvedTextColor(theme: ThemeContext) -> NSColor { theme.theme.color(theme.theme.text, dark: theme.isDark) }
+    static var accentColor: NSColor { resolvedAccentColor(theme: ThemeContext.current()) }
+    static func resolvedAccentColor(theme: ThemeContext) -> NSColor { theme.theme.color(theme.theme.accent, dark: theme.isDark) }
+    static var dimColor: NSColor { resolvedDimColor(theme: ThemeContext.current()) }
+    static func resolvedDimColor(theme: ThemeContext) -> NSColor { theme.theme.color(theme.theme.dim, dark: theme.isDark) }
+    static var codeBackgroundColor: NSColor { resolvedCodeBackgroundColor(theme: ThemeContext.current()) }
+    static func resolvedCodeBackgroundColor(theme: ThemeContext) -> NSColor {
+        let pair = theme.theme.codeBackground
+        // 代码底色小面积铺在正文上：主题值若是半透明描边色（row 类共用值），
+        // 叠加后仍可读——不额外改透明度，保持主题作者的控制权。
+        return pair.nsColor(forAppearance: theme.isDark)
     }
 
     /// 正文基样式（全文先铺底，再逐块/逐行内叠加）。
-    static func baseAttributes() -> [NSAttributedString.Key: Any] {
-        [.font: baseFont, .foregroundColor: textColor]
+    static func baseAttributes() -> [NSAttributedString.Key: Any] { baseAttributes(theme: ThemeContext.current()) }
+    static func baseAttributes(theme: ThemeContext) -> [NSAttributedString.Key: Any] {
+        [.font: baseFont(theme: theme), .foregroundColor: resolvedTextColor(theme: theme)]
     }
 
-    private static func codeAttributes() -> [NSAttributedString.Key: Any] {
-        [.font: codeFont, .foregroundColor: textColor, .backgroundColor: codeBackgroundColor]
+    private static func codeAttributes(theme: ThemeContext) -> [NSAttributedString.Key: Any] {
+        [.font: codeFont(theme: theme),
+         .foregroundColor: resolvedTextColor(theme: theme),
+         .backgroundColor: codeBackgroundColor(theme: theme)]
     }
 
     // MARK: - 全文渲染
@@ -255,26 +286,31 @@ enum MarkdownLiveRenderPlan {
     /// 源码 → 带样式 NSAttributedString：字符串逐字一致（Runner 锁此契约），
     /// 超长回落纯基样式（不渲染）。
     static func render(_ source: String) -> NSAttributedString {
+        render(source, theme: ThemeContext.current())
+    }
+
+    /// 主题显式版（预览渲染/Runner 直测零全局态）。字符串逐字一致契约不变。
+    static func render(_ source: String, theme ctx: ThemeContext) -> NSAttributedString {
         let out = NSMutableAttributedString(string: source)
-        out.setAttributes(baseAttributes(), range: NSRange(location: 0, length: out.length))
+        out.setAttributes(baseAttributes(theme: ctx), range: NSRange(location: 0, length: out.length))
         guard out.length <= renderLengthCap else { return out }
         let ns = source as NSString
         for block in blockSpans(for: source) {
             switch block.kind {
             case .heading(let level):
                 out.addAttributes([
-                    .font: headingFont(level: level),
-                    .foregroundColor: level <= 3 ? accentColor : textColor
+                    .font: headingFont(level: level, theme: ctx),
+                    .foregroundColor: level <= 3 ? resolvedAccentColor(theme: ctx) : resolvedTextColor(theme: ctx)
                 ], range: block.range)
             case .quote:
                 out.addAttributes([
-                    .font: italicFont(of: baseFont),
-                    .foregroundColor: dimColor
+                    .font: italicFont(of: baseFont(theme: ctx)),
+                    .foregroundColor: resolvedDimColor(theme: ctx)
                 ], range: block.range)
             case .hr:
-                out.addAttribute(.foregroundColor, value: dimColor, range: block.range)
+                out.addAttribute(.foregroundColor, value: resolvedDimColor(theme: ctx), range: block.range)
             case .fenceMarker, .codeLine:
-                out.addAttributes(codeAttributes(), range: block.range)
+                out.addAttributes(codeAttributes(theme: ctx), range: block.range)
             case .listItem, .paragraph:
                 break  // 段落/列表行：只做标记弱化与行内认领，无块级属性
             }
@@ -282,7 +318,7 @@ enum MarkdownLiveRenderPlan {
             if block.markerLength > 0 {
                 out.addAttribute(
                     .foregroundColor,
-                    value: dimColor,
+                    value: resolvedDimColor(theme: ctx),
                     range: NSRange(location: block.range.location, length: block.markerLength)
                 )
             }
@@ -300,11 +336,11 @@ enum MarkdownLiveRenderPlan {
             for span in inlineSpans(in: content, baseLocation: contentBase) {
                 switch span.kind {
                 case .code:
-                    out.addAttributes([.font: codeFont, .backgroundColor: codeBackgroundColor],
+                    out.addAttributes([.font: codeFont(theme: ctx), .backgroundColor: resolvedCodeBackgroundColor(theme: ctx)],
                                       range: span.range)
                 case .link:
                     out.addAttributes([
-                        .foregroundColor: accentColor,
+                        .foregroundColor: resolvedAccentColor(theme: ctx),
                         .underlineStyle: NSUnderlineStyle.single.rawValue
                     ], range: span.range)
                 case .bold:
@@ -337,40 +373,47 @@ enum MarkdownLiveRenderPlan {
     /// Typora 同款语义）。尾随 \n 后的空行（无 span）按围栏闭合态裁决：围栏未闭合
     /// 续代码样式，否则回正文。
     static func typingAttributes(for source: String, cursorLocation: Int) -> [NSAttributedString.Key: Any] {
+        typingAttributes(for: source, cursorLocation: cursorLocation, theme: ThemeContext.current())
+    }
+
+    /// 主题显式版（MarkdownBubbleTextView 构造/切主题时下传，零全局态）。
+    static func typingAttributes(
+        for source: String, cursorLocation: Int, theme ctx: ThemeContext
+    ) -> [NSAttributedString.Key: Any] {
         let ns = source as NSString
-        guard ns.length > 0 else { return baseAttributes() }
+        guard ns.length > 0 else { return baseAttributes(theme: ctx) }
         let clamped = min(max(cursorLocation, 0), ns.length)
         // 光标所在行：行首 = 前一个 \n 之后；行内容 = 行首到下一个 \n
         let head = ns.substring(with: NSRange(location: 0, length: clamped))
         let lastNL = (head as NSString).range(of: "\n", options: .backwards)
         let lineStart = lastNL.location == NSNotFound ? 0 : NSMaxRange(lastNL)
-        guard lineStart <= ns.length else { return baseAttributes() }
+        guard lineStart <= ns.length else { return baseAttributes(theme: ctx) }
         let rest = ns.substring(from: lineStart)
         let nlInRest = (rest as NSString).range(of: "\n")
         let lineContent = nlInRest.location == NSNotFound ? rest : (rest as NSString).substring(to: nlInRest.location)
 
         // 每个真实行恰有一个 span；尾随 \n 后的幻影空行没有 span
         guard let span = blockSpans(for: source).first(where: { NSLocationInRange(lineStart, $0.range) }) else {
-            return isFenceOpen(atEndOf: source) ? codeAttributes() : baseAttributes()
+            return isFenceOpen(atEndOf: source) ? codeAttributes(theme: ctx) : baseAttributes(theme: ctx)
         }
         if lineContent.isEmpty {
             switch span.kind {
-            case .codeLine, .fenceMarker: return codeAttributes()
-            default: return baseAttributes()
+            case .codeLine, .fenceMarker: return codeAttributes(theme: ctx)
+            default: return baseAttributes(theme: ctx)
             }
         }
         if let level = headingLevel(ofLine: lineContent) {
             return [
-                .font: headingFont(level: level),
-                .foregroundColor: level <= 3 ? accentColor : textColor
+                .font: headingFont(level: level, theme: ctx),
+                .foregroundColor: level <= 3 ? resolvedAccentColor(theme: ctx) : resolvedTextColor(theme: ctx)
             ]
         }
         if quoteMarkerLength(ofLine: lineContent) > 0 {
-            return [.font: italicFont(of: baseFont), .foregroundColor: dimColor]
+            return [.font: italicFont(of: baseFont(theme: ctx)), .foregroundColor: resolvedDimColor(theme: ctx)]
         }
         switch span.kind {
-        case .codeLine, .fenceMarker: return codeAttributes()
-        default: return baseAttributes()
+        case .codeLine, .fenceMarker: return codeAttributes(theme: ctx)
+        default: return baseAttributes(theme: ctx)
         }
     }
 }

@@ -80,5 +80,39 @@ extension RunnerHarness {
         // E. 空列表 → 空行集
         check("agentCLIWindowsList E: 空列表零行",
               AgentCLI.windowsListRows(entries: [], includeAll: false).isEmpty)
+
+        // F. B384 bubble theme 命令：解析矩阵 + 未设置 App 时写类如实不可达
+        check("agentCLITheme F1: bubble theme list 解析",
+              AgentCLIRouter.parse(["bubble", "theme", "list"]) == .command(.bubbleThemeList))
+        check("agentCLITheme F2: bubble theme set --id 解析",
+              AgentCLIRouter.parse(["bubble", "theme", "set", "--id", "ocean"])
+              == .command(.bubbleThemeSet(id: "ocean")))
+        if case .invalid = AgentCLIRouter.parse(["bubble", "theme", "set"]) {
+            check("agentCLITheme F3: 缺 --id → 用法错", true)
+        } else {
+            check("agentCLITheme F3: 缺 --id → 用法错", false)
+        }
+        if case .invalid = AgentCLIRouter.parse(["bubble", "theme", "wipe"]) {
+            check("agentCLITheme F4: 未知子命令 → 用法错", true)
+        } else {
+            check("agentCLITheme F4: 未知子命令 → 用法错", false)
+        }
+        check("agentCLITheme F5: list 为本地直读（无 API 端点）",
+              AgentCLICommand.bubbleThemeList.apiEndpoint == nil)
+        check("agentCLITheme F6: set 转发 POST /settings 且 body= bubble.theme",
+              AgentCLICommand.bubbleThemeSet(id: "x").apiEndpoint?
+                  == AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
+              && (AgentCLICommand.bubbleThemeSet(id: "x").apiBody["key"] as? String) == "bubble.theme"
+              && (AgentCLICommand.bubbleThemeSet(id: "x").apiBody["value"] as? String) == "x")
+        // 写类经 App：用一个必然不可达的端口 + 临时 home（不读生产 CFPreferences）
+        let isolatedHome = NSTemporaryDirectory() + "vf-cli-theme-\(UUID().uuidString)"
+        try? FileManager.default.createDirectory(
+            atPath: isolatedHome + "/.vibefocus", withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: isolatedHome) }
+        try? #"{"port": 19}"#.write(toFile: isolatedHome + "/.vibefocus/hook-config.json",
+                                     atomically: true, encoding: .utf8)
+        check("agentCLITheme F7: App 不可达 → 退出码 3（不误报成功）",
+              AgentCLI.run(.bubbleThemeSet(id: "ocean"), home: isolatedHome,
+                           preferCFPreferences: false) == AgentCLIExitCode.appUnreachable)
     }
 }

@@ -167,18 +167,18 @@ final class InputBubbleHistoryPanelController: NSObject {
 
     private func buildHeader(in content: NSView, contentHeight: CGFloat) {
         let w = panelWidth
-        let isDark = content.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let titleColor = NSColor(rgbHex: isDark ? 0xF1E9DE : 0x40362B)
+        let (theme, isDark) = resolveBubbleTheme(content.effectiveAppearance)
+        let titleColor = theme.textColor(dark: isDark)
 
         let title = NSTextField(labelWithString: "输入历史")
-        title.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        title.font = theme.font(role: .title)
         title.textColor = titleColor
         title.frame = NSRect(x: 14, y: contentHeight - 28, width: 90, height: 18)
         content.addSubview(title)
 
         let toast = NSTextField(labelWithString: "")
         toast.font = NSFont.systemFont(ofSize: 10, weight: .medium)
-        toast.textColor = NSColor(rgbHex: isDark ? 0xFF8266 : 0xE64A33)
+        toast.textColor = theme.accentColor(dark: isDark)
         toast.frame = NSRect(x: 108, y: contentHeight - 26, width: w - 188, height: 14)
         content.addSubview(toast)
         toastLabel = toast
@@ -205,7 +205,7 @@ final class InputBubbleHistoryPanelController: NSObject {
 
         let count = NSTextField(labelWithString: "")
         count.font = NSFont.systemFont(ofSize: 10)
-        count.textColor = NSColor(rgbHex: isDark ? 0x8A7B68 : 0xA99A80)
+        count.textColor = theme.dimColor(dark: isDark)
         count.frame = NSRect(x: 152, y: contentHeight - 50, width: 84, height: 14)
         content.addSubview(count)
         countLabel = count
@@ -452,15 +452,17 @@ final class HistoryPanelContentView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         wantsLayer = true
-        layer?.cornerRadius = 14
+        layer?.cornerRadius = resolveBubbleTheme(effectiveAppearance).theme.cornerRadius
         layer?.masksToBounds = false
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let background = (isDark ? NSColor(rgbHex: 0x211C18) : NSColor(rgbHex: 0xF6F1E7)).withAlphaComponent(0.98)
-        let border = isDark ? NSColor.white.withAlphaComponent(0.12) : NSColor(rgbHex: 0xE8DDCB)
-        let path = NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14)
+        // B384：面板底与气泡卡片同主题（0.98 不透明加重，面板叠在窗口上更实）
+        let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
+        let radius = theme.cornerRadius
+        let background = theme.background.nsColor(forAppearance: isDark).withAlphaComponent(0.98)
+        let border = theme.borderColor(dark: isDark)
+        let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
         background.setFill()
         path.fill()
         border.setStroke()

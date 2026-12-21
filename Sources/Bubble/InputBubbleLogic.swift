@@ -557,25 +557,36 @@ enum InputBubbleFrontIdentityPlan {
     }
 }
 
-/// 面板构建指纹（B175 尺寸 + B161 回车语义 + 2026-09-20 编辑器形态）：
-/// 任一变化 → 下次唤起重建面板（避免陈旧布局/编辑器类型）。
+/// B384：主题对面板构建的影响指纹（主题 id + 外观策略）。
+/// 同 id 换强制外观不重建（热刷重绘即可）；换主题 id 走同一条热刷——
+/// 指纹只在「下次唤起」判定，运行期热切换不依赖它。
+struct InputBubbleThemeFingerprint: Equatable {
+    let themeID: String
+    let appearance: ThemeAppearanceOverride
+}
+
+/// 面板构建指纹（B175 尺寸 + B161 回车语义 + 2026-09-20 编辑器形态 + B384 主题）：
+/// 任一变化 → 下次唤起重建面板（避免陈旧布局/编辑器类型/初建样式）。
 /// 纯判定 Runner 直测；重建编排归 InputBubbleController+Panel。
 enum InputBubblePanelBuildPlan {
     struct Fingerprint: Equatable {
         let size: NSSize
         let submitOnEnter: Bool
         let editorKind: InputBubbleEditorKind
+        let theme: InputBubbleThemeFingerprint
     }
 
     static func needsRebuild(
         built: Fingerprint?,
         size: NSSize,
         submitOnEnter: Bool,
-        editorKind: InputBubbleEditorKind
+        editorKind: InputBubbleEditorKind,
+        theme: InputBubbleThemeFingerprint
     ) -> Bool {
         guard let built else { return true }
         return built.size != size
             || built.submitOnEnter != submitOnEnter
             || built.editorKind != editorKind
+            || built.theme != theme
     }
 }

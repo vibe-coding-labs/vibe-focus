@@ -126,6 +126,12 @@ final class MarkdownBubbleTextView: InputBubbleTextView {
     /// shouldChangeText 用户编辑路径会），此标记防未来路径变化引入递归。
     private var isRenderingPass = false
 
+    /// B384：主题渲染上下文。绘制/编辑时现查生效主题与本视图解析外观；
+    /// 主题切换后控制器调用 applyTheme 触发整篇重渲染。
+    func refreshTheme() {
+        applyLiveRender()
+    }
+
     override var string: String {
         get { super.string }
         set {
@@ -147,17 +153,29 @@ final class MarkdownBubbleTextView: InputBubbleTextView {
         defer { isRenderingPass = false }
         let source = storage.string
         let cursor = selectedRange().location
-        let rendered = MarkdownLiveRenderPlan.render(source)
+        let ctx = MarkdownLiveRenderPlan.ThemeContext(
+            theme: InputBubbleThemeCatalog.activeTheme(),
+            isDark: InputBubbleThemeCatalog.isDark(appearance: effectiveAppearance)
+        )
+        let rendered = MarkdownLiveRenderPlan.render(source, theme: ctx)
         storage.beginEditing()
         rendered.enumerateAttributes(in: NSRange(location: 0, length: rendered.length)) { attrs, range, _ in
             storage.setAttributes(attrs, range: range)
         }
         storage.endEditing()
-        typingAttributes = MarkdownLiveRenderPlan.typingAttributes(for: source, cursorLocation: cursor)
+        typingAttributes = MarkdownLiveRenderPlan.typingAttributes(
+            for: source, cursorLocation: cursor, theme: ctx)
     }
 }
 
-// MARK: - 气泡卡片视图（VibeFocus 奶油暖底 + 珊瑚描边语系）
+// MARK: - 主题解析（B384：所有气泡自绘视图的取色唯一入口）
+/// 主题 id + 强制外观策略 →（主题, 解析外观暗色位）。视图在 draw / 构造时现查，
+/// 主题切换通知到达后 needsDisplay 重绘即套用新值（不重建面板）。
+func resolveBubbleTheme(_ appearance: NSAppearance) -> (theme: InputBubbleThemeSpec, dark: Bool) {
+    InputBubbleThemeCatalog.resolvedTheme(for: appearance)
+}
+
+// MARK: - 气泡卡片视图（B384：配色/圆角/字体现由主题驱动，默认 cream 主题=旧语系）
 
 final class BubbleCardView: NSView {
     // B175：内容子视图引用（builtPanel 建立后持有；applyLayout 按 contentFrames 统一摆放）
@@ -172,16 +190,17 @@ final class BubbleCardView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         wantsLayer = true
-        layer?.cornerRadius = 14
+        layer?.cornerRadius = resolveBubbleTheme(effectiveAppearance).theme.cornerRadius
         layer?.masksToBounds = false
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        // 动态色在 draw 里解析（appearance 变化会触发重绘）
-        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let background = (isDark ? NSColor(rgbHex: 0x211C18) : NSColor(rgbHex: 0xF6F1E7)).withAlphaComponent(0.97)
-        let border = isDark ? NSColor.white.withAlphaComponent(0.12) : NSColor(rgbHex: 0xE8DDCB)
-        let path = NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14)
+        // 主题色在 draw 里解析（appearance / 主题变化都会触发重绘）
+        let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
+        let radius = theme.cornerRadius
+        let background = theme.cardBackground(dark: isDark)
+        let border = theme.borderColor(dark: isDark)
+        let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
         background.setFill()
         path.fill()
         border.setStroke()
@@ -189,50 +208,10 @@ final class BubbleCardView: NSView {
         path.stroke()
     }
 
-    /// B175：按面板尺寸统一摆放内容（初建 / 拖拽 relayout / 设置页联动 relayout 共用）。
-    /// 输入区宽度变化后同步 textContainer（与 builtPanel 初建同式）。
-    func applyLayout(size: NSSize) {
-        frame = NSRect(origin: .zero, size: size)
-        let frames = InputBubbleLayout.contentFrames(for: size)
-        hintLabel?.frame = frames.hint
-        scrollView?.frame = frames.scroll
-        submitButton?.frame = frames.button
-        resizeHandle?.frame = frames.grip
-        closeButton?.frame = frames.close
-        historyButton?.frame = frames.history
-        if let scrollView, let textView = scrollView.documentView as? NSTextView {
-            // B178：显式 tile 同步 clip/滚动条与 documentView 宽度（不依赖活窗口布局时机，
-            // legacy 滚动条槽出现/消失的可视宽变化也在这一步收敛）
-            scrollView.tile()
-            // B178：钉死「文档宽 = 可视宽」不变量——isHorizontallyResizable=false 是
-            // 产品语义（放不下就换行），宽度同步不delegate给 autoresizing 的隐式时机
-            //（跨滚动条风格/暂态窗口下 AppKit 可能残留 ±滚动条槽宽的错位）
-            let visibleWidth = scrollView.contentView.bounds.width
-            if abs(textView.frame.width - visibleWidth) > 0.5 {
-                textView.setFrameSize(NSSize(width: visibleWidth, height: textView.frame.height))
-            }
-            textView.textContainer?.containerSize = NSSize(
-                width: scrollView.contentSize.width,
-                height: CGFloat.greatestFiniteMagnitude
-            )
-        }
-        normalizeHorizontalOrigin()
-    }
-
-    /// B178：横向漂移归零——宽度暂态期间（建框/联动 relayout/竖向滚动条出现改变可视宽），
-    /// 光标跳尾的 scrollRangeToVisible 会把 clip/textView 的 origin.x 带偏且无人复位，
-    /// 表现为文本左缘被裁（用户截图实锤「/goal」只剩「oal」，体感即「水平滚动条」）。
-    /// 每次布局与选区落定后强制回零；横向滚动已被策略禁用，这里只清残局。
-    func normalizeHorizontalOrigin() {
-        guard let scrollView, let textView = scrollView.documentView as? NSTextView else { return }
-        let clip = scrollView.contentView
-        if clip.bounds.origin.x != 0 {
-            clip.scroll(to: NSPoint(x: 0, y: clip.bounds.origin.y))
-            scrollView.reflectScrolledClipView(clip)
-        }
-        if textView.bounds.origin.x != 0 {
-            textView.setBoundsOrigin(NSPoint(x: 0, y: textView.bounds.origin.y))
-        }
+    /// B384：主题热切换（round 半径走 layer + 重绘；文字/提示色由控制器同步刷子视图）
+    func applyTheme(_ theme: InputBubbleThemeSpec) {
+        layer?.cornerRadius = theme.cornerRadius
+        needsDisplay = true
     }
 }
 
@@ -252,11 +231,20 @@ extension NSView {
     }
 }
 
-// MARK: - 提交钮（B175：鼠标路径）
+// MARK: - 提交钮（B175：鼠标路径；B384 主题按钮样式）
 
-/// 气泡内提交钮：珊瑚→蜜桃渐变胶囊（VibeColors 品牌语的 AppKit 版）。
+/// 气泡内提交钮：默认主题 = 珊瑚→蜜桃渐变胶囊（VibeColors 品牌语的 AppKit 版）。
+/// 主题决定形状（gradientPill / solidRounded / outline / square）与配色。
 /// 动作语义恒为「注入并提交」（.submit），与回车键位语义互不干扰。
 final class BubbleSubmitButton: NSButton {
+    /// B384：主题切换时由控制器刷入；nil = 现查当前主题（构造期/铺排期）
+    var themeSpec: InputBubbleThemeSpec?
+    /// 主题切换时控制器刷入新 spec（文案随回车语义、字号随主题字体）
+    func applyTheme(_ theme: InputBubbleThemeSpec) {
+        themeSpec = theme
+        needsDisplay = true
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         installPointingHandCursor()
@@ -267,33 +255,70 @@ final class BubbleSubmitButton: NSButton {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let start = NSColor(rgbHex: isDark ? 0xFF8266 : 0xE64A33)
-        let end = NSColor(rgbHex: isDark ? 0xFFB07A : 0xF49A4A)
-        let path = NSBezierPath(
-            roundedRect: bounds,
-            xRadius: bounds.height / 2,
-            yRadius: bounds.height / 2
-        )
-        NSGradient(starting: start, ending: end)?.draw(in: path, angle: -90)
+        let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
+        let active = themeSpec ?? theme
+        let accent = active.accentColor(dark: isDark)
+        let peach = active.accentPeachColor(dark: isDark)
+        let radius: CGFloat
+        let path: NSBezierPath
+        switch active.buttonStyle {
+        case .gradientPill:
+            radius = bounds.height / 2
+            path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+            NSGradient(starting: accent, ending: peach)?.draw(in: path, angle: -90)
+        case .solidRounded:
+            radius = min(7, bounds.height / 2)
+            path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+            accent.setFill()
+            path.fill()
+        case .outline:
+            radius = min(7, bounds.height / 2)
+            path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+            NSColor.clear.setFill()
+            path.fill()
+            accent.setStroke()
+            path.lineWidth = 1.2
+            path.stroke()
+        case .square:
+            radius = 2
+            path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+            accent.setFill()
+            path.fill()
+        }
+        // 文案与前景：描边样式用主题底色上的强调色，其余用白字（与旧观感一致）
+        let labelColor: NSColor = active.buttonStyle == .outline
+            ? accent
+            : NSColor.white
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
-            .foregroundColor: NSColor.white
+            .font: active.font(role: .button),
+            .foregroundColor: labelColor
         ]
-        let label = "⏎ 提交" as NSString
+        let label = BubbleSubmitButton.label(submitOnEnter: InputBubblePreferences.submitOnEnter) as NSString
         let labelSize = label.size(withAttributes: attributes)
         label.draw(
             at: NSPoint(x: (bounds.width - labelSize.width) / 2, y: (bounds.height - labelSize.height) / 2),
             withAttributes: attributes
         )
     }
+
+    /// 按钮文案随回车语义（主题不改文案语义）
+    static func label(submitOnEnter: Bool) -> String {
+        submitOnEnter ? "⏎ 发送" : "⏎ 提交"
+    }
 }
 
-// MARK: - 关闭钮（B183：绑定跟随模式的手动关闭入口）
+// MARK: - 关闭钮（B183：绑定跟随模式的手动关闭入口；B384 主题配色）
 
-/// 右上角 ✕：细线叉，悬停感用描边色；点击只发回调（控制器 dismiss），不抢键。
+/// 右上角 ✕：细线叉，悬停感用主题弱化色；点击只发回调（控制器 dismiss），不抢键。
 final class BubbleCloseButton: NSView {
     var onClose: (() -> Void)?
+    /// B384：主题切换刷入（nil = draw 现查）
+    var themeSpec: InputBubbleThemeSpec?
+
+    func applyTheme(_ theme: InputBubbleThemeSpec) {
+        themeSpec = theme
+        needsDisplay = true
+    }
 
     override var mouseDownCanMoveWindow: Bool { false }
 
@@ -311,8 +336,8 @@ final class BubbleCloseButton: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let color = (isDark ? NSColor.white.withAlphaComponent(0.45) : NSColor(rgbHex: 0xA08D6E)).withAlphaComponent(0.9)
+        let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
+        let color = (themeSpec ?? theme).hintColor(dark: isDark).withAlphaComponent(0.9)
         color.setStroke()
         let b = bounds
         let inset: CGFloat = 4.5
@@ -327,12 +352,19 @@ final class BubbleCloseButton: NSView {
     }
 }
 
-// MARK: - 历史入口钮（B196：底栏最左「历史」，单击开历史面板）
+// MARK: - 历史入口钮（B196：底栏最左「历史」，单击开历史面板；B384 主题配色）
 
-/// 文字小钮：底栏同色系（米棕），悬停小手；点击只发回调（控制器开面板），不抢键。
+/// 文字小钮：底栏同色系（主题弱化色），悬停小手；点击只发回调（控制器开面板），不抢键。
 final class BubbleHistoryButton: NSView {
     var onOpen: (() -> Void)?
+    /// B384：主题切换刷入（nil = draw 现查）
+    var themeSpec: InputBubbleThemeSpec?
     private var isPressed = false
+
+    func applyTheme(_ theme: InputBubbleThemeSpec) {
+        themeSpec = theme
+        needsDisplay = true
+    }
 
     override var mouseDownCanMoveWindow: Bool { false }
 
@@ -361,11 +393,12 @@ final class BubbleHistoryButton: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let base = isDark ? NSColor.white.withAlphaComponent(0.45) : NSColor(rgbHex: 0xA08D6E)
-        let color = isPressed ? NSColor(rgbHex: isDark ? 0xFF8266 : 0xE64A33) : base
+        let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
+        let active = themeSpec ?? theme
+        let base = active.dimColor(dark: isDark)
+        let color = isPressed ? active.accentColor(dark: isDark) : base
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 10, weight: .medium),
+            .font: active.font(role: .meta),
             .foregroundColor: color
         ]
         let label = "历史" as NSString
@@ -386,6 +419,8 @@ final class BubbleResizeHandleView: NSView {
     var onBegin: (() -> Void)?
     var onDrag: ((_ dx: CGFloat, _ dy: CGFloat) -> Void)?
     var onEnd: (() -> Void)?
+    /// B384：主题切换刷入（nil = draw 现查）
+    var themeSpec: InputBubbleThemeSpec?
 
     private var dragStartMouse: NSPoint?
 
@@ -409,8 +444,9 @@ final class BubbleResizeHandleView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let color = isDark ? NSColor.white.withAlphaComponent(0.30) : NSColor(rgbHex: 0xB9A98E)
+        // B384：握把色取主题弱化色
+        let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
+        let color = (themeSpec ?? theme).dimColor(dark: isDark).withAlphaComponent(0.8)
         color.setStroke()
         let bounds = self.bounds
         let path = NSBezierPath()

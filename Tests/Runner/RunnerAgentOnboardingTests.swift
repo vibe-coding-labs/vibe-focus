@@ -65,6 +65,12 @@ extension RunnerHarness {
             check("onboard: SKILL.md frontmatter 契约",
                   skill.hasPrefix("---\n") && skill.contains("name: vibefocus")
                       && skill.contains("description:"))
+            // B384：技能包教 AI 自定义气泡主题（文件路径/模板命令/启用命令三件套）
+            check("onboard: SKILL.md 含气泡主题定制指引",
+                  skill.contains("bubble-themes.json")
+                      && skill.contains("bubble theme list")
+                      && skill.contains("bubble theme set --id")
+                      && skill.contains("parent"))
             check("onboard: SKILL.md 与提示词同源（守则段一致）",
                   skill.contains(AgentOnboarding.generateBody(port: 39277, token: "tkdemo")))
         }

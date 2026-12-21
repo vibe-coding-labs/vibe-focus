@@ -12,6 +12,33 @@ extension RunnerHarness {
     func runInputBubbleTests() {
         print("\n=== InputBubble (B129) ===")
 
+        // --- B384 主题主流程（未设置系统强制外观时的解析路径；强制外观矩阵见
+        //     RunnerBubbleThemeTests 的显式 override 断言——这里用 system 避免依赖
+        //     真实 NSApp 外观状态）---
+        do {
+            let savedAppearance = UserDefaults.standard.object(forKey: "inputBubbleAppearanceOverride")
+            defer {
+                if let savedAppearance {
+                    UserDefaults.standard.set(savedAppearance, forKey: "inputBubbleAppearanceOverride")
+                } else {
+                    UserDefaults.standard.removeObject(forKey: "inputBubbleAppearanceOverride")
+                }
+            }
+            UserDefaults.standard.set("system", forKey: "inputBubbleAppearanceOverride")
+            let resolved = InputBubbleThemeCatalog.resolvedTheme(for: NSAppearance(named: .aqua)!)
+            check("themeSys: 未强制时跟随传入外观（aqua → 亮槽）",
+                  resolved.dark == false && resolved.theme.id == InputBubblePreferences.themeID)
+            let resolvedDark = InputBubbleThemeCatalog.resolvedTheme(for: NSAppearance(named: .darkAqua)!)
+            check("themeSys: 暗色外观 → 暗槽", resolvedDark.dark == true)
+            let theme = resolved.theme
+            let card = theme.cardBackground(dark: false)
+            var alpha: CGFloat = 0
+            var rr: CGFloat = 0, gg: CGFloat = 0, bb: CGFloat = 0
+            card.getRed(&rr, green: &gg, blue: &bb, alpha: &alpha)
+            check("themeSys: 卡片底色半透明 = 主题 backgroundAlpha（cream 0.97）",
+                  abs(alpha - theme.backgroundAlpha) < 1e-6)
+        }
+
         // --- B188 唤起热键：默认 ⌃X 契约 + 配置化匹配矩阵 ---
         check("bubble hotkey: 默认配置 = ⌃X", InputBubbleHotKeyPlan.defaultConfig
             == HotKeyConfiguration(keyCode: UInt32(kVK_ANSI_X), modifiers: UInt32(controlKey)))

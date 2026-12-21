@@ -59,7 +59,9 @@ extension RunnerHarness {
             editorKind: InputBubblePreferences.editorKind,
             width: InputBubblePreferences.bubbleWidth,
             height: InputBubblePreferences.bubbleHeight,
-            autoRestore: InputBubblePreferences.autoRestoreOnSubmit
+            autoRestore: InputBubblePreferences.autoRestoreOnSubmit,
+            theme: InputBubblePreferences.themeID,
+            appearance: InputBubblePreferences.appearanceOverride
         )
         var savedUserPlacedOrigin = InputBubblePreferences.userPlacedOrigin
         defer {
@@ -69,6 +71,8 @@ extension RunnerHarness {
             InputBubblePreferences.bubbleWidth = saved.width
             InputBubblePreferences.bubbleHeight = saved.height
             InputBubblePreferences.autoRestoreOnSubmit = saved.autoRestore
+            InputBubblePreferences.themeID = saved.theme
+            InputBubblePreferences.appearanceOverride = saved.appearance
             InputBubblePreferences.userPlacedOrigin = savedUserPlacedOrigin
             controller.submitFrontmostPIDProvider = nil
             controller.submitFocusedWindowHandleProvider = nil
@@ -128,6 +132,22 @@ extension RunnerHarness {
         check("lifecycle: applyPanelSize 收回且指纹推进",
               abs(controller.panel!.frame.width - saved.width) < 0.5
               && controller.panelBuiltFor?.size == NSSize(width: saved.width, height: saved.height))
+
+        // --- S3b 主题热切换（B384）：通知 → 面板开着热刷，不重建、输入现场保留 ---
+        let themePanelBefore = controller.panel
+        let themeTextBefore = controller.textView?.string
+        InputBubblePreferences.themeID = "terminal"
+        controller.bubbleThemeDidChange(Notification(name: InputBubblePreferences.themeDidChangeNotification))
+        check("lifecycle: 主题热切换不重建面板",
+              controller.panel === themePanelBefore && controller.textView?.string == themeTextBefore)
+        check("lifecycle: 主题热切换指纹推进到新主题",
+              controller.panelBuiltFor?.theme.themeID == "terminal")
+        InputBubblePreferences.appearanceOverride = .dark
+        controller.bubbleThemeDidChange(Notification(name: InputBubblePreferences.appearanceOverrideDidChangeNotification))
+        check("lifecycle: 外观策略变化同样热刷（指纹记录 dark）",
+              controller.panelBuiltFor?.theme.appearance == .dark)
+        InputBubblePreferences.themeID = "cream"
+        InputBubblePreferences.appearanceOverride = .system
 
         // --- S4 编辑器形态热重建（markdown 分支）+ stale 指纹 orderOut 重建 ---
         InputBubblePreferences.editorKind = .markdown

@@ -5,6 +5,7 @@
 // 偏好存取唯一事实源在 InputBubblePreferences（clamp 归一），本视图只做镜像与写穿；
 // @State 镜像驱动行内数值即时刷新（UserDefaults 非 SwiftUI 可观察，不能直绑）。
 
+import AppKit
 import Combine
 import SwiftUI
 
@@ -31,6 +32,11 @@ private struct InputBubbleSectionView: View {
     @State private var defaultPrefix = InputBubblePreferences.defaultPrefix
     @State private var historyLimit = InputBubblePreferences.historyLimit
     @State private var historyCount = 0
+    // B384 主题样式
+    @State private var themeID = InputBubblePreferences.themeID
+    @State private var appearanceOverride = InputBubblePreferences.appearanceOverride
+    @State private var themeWarnings: [String] = []
+    @State private var themeReloadTick = 0
     @State private var bubbleHotKeyDisplay = InputBubblePreferences.hotKey.displayString
     /// 录制失败时强制 ShortcutRecorderButton 重建回显当前生效组合键（NSViewRepresentable
     /// 同值 @State 不触发 updateNSView）
@@ -142,6 +148,66 @@ private struct InputBubbleSectionView: View {
                 .disabled(!enabled)
                 .onChange(of: editorKind) { newValue in
                     InputBubblePreferences.editorKind = newValue
+                }
+            }
+
+            Divider()
+
+            // B384：主题样式（内置多套 + 用户自定义 JSON；强制外观预览）
+            SettingsRow(
+                title: "气泡主题",
+                detail: "内置奶油暖底/樱花淡粉/深夜蓝调/终端绿字/纸墨黑白/中性灰调，也可自定义：在 ~/.vibefocus/bubble-themes.json 写一套主题（示例模板为同目录 bubble-themes.example.json，复制改名即可），点「刷新自定义主题」后出现在下拉框。语法标记保留、只换配色与字体，提交语义不变；切换立即生效，气泡开着时热套用。"
+            ) {
+                HStack(spacing: 8) {
+                    Picker("", selection: $themeID) {
+                        ForEach(availableThemeIDs, id: \.self) { id in
+                            Text(themeDisplayName(id)).tag(id)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 150)
+                    .disabled(!enabled)
+                    .onChange(of: themeID) { newValue in
+                        InputBubblePreferences.themeID = newValue
+                    }
+                    Button("刷新自定义主题") {
+                        _ = InputBubbleThemeCatalog.reloadUserThemes()
+                        themeWarnings = InputBubbleThemeCatalog.userThemeWarnings
+                        themeReloadTick += 1
+                        if !availableThemeIDs.contains(themeID) { themeID = "cream" }
+                    }
+                    .buttonStyle(.bordered)
+                    .help(InputBubbleThemeFiles.themesPath())
+                }
+            }
+
+            SettingsRow(
+                title: "外观策略",
+                detail: "跟随系统默认；选「始终亮色 / 始终暗色」会用对应槽的颜色渲染气泡，便于在任意外观下预览一套主题（不改系统设置，只影响气泡与历史面板）。"
+            ) {
+                Picker("", selection: $appearanceOverride) {
+                    ForEach(ThemeAppearanceOverride.allCases, id: \.self) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 120)
+                .disabled(!enabled)
+                .onChange(of: appearanceOverride) { newValue in
+                    InputBubblePreferences.appearanceOverride = newValue
+                }
+            }
+
+            themePreview
+
+            if !themeWarnings.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(themeWarnings.prefix(4), id: \.self) { warning in
+                        Text("⚠︎ " + warning)
+                            .font(.system(size: 11))
+                            .foregroundStyle(VibeColors.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
 
@@ -278,6 +344,17 @@ private struct InputBubbleSectionView: View {
                     }
                 }
         }
+        .onAppear {
+            InputBubbleThemeCatalog.reloadUserThemes()
+            themeWarnings = InputBubbleThemeCatalog.userThemeWarnings
+            if !availableThemeIDs.contains(themeID) { themeID = InputBubbleThemeCatalog.activeTheme().id }
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: InputBubblePreferences.themeDidChangeNotification)
+                .receive(on: RunLoop.main)
+        ) { _ in
+            themeID = InputBubblePreferences.themeID
+        }
         // B175：气泡拖拽落账（或他处写偏好）→ 镜像 @State 回写，滑杆实时跟随。
         // 同值回写不触发 onChange，联动回路自然收敛。
         .onReceive(
@@ -286,6 +363,58 @@ private struct InputBubbleSectionView: View {
         ) { _ in
             width = InputBubblePreferences.bubbleWidth
             height = InputBubblePreferences.bubbleHeight
+        }
+    }
+
+    // MARK: B384 主题：候选清单 / 预览 / 名称
+
+    /// 内置 + 已加载的自定义主题 id（当前选中值若不在清单里也并入，防空白选中）
+    private var availableThemeIDs: [String] {
+        let ids = InputBubbleThemeCatalog.allThemes.map(\.id)
+        return ids.contains(themeID) ? ids : ids + [themeID]
+    }
+
+    private func themeDisplayName(_ id: String) -> String {
+        if let theme = InputBubbleThemeCatalog.allThemes.first(where: { $0.id == id }) {
+            return theme.isBuiltin ? theme.name : theme.name + "（自定义）"
+        }
+        return id
+    }
+
+    /// 主题预览条：底色/描边/文字/强调色的即时观感（小样，不动真实气泡）
+    private var themePreview: some View {
+        let theme = InputBubbleThemeCatalog.activeTheme(id: themeID)
+        let appearance = NSApp.effectiveAppearance
+        let isDark = InputBubbleThemeCatalog.isDark(
+            appearance: appearance, override: appearanceOverride)
+        let card = Color(nsColor: theme.cardBackground(dark: isDark))
+        let border = Color(nsColor: theme.borderColor(dark: isDark))
+        let ink = Color(nsColor: theme.textColor(dark: isDark))
+        let accent = Color(nsColor: theme.accentColor(dark: isDark))
+        return HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous)
+                .fill(card)
+                .overlay(
+                    RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous)
+                        .strokeBorder(border, lineWidth: 1)
+                )
+                .overlay(alignment: .bottomTrailing) {
+                    Capsule()
+                        .fill(accent)
+                        .frame(width: 34, height: 12)
+                        .padding(8)
+                }
+                .overlay(alignment: .leading) {
+                    Text(theme.summary)
+                        .font(.system(size: 11))
+                        .foregroundStyle(ink)
+                        .lineLimit(2)
+                        .padding(10)
+                }
+                .frame(width: 240, height: 56)
+            Text(isDark ? "暗色槽预览" : "亮色槽预览")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
         }
     }
 }

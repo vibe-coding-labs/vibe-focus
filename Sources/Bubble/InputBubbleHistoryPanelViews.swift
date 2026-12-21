@@ -17,10 +17,11 @@ final class HistoryStatusBadge: NSView {
     required init?(coder: NSCoder) { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        // B384：徽章色取主题（草稿=draftBadge / 已提交=accent）
+        let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
         let (label, color): (String, NSColor) = status == .draft
-            ? ("草稿", NSColor(rgbHex: isDark ? 0xE8B04A : 0xC77E17))
-            : ("已提交", NSColor(rgbHex: isDark ? 0xFF8266 : 0xE64A33))
+            ? ("草稿", theme.draftBadgeColor(dark: isDark))
+            : ("已提交", theme.accentColor(dark: isDark))
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 9, weight: .semibold),
             .foregroundColor: color
@@ -77,12 +78,11 @@ final class HistoryMiniButton: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let color = isPressed
-            ? NSColor(rgbHex: isDark ? 0xFF8266 : 0xE64A33)
-            : (isDark ? NSColor.white.withAlphaComponent(0.5) : NSColor(rgbHex: 0x8A7B68))
+        // B384：按下=主题强调色，常态=主题弱化色
+        let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
+        let color = isPressed ? theme.accentColor(dark: isDark) : theme.dimColor(dark: isDark)
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 9.5, weight: .medium),
+            .font: theme.font(role: .meta),
             .foregroundColor: color
         ]
         let size = (title as NSString).size(withAttributes: attributes)
@@ -125,27 +125,18 @@ final class HistoryRowView: NSView {
         addSubview(badge)
 
         timeLabel.font = NSFont.systemFont(ofSize: 9.5)
-        timeLabel.textColor = NSColor(name: nil) { appearance in
-            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return NSColor(rgbHex: dark ? 0x8A7B68 : 0xA99A80)
-        }
+        timeLabel.textColor = ThemeColorProvider.make(for: .dim)
         timeLabel.stringValue = Self.timeText(for: entry.at)
         addSubview(timeLabel)
 
         titleLabel.font = NSFont.systemFont(ofSize: 9.5)
-        titleLabel.textColor = NSColor(name: nil) { appearance in
-            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return NSColor(rgbHex: dark ? 0x6E635A : 0xB9A98E)
-        }
+        titleLabel.textColor = ThemeColorProvider.make(for: .dim)
         titleLabel.lineBreakMode = .byTruncatingMiddle
         titleLabel.stringValue = entry.windowTitle ?? "未知窗口"
         addSubview(titleLabel)
 
         previewLabel.font = NSFont.systemFont(ofSize: 11.5)
-        previewLabel.textColor = NSColor(name: nil) { appearance in
-            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return NSColor(rgbHex: dark ? 0xF1E9DE : 0x40362B)
-        }
+        previewLabel.textColor = ThemeColorProvider.make(for: .text)
         previewLabel.lineBreakMode = .byTruncatingTail
         previewLabel.stringValue = entry.text.replacingOccurrences(of: "\n", with: " ")
         addSubview(previewLabel)
@@ -226,9 +217,10 @@ final class HistoryRowView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let background = isDark ? NSColor.white.withAlphaComponent(0.05) : NSColor.white.withAlphaComponent(0.55)
-        let border = isDark ? NSColor.white.withAlphaComponent(0.08) : NSColor(rgbHex: 0xE8DDCB).withAlphaComponent(0.7)
+        // B384：行底色/描边取主题（rowFill / rowBorder，主题值自带透明语义）
+        let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
+        let background = theme.rowFillColor(dark: isDark)
+        let border = theme.rowBorderColor(dark: isDark)
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 8, yRadius: 8)
         background.setFill()
         path.fill()
@@ -239,5 +231,34 @@ final class HistoryRowView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         onToggleExpand?()
+    }
+}
+
+// MARK: - 主题动态色 provider（B384）
+/// NSTextField.labelColor 等 AppKit 属性需要「随外观解析」的 NSColor；
+/// 这里把主题某槽包成 dynamic provider——外观变了颜色自动跟随，主题变了
+/// 由控制器/面板重建拿到新的 provider。
+enum ThemeColorProvider {
+    enum Slot {
+        case text
+        case dim
+        case accent
+        case hint
+        case rowFill
+        case codeBackground
+    }
+
+    static func make(for slot: Slot) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let (theme, dark) = InputBubbleThemeCatalog.resolvedTheme(for: appearance)
+            switch slot {
+            case .text: return theme.textColor(dark: dark)
+            case .dim: return theme.dimColor(dark: dark)
+            case .accent: return theme.accentColor(dark: dark)
+            case .hint: return theme.hintColor(dark: dark)
+            case .rowFill: return theme.rowFillColor(dark: dark)
+            case .codeBackground: return theme.codeBackgroundColor(dark: dark)
+            }
+        }
     }
 }

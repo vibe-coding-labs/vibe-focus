@@ -461,6 +461,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runInputBubbleTests") { runInputBubbleTests() }
         runDomain("runInputBubbleHistoryNavSeamTests") { runInputBubbleHistoryNavSeamTests() }
         runDomain("runInputBubbleMarkdownTests") { runInputBubbleMarkdownTests() }
+        runDomain("runBubbleThemeTests") { runBubbleThemeTests() }
         runDomain("runInputBubbleHistoryPanelViewTests") { runInputBubbleHistoryPanelViewTests() }
         runDomain("runBubbleHotkeyRecorderTests") { runBubbleHotkeyRecorderTests() }
         runDomain("runBubbleResizeTests") { runBubbleResizeTests() }

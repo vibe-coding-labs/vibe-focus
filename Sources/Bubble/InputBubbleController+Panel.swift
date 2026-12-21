@@ -14,7 +14,8 @@ extension InputBubbleController {
         if let panel, let textView,
            !InputBubblePanelBuildPlan.needsRebuild(
             built: panelBuiltFor, size: size,
-            submitOnEnter: submitOnEnter, editorKind: editorKind) {
+            submitOnEnter: submitOnEnter, editorKind: editorKind,
+            theme: Self.themeFingerprint(theme: InputBubbleThemeCatalog.activeTheme())) {
             return (panel, textView)
         }
         if let stale = panel { stale.orderOut(nil) }
@@ -40,15 +41,21 @@ extension InputBubbleController {
         panel.delegate = self
 
         let card = BubbleCardView(frame: NSRect(origin: .zero, size: size))
+        // B384：面板构建期快照当前主题（子视图初建样式与 draw 首帧一致；
+        // 开面板期间切主题由 bubbleThemeDidChange 逐子视图热刷）
+        let themeFingerprint = Self.themeFingerprint(theme: InputBubbleThemeCatalog.activeTheme())
+        let theme = InputBubbleThemeCatalog.activeTheme()
+        let isDark = InputBubbleThemeCatalog.isDark(appearance: card.effectiveAppearance)
 
         let hint = NSTextField(labelWithString: InputBubbleKeyPlan.hintText(submitOnEnter: submitOnEnter))
-        hint.font = NSFont.systemFont(ofSize: 10)
-        hint.textColor = Self.dynamicColor(lightHex: 0x8A7B68, darkHex: 0xA29380)
+        hint.font = theme.font(role: .hint)
+        hint.textColor = theme.hintColor(dark: isDark)
         hint.lineBreakMode = .byTruncatingTail
         card.hintLabel = hint
         card.addSubview(hint)
 
         let submitButton = BubbleSubmitButton(frame: .zero)
+        submitButton.applyTheme(theme)
         submitButton.isBordered = false
         submitButton.target = self
         submitButton.action = #selector(submitButtonClicked)
@@ -57,6 +64,7 @@ extension InputBubbleController {
         card.addSubview(submitButton)
 
         let resizeHandle = BubbleResizeHandleView(frame: .zero)
+        resizeHandle.themeSpec = theme
         resizeHandle.toolTip = "拖拽调整气泡大小（与设置页尺寸实时同步）"
         resizeHandle.onBegin = { [weak self] in
             self?.beginResizeDrag()
@@ -72,6 +80,7 @@ extension InputBubbleController {
 
         // B183：右上角关闭钮（✕）——绑定跟随模式下失焦不再自动关，这是鼠标关闭入口。
         let closeButton = BubbleCloseButton(frame: .zero)
+        closeButton.applyTheme(theme)
         closeButton.toolTip = "关闭气泡（Esc / 快捷键 同效）"
         closeButton.onClose = { [weak self] in
             self?.dismiss(reactivateTarget: false, reason: "closeButton")
@@ -82,6 +91,7 @@ extension InputBubbleController {
 
         // B196：底栏最左历史入口钮——单击开历史面板（草稿/已提交，默认本窗过滤）
         let historyButton = BubbleHistoryButton(frame: .zero)
+        historyButton.applyTheme(theme)
         historyButton.toolTip = "输入历史 ⌘Y（草稿与已提交；可复制/回填）"
         historyButton.onOpen = { [weak self] in
             self?.showHistoryPanel()
@@ -121,8 +131,8 @@ extension InputBubbleController {
         textView.onHistoryPanelToggle = { [weak self] in
             self?.toggleHistoryPanel() ?? false
         }
-        textView.font = NSFont.systemFont(ofSize: 13)
-        textView.textColor = Self.dynamicColor(lightHex: 0x40362B, darkHex: 0xF1E9DE)
+        textView.font = theme.font(role: .body)
+        textView.textColor = theme.textColor(dark: isDark)
         textView.drawsBackground = false
         textView.isRichText = false
         textView.isVerticallyResizable = true
@@ -147,7 +157,8 @@ extension InputBubbleController {
         self.panel = panel
         self.textView = textView
         self.panelBuiltFor = InputBubblePanelBuildPlan.Fingerprint(
-            size: size, submitOnEnter: submitOnEnter, editorKind: editorKind
+            size: size, submitOnEnter: submitOnEnter, editorKind: editorKind,
+            theme: themeFingerprint
         )
         return (panel, textView)
     }
@@ -202,7 +213,8 @@ extension InputBubbleController {
         panelBuiltFor = InputBubblePanelBuildPlan.Fingerprint(
             size: newSize,
             submitOnEnter: InputBubblePreferences.submitOnEnter,
-            editorKind: InputBubblePreferences.editorKind
+            editorKind: InputBubblePreferences.editorKind,
+            theme: Self.themeFingerprint(theme: InputBubbleThemeCatalog.activeTheme())
         )
     }
 
@@ -246,10 +258,37 @@ extension InputBubbleController {
         CoordinateKit.cocoaVisibleFrame(containing: appKitFrame)
     }
 
-    private static func dynamicColor(lightHex: UInt32, darkHex: UInt32) -> NSColor {
-        NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return NSColor(rgbHex: isDark ? darkHex : lightHex)
+    /// B384：主题指纹（影响面板构建的字段 = id + 外观策略；同 id 换外观不重建、
+    /// 由热刷重绘处理）。
+    static func themeFingerprint(theme: InputBubbleThemeSpec) -> InputBubbleThemeFingerprint {
+        InputBubbleThemeFingerprint(themeID: theme.id, appearance: InputBubblePreferences.appearanceOverride)
+    }
+
+    /// B384：主题热切换——面板开着时逐子视图刷样式（不重建面板，文本/选区/位置全保留）。
+    /// 关闭中的气泡零动作（下次唤起经构建指纹自然生效）。
+    func applyThemeToOpenPanel() {
+        guard phase == .open, let panel, let card = panel.contentView as? BubbleCardView else { return }
+        let theme = InputBubbleThemeCatalog.activeTheme()
+        let isDark = InputBubbleThemeCatalog.isDark(appearance: card.effectiveAppearance)
+        card.applyTheme(theme)
+        card.hintLabel?.font = theme.font(role: .hint)
+        card.hintLabel?.textColor = theme.hintColor(dark: isDark)
+        card.submitButton?.applyTheme(theme)
+        card.closeButton?.applyTheme(theme)
+        card.historyButton?.applyTheme(theme)
+        card.resizeHandle?.themeSpec = theme
+        card.resizeHandle?.needsDisplay = true
+        if let textView {
+            textView.font = theme.font(role: .body)
+            textView.textColor = theme.textColor(dark: isDark)
+            (textView as? MarkdownBubbleTextView)?.refreshTheme()
         }
+        panelBuiltFor = InputBubblePanelBuildPlan.Fingerprint(
+            size: panel.frame.size,
+            submitOnEnter: InputBubblePreferences.submitOnEnter,
+            editorKind: InputBubblePreferences.editorKind,
+            theme: Self.themeFingerprint(theme: theme)
+        )
+        log("[InputBubble] theme applied live", fields: ["theme": theme.id])
     }
 }

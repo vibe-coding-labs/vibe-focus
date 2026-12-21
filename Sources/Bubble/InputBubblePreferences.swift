@@ -26,6 +26,9 @@ enum InputBubblePreferences {
     private static let userPlacedFrameKey = "inputBubbleUserFrame"
     private static let historyLimitKey = "inputBubbleHistoryLimit"
     private static let editorKindKey = "inputBubbleEditorKind"
+    // B384 主题样式（2026-12-22）：内置 id 或用户自定义主题 id；外观策略独立
+    private static let themeKey = "inputBubbleTheme"
+    private static let appearanceOverrideKey = "inputBubbleAppearanceOverride"
 
     /// 尺寸合法域与步长（设置页滑杆与 clamp 共用同一事实源）
     static let widthRange: (min: Double, max: Double, step: Double) = (320, 720, 20)
@@ -41,6 +44,49 @@ enum InputBubblePreferences {
     /// 编辑器形态变化广播：气泡开着时控制器热重建面板（文本/选区/位置保留）；
     /// 关着时下次唤起经面板构建指纹自然生效。同样只在值真正变化时发。
     static let editorKindDidChangeNotification = Notification.Name("InputBubbleEditorKindDidChange")
+
+    /// B384：主题变化广播——气泡/历史面板开着时视图热套用（重绘，不重建面板）；
+    /// 预览区与设置页 @State 回写同款。只在值真正变化时发。
+    static let themeDidChangeNotification = Notification.Name("InputBubbleThemeDidChange")
+
+    /// 外观策略变化广播（强制亮/暗预览切换）
+    static let appearanceOverrideDidChangeNotification = Notification.Name("InputBubbleAppearanceOverrideDidChange")
+
+    /// B384：当前主题 id（内置 cream/sakura/midnight/terminal/paper/mono 或
+    /// ~/.vibefocus/bubble-themes.json 里的自定义 id）。未设置回落 cream；
+    /// 主题实际解析归 InputBubbleThemeCatalog.activeTheme（无效 id 由它兜底）。
+    static var themeID: String {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: themeKey) else { return "cream" }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "cream" : trimmed
+        }
+        set {
+            let normalized = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = normalized.isEmpty ? "cream" : normalized
+            let changed = themeID != value
+            UserDefaults.standard.set(value, forKey: themeKey)
+            if changed {
+                NotificationCenter.default.post(name: themeDidChangeNotification, object: nil)
+            }
+        }
+    }
+
+    /// B384：外观策略（system/light/dark）。手写非法 raw 回落 system。
+    static var appearanceOverride: ThemeAppearanceOverride {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: appearanceOverrideKey),
+                  let parsed = ThemeAppearanceOverride(rawValue: raw) else { return .system }
+            return parsed
+        }
+        set {
+            let changed = appearanceOverride != newValue
+            UserDefaults.standard.set(newValue.rawValue, forKey: appearanceOverrideKey)
+            if changed {
+                NotificationCenter.default.post(name: appearanceOverrideDidChangeNotification, object: nil)
+            }
+        }
+    }
 
     /// 编辑器形态（默认 plain 保持现行行为；defaults 手写非法 raw 回落 plain）。
     static var editorKind: InputBubbleEditorKind {
