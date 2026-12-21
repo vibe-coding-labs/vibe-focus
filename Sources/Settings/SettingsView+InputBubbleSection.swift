@@ -164,6 +164,8 @@ private struct InputBubbleSectionView: View {
                             Text(themeDisplayName(id)).tag(id)
                         }
                     }
+                    // 刷新按钮改了 themeReloadTick → 选项列表随文件内容重建（新加主题立即可选）
+                    .id(themeReloadTick)
                     .labelsHidden()
                     .frame(width: 150)
                     .disabled(!enabled)
