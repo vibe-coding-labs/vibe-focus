@@ -35,7 +35,6 @@ final class InputBubbleHistoryPanelController: NSObject {
     /// B385：主题热刷需要重刷的头部控件（内容视图 + 标题/分段控件/搜索框）
     private var contentView: HistoryPanelContentView?
     private var titleLabelField: NSTextField?
-    private var scopeSegmented: NSSegmentedControl?
     private var toastWorkItem: DispatchWorkItem?
     private var monitors: [Any] = []
     // B203：搜索与两段确认清空的状态
@@ -67,7 +66,6 @@ final class InputBubbleHistoryPanelController: NSObject {
         toastLabel = nil
         contentView = nil
         titleLabelField = nil
-        scopeSegmented = nil
         expandedID = nil
         toastWorkItem?.cancel()
         // B203：搜索与清空确认态随面板生命周期复位（下次打开是新现场）
@@ -210,7 +208,6 @@ final class InputBubbleHistoryPanelController: NSObject {
         let segmented = NSSegmentedControl(
             labels: ["本窗", "全部"], trackingMode: .selectOne, target: self, action: #selector(scopeDidChange(_:))
         )
-        scopeSegmented = segmented
         segmented.selectedSegment = scope == .currentWindow ? 0 : 1
         segmented.frame = NSRect(x: 14, y: contentHeight - 54, width: 130, height: 22)
         content.addSubview(segmented)
