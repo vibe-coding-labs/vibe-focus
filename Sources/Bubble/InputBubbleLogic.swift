@@ -329,10 +329,23 @@ enum InputBubbleLayout {
     /// 按面板尺寸摆内容（唯一事实源：builtPanel 初建 / 拖拽 relayout / 设置页联动
     /// relayout 三方共用）。底栏左→右：历史钮、提示文案；右端依次提交钮、缩放把手；
     /// B183 关闭钮（✕）贴右上角，压在滚动区上沿（子视图序在 scroll 之后=可点）。
+    /// B385：样式参与布局（关键——同一个尺寸在 compact/wide 样式下各控件位置不同）。
+    /// 无参入口 = standard 样式（与 B175 起沿用的数值逐像素一致）。
     static func contentFrames(for size: CGSize) -> (hint: CGRect, scroll: CGRect, button: CGRect, grip: CGRect, close: CGRect, history: CGRect) {
+        contentFrames(for: size, style: InputBubbleStyleCatalog.builtinsByID["standard"]!)
+    }
+
+    static func contentFrames(
+        for size: CGSize,
+        style: InputBubbleStyleSpec
+    ) -> (hint: CGRect, scroll: CGRect, button: CGRect, grip: CGRect, close: CGRect, history: CGRect) {
         let gripSide: CGFloat = 14
         let buttonSize = CGSize(width: 58, height: 18)
-        let grip = CGRect(x: size.width - gripSide - 6, y: 7, width: gripSide, height: gripSide)
+        // 底栏垂直居中：控件在 [barBottom, barHeight] 区间内居中（standard 下与旧值一致）
+        let barBottom = style.barHeight
+        let grip = CGRect(x: size.width - gripSide - 6,
+                          y: (barBottom - gripSide) / 2 + 1,
+                          width: gripSide, height: gripSide)
         let button = CGRect(
             x: grip.minX - 6 - buttonSize.width,
             y: 5,
@@ -340,9 +353,19 @@ enum InputBubbleLayout {
             height: buttonSize.height
         )
         // B196：历史入口钮贴最左（「历史」二字 10pt），提示文案让位其右
-        let history = CGRect(x: 10, y: 6, width: 30, height: 14)
-        let hint = CGRect(x: history.maxX + 5, y: 8, width: max(button.minX - history.maxX - 11, 0), height: 14)
-        let scroll = CGRect(x: 12, y: 26, width: size.width - 24, height: size.height - 40)
+        let historyX = style.barInsetX
+        let history = CGRect(x: historyX, y: 6, width: style.showHistoryButton ? 30 : 0, height: 14)
+        let hintX = style.showHistoryButton ? history.maxX + style.controlGap : historyX
+        let hintWidthBase = style.showHistoryButton ? 11 : 0
+        let hint = CGRect(x: hintX, y: 8,
+                          width: max(button.minX - hintX - hintWidthBase, 0), height: 14)
+        let scroll = CGRect(
+            x: style.contentInsetX, y: barBottom,
+            width: max(size.width - style.contentInsetX * 2, 0),
+            height: max(size.height - barBottom - style.contentTopGap,
+                        // 最小一行高度：尺寸贴近底栏时不产负高度
+                        14)
+        )
         let closeSide: CGFloat = 16
         let close = CGRect(x: size.width - closeSide - 5, y: size.height - closeSide - 5, width: closeSide, height: closeSide)
         return (hint, scroll, button, grip, close, history)
@@ -574,6 +597,8 @@ enum InputBubblePanelBuildPlan {
         let submitOnEnter: Bool
         let editorKind: InputBubbleEditorKind
         let theme: InputBubbleThemeFingerprint
+        /// B385：版式样式 id（样式变化 → 下次唤起重排；开面板期间由热刷重排）
+        let styleID: String
     }
 
     static func needsRebuild(
@@ -581,12 +606,14 @@ enum InputBubblePanelBuildPlan {
         size: NSSize,
         submitOnEnter: Bool,
         editorKind: InputBubbleEditorKind,
-        theme: InputBubbleThemeFingerprint
+        theme: InputBubbleThemeFingerprint,
+        styleID: String
     ) -> Bool {
         guard let built else { return true }
         return built.size != size
             || built.submitOnEnter != submitOnEnter
             || built.editorKind != editorKind
             || built.theme != theme
+            || built.styleID != styleID
     }
 }

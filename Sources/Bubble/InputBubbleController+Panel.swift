@@ -15,7 +15,8 @@ extension InputBubbleController {
            !InputBubblePanelBuildPlan.needsRebuild(
             built: panelBuiltFor, size: size,
             submitOnEnter: submitOnEnter, editorKind: editorKind,
-            theme: Self.themeFingerprint(theme: InputBubbleThemeCatalog.activeTheme())) {
+            theme: Self.themeFingerprint(theme: InputBubbleThemeCatalog.activeTheme()),
+            styleID: InputBubblePreferences.styleID) {
             return (panel, textView)
         }
         if let stale = panel { stale.orderOut(nil) }
@@ -40,7 +41,11 @@ extension InputBubbleController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.delegate = self
 
+        // B385：面板构建期快照当前版式样式（初建摆放/显隐/投影取它；
+        // 开面板期间切样式由 bubbleStyleDidChange 重排不重建）
+        let style = InputBubbleStyleCatalog.activeStyle()
         let card = BubbleCardView(frame: NSRect(origin: .zero, size: size))
+        card.styleSpec = style
         // B384：面板构建期快照当前主题（子视图初建样式与 draw 首帧一致；
         // 开面板期间切主题由 bubbleThemeDidChange 逐子视图热刷）
         let themeFingerprint = Self.themeFingerprint(theme: InputBubbleThemeCatalog.activeTheme())
@@ -103,7 +108,7 @@ extension InputBubbleController {
         // 此间灌入长文本+光标跳尾 → scrollRangeToVisible 横向偏移且无人复位 →
         // 文本左缘被裁，用户截图实锤）；横向滚动条部件与横向弹性一并显式禁用——
         // 放不下就换行，永不横向滚动。
-        let initialFrames = InputBubbleLayout.contentFrames(for: size)
+        let initialFrames = InputBubbleLayout.contentFrames(for: size, style: style)
         let scroll = NSScrollView(frame: initialFrames.scroll)
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false
@@ -133,6 +138,15 @@ extension InputBubbleController {
         }
         textView.font = theme.font(role: .body)
         textView.textColor = theme.textColor(dark: isDark)
+        // B385：文本容器度量取样式（与 MarkdownBubbleTextView.applyLiveRender 同源）
+        textView.textContainerInset = NSSize(width: style.textInsetX, height: style.textInsetY)
+        textView.textContainer?.lineFragmentPadding = style.lineFragmentPadding
+        if let paragraph = style.paragraphStyle() {
+            let defaultAttrs = textView.defaultParagraphStyle ?? NSParagraphStyle.default
+            let merged = (defaultAttrs.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+            merged.lineHeightMultiple = paragraph.lineHeightMultiple
+            textView.defaultParagraphStyle = merged
+        }
         textView.drawsBackground = false
         textView.isRichText = false
         textView.isVerticallyResizable = true
@@ -158,7 +172,7 @@ extension InputBubbleController {
         self.textView = textView
         self.panelBuiltFor = InputBubblePanelBuildPlan.Fingerprint(
             size: size, submitOnEnter: submitOnEnter, editorKind: editorKind,
-            theme: themeFingerprint
+            theme: themeFingerprint, styleID: style.id
         )
         return (panel, textView)
     }
@@ -214,7 +228,8 @@ extension InputBubbleController {
             size: newSize,
             submitOnEnter: InputBubblePreferences.submitOnEnter,
             editorKind: InputBubblePreferences.editorKind,
-            theme: Self.themeFingerprint(theme: InputBubbleThemeCatalog.activeTheme())
+            theme: Self.themeFingerprint(theme: InputBubbleThemeCatalog.activeTheme()),
+            styleID: InputBubblePreferences.styleID
         )
     }
 
@@ -264,6 +279,33 @@ extension InputBubbleController {
         InputBubbleThemeFingerprint(themeID: theme.id, appearance: InputBubblePreferences.appearanceOverride)
     }
 
+    /// B385：版式样式热切换——面板开着时重排内容/显隐控件/更新投影与文本度量。
+    /// 不重建面板（文本/选区/位置全保留）；关闭中的气泡零动作（下次唤起经指纹生效）。
+    func applyStyleToOpenPanel() {
+        guard phase == .open, let panel, let card = panel.contentView as? BubbleCardView else { return }
+        let style = InputBubbleStyleCatalog.activeStyle()
+        card.applyStyle(style)
+        if let textView {
+            textView.textContainerInset = NSSize(width: style.textInsetX, height: style.textInsetY)
+            textView.textContainer?.lineFragmentPadding = style.lineFragmentPadding
+            if let paragraph = style.paragraphStyle() {
+                let base = textView.defaultParagraphStyle ?? NSParagraphStyle.default
+                let merged = (base.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+                merged.lineHeightMultiple = paragraph.lineHeightMultiple
+                textView.defaultParagraphStyle = merged
+            }
+            (textView as? MarkdownBubbleTextView)?.applyLiveRender()
+        }
+        panelBuiltFor = InputBubblePanelBuildPlan.Fingerprint(
+            size: panel.frame.size,
+            submitOnEnter: InputBubblePreferences.submitOnEnter,
+            editorKind: InputBubblePreferences.editorKind,
+            theme: Self.themeFingerprint(theme: InputBubbleThemeCatalog.activeTheme()),
+            styleID: style.id
+        )
+        log("[InputBubble] style applied live", fields: ["style": style.id])
+    }
+
     /// B384：主题热切换——面板开着时逐子视图刷样式（不重建面板，文本/选区/位置全保留）。
     /// 关闭中的气泡零动作（下次唤起经构建指纹自然生效）。
     func applyThemeToOpenPanel() {
@@ -287,7 +329,8 @@ extension InputBubbleController {
             size: panel.frame.size,
             submitOnEnter: InputBubblePreferences.submitOnEnter,
             editorKind: InputBubblePreferences.editorKind,
-            theme: Self.themeFingerprint(theme: theme)
+            theme: Self.themeFingerprint(theme: theme),
+            styleID: InputBubblePreferences.styleID
         )
         log("[InputBubble] theme applied live", fields: ["theme": theme.id])
     }

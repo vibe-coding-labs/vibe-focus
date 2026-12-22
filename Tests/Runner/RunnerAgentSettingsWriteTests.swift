@@ -12,7 +12,7 @@ extension RunnerHarness {
 
         // MARK: A. 目录完备性
         do {
-            check("catalog: 可写项 31 项", AgentSettingsCatalog.specs.count == 31)
+            check("catalog: 可写项 32 项", AgentSettingsCatalog.specs.count == 32)
             let keys = AgentSettingsCatalog.specs.map(\.key)
             check("catalog: 键唯一", Set(keys).count == keys.count)
             check("catalog: 人属清单与白名单无交集",
@@ -100,7 +100,7 @@ extension RunnerHarness {
                     rejected.append("\(spec.key)=\(error)")
                 }
             }
-            check("catalog: 全表 31 键样值 apply 零拒绝", rejected.isEmpty)
+            check("catalog: 全表 32 键样值 apply 零拒绝", rejected.isEmpty)
 
             // 读回抽查（跨 6 个域各锚一点）
             check("catalog: sound.volume 读回", sound.preferences.volume == 0.5)

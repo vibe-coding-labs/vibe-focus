@@ -37,6 +37,10 @@ private struct InputBubbleSectionView: View {
     @State private var appearanceOverride = InputBubblePreferences.appearanceOverride
     @State private var themeWarnings: [String] = []
     @State private var themeReloadTick = 0
+    // B385 版式样式（与主题正交）
+    @State private var styleID = InputBubblePreferences.styleID
+    @State private var styleWarnings: [String] = []
+    @State private var styleReloadTick = 0
     @State private var bubbleHotKeyDisplay = InputBubblePreferences.hotKey.displayString
     /// 录制失败时强制 ShortcutRecorderButton 重建回显当前生效组合键（NSViewRepresentable
     /// 同值 @State 不触发 updateNSView）
@@ -215,6 +219,48 @@ private struct InputBubbleSectionView: View {
 
             Divider()
 
+            // B385：版式样式（留白/底栏高度/控件显隐/行距；与主题独立组合）
+            SettingsRow(
+                title: "版式样式",
+                detail: "与主题独立组合：主题定配色，样式定留白与控件。内置标准/紧凑/宽松/极简；也可在 ~/.vibefocus/bubble-styles.json 写一套（模板 bubble-styles.example.json），点「刷新自定义样式」后出现。切换立即重排，气泡开着时不丢输入。"
+            ) {
+                HStack(spacing: 8) {
+                    Picker("", selection: $styleID) {
+                        ForEach(availableStyleIDs, id: \.self) { id in
+                            Text(styleDisplayName(id)).tag(id)
+                        }
+                    }
+                    .id(styleReloadTick)
+                    .labelsHidden()
+                    .frame(width: 150)
+                    .disabled(!enabled)
+                    .onChange(of: styleID) { newValue in
+                        InputBubblePreferences.styleID = newValue
+                    }
+                    Button("刷新自定义样式") {
+                        _ = InputBubbleStyleCatalog.reloadUserStyles()
+                        styleWarnings = InputBubbleStyleCatalog.userStyleWarnings
+                        styleReloadTick += 1
+                        if !availableStyleIDs.contains(styleID) { styleID = "standard" }
+                    }
+                    .buttonStyle(.bordered)
+                    .help(InputBubbleStyleFiles.stylesPath())
+                }
+            }
+
+            if !styleWarnings.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(styleWarnings.prefix(4), id: \.self) { warning in
+                        Text("⚠︎ " + warning)
+                            .font(.system(size: 11))
+                            .foregroundStyle(VibeColors.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
+            Divider()
+
             SettingsRow(
                 title: "气泡自动隐藏",
                 detail: "开启后点击其它位置气泡即隐藏（旧行为）。默认关闭=气泡绑定终端窗：失焦不消失，跟随窗口移动（主副屏切换、拖动都跟随），点气泡可继续输入，用右上角 ✕ / Esc / 快捷键关闭。"
@@ -350,12 +396,21 @@ private struct InputBubbleSectionView: View {
             InputBubbleThemeCatalog.reloadUserThemes()
             themeWarnings = InputBubbleThemeCatalog.userThemeWarnings
             if !availableThemeIDs.contains(themeID) { themeID = InputBubbleThemeCatalog.activeTheme().id }
+            InputBubbleStyleCatalog.reloadUserStyles()
+            styleWarnings = InputBubbleStyleCatalog.userStyleWarnings
+            if !availableStyleIDs.contains(styleID) { styleID = InputBubbleStyleCatalog.activeStyle().id }
         }
         .onReceive(
             NotificationCenter.default.publisher(for: InputBubblePreferences.themeDidChangeNotification)
                 .receive(on: RunLoop.main)
         ) { _ in
             themeID = InputBubblePreferences.themeID
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: InputBubblePreferences.styleDidChangeNotification)
+                .receive(on: RunLoop.main)
+        ) { _ in
+            styleID = InputBubblePreferences.styleID
         }
         // B175：气泡拖拽落账（或他处写偏好）→ 镜像 @State 回写，滑杆实时跟随。
         // 同值回写不触发 onChange，联动回路自然收敛。
@@ -374,6 +429,19 @@ private struct InputBubbleSectionView: View {
     private var availableThemeIDs: [String] {
         let ids = InputBubbleThemeCatalog.allThemes.map(\.id)
         return ids.contains(themeID) ? ids : ids + [themeID]
+    }
+
+    /// B385：内置 + 已加载的自定义样式 id（同上防空白）
+    private var availableStyleIDs: [String] {
+        let ids = InputBubbleStyleCatalog.allStyles.map(\.id)
+        return ids.contains(styleID) ? ids : ids + [styleID]
+    }
+
+    private func styleDisplayName(_ id: String) -> String {
+        if let style = InputBubbleStyleCatalog.allStyles.first(where: { $0.id == id }) {
+            return style.isBuiltin ? style.name : style.name + "（自定义）"
+        }
+        return id
     }
 
     private func themeDisplayName(_ id: String) -> String {

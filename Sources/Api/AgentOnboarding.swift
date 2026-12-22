@@ -40,6 +40,7 @@ enum AgentOnboarding {
         VibeFocusHotkeys notify --text "需要你确认"       # 向用户发通知
         VibeFocusHotkeys settings get / settings set --key sound.volume --value 0.5
         VibeFocusHotkeys bubble theme list / bubble theme set --id <id>
+        VibeFocusHotkeys bubble style list / bubble style set --id <id>
         ```
 
         ## 给输入气泡定制主题（SKILL 配置开发）
@@ -56,6 +57,17 @@ enum AgentOnboarding {
         3. `settings set --key bubble.appearance --value dark|light|system` 选外观槽。
         4. `bubble theme set --id <你的 id>` 启用（需「允许 Agent 修改设置」授权）。
            解析告警会出现在 `bubble theme list` 的 warnings 字段，照此自检即可。
+
+        ## 给输入气泡定制版式（与主题独立，可任意组合）
+        主题管配色，版式管排布：留白、底栏高度、提示/历史钮/握把显隐、行距、描边。
+        1. `VibeFocusHotkeys bubble style list` 看内置样式（standard / compact /
+           relaxed / minimal）。
+        2. 写 `~/.vibefocus/bubble-styles.json`（模板 bubble-styles.example.json）。
+           除 id 外全可省略，按 parent 继承；字段：parent、contentInsetX、contentTopGap、
+           barHeight、barInsetX、controlGap、showHint、showHistoryButton、
+           showResizeGrip、textInsetX、textInsetY、lineFragmentPadding、
+           lineHeightMultiple、borderWidth、hasShadow。
+        3. `bubble style set --id <你的 id>` 启用（同样需要设置写授权）。
 
         ## 行为守则
         1. 动窗口/建网格/改设置前，先 `settings get` 或对应读接口确认现状；改动要留痕、可撤销（快照优先）。

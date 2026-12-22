@@ -29,6 +29,9 @@ public enum AgentCLICommand: Equatable, Sendable {
     /// B384：气泡主题命令（读类本地直读、写类转发 App）
     case bubbleThemeList
     case bubbleThemeSet(id: String)
+    /// B385：气泡版式样式命令（与主题对称）
+    case bubbleStyleList
+    case bubbleStyleSet(id: String)
 
     /// 转发 App 的 API 端点；nil = 本地直读命令。
     var apiEndpoint: AgentApiEndpoint? {
@@ -61,9 +64,9 @@ public enum AgentCLICommand: Equatable, Sendable {
             return AgentApiEndpoint.match(method: "GET", path: "/api/v1/settings")
         case .settingsSet:
             return AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
-        case .bubbleThemeList, .windowsList, .sessionsList:
+        case .bubbleThemeList, .bubbleStyleList, .windowsList, .sessionsList:
             return nil
-        case .bubbleThemeSet:
+        case .bubbleThemeSet, .bubbleStyleSet:
             return AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
         }
     }
@@ -93,8 +96,10 @@ public enum AgentCLICommand: Equatable, Sendable {
             return ["key": key, "value": AgentCLIRouter.parseCLIValue(value)]
         case .bubbleThemeSet(let id):
             return ["key": "bubble.theme", "value": id]
+        case .bubbleStyleSet(let id):
+            return ["key": "bubble.style", "value": id]
         case .status, .windowsList, .sessionsList, .snapshotsList, .settingsGet,
-             .bubbleThemeList:
+             .bubbleThemeList, .bubbleStyleList:
             return [:]
         }
     }
@@ -130,6 +135,8 @@ public enum AgentCLIRouter {
       settings set --key K --value V      修改一项设置（需授权开关，白名单内）
       bubble theme list                   列出可用气泡主题（内置+自定义，本地直读）
       bubble theme set --id <主题 id>      切换气泡主题（需设置写授权）
+      bubble style list                   列出可用版式样式（内置+自定义，本地直读）
+      bubble style set --id <样式 id>      切换版式样式（需设置写授权）
     """
 
     static let topLevelVerbs: Set<String> = [
@@ -253,8 +260,11 @@ public enum AgentCLIRouter {
     /// B384：主题定制通道——AI 写 ~/.vibefocus/bubble-themes.json，再 `bubble theme set
     /// --id <id>` 一步生效（写类经 App /api/v1/settings 的 bubble.theme 白名单键）。
     private static func parseBubble(_ rest: [String]) -> AgentCLIParseOutcome {
+        if rest.first == "style" {
+            return parseBubbleStyle(Array(rest.dropFirst()))
+        }
         guard rest.first == "theme" else {
-            return .invalid("用法: bubble theme list | bubble theme set --id <主题 id>")
+            return .invalid("用法: bubble theme list | bubble theme set --id <主题 id> | bubble style list | bubble style set --id <样式 id>")
         }
         let sub = Array(rest.dropFirst())
         switch sub.first {
@@ -268,6 +278,22 @@ public enum AgentCLIRouter {
             return .command(.bubbleThemeSet(id: id))
         default:
             return .invalid("用法: bubble theme list | bubble theme set --id <主题 id>")
+        }
+    }
+
+    /// bubble style list | bubble style set --id <id>（B385，与主题对称）
+    private static func parseBubbleStyle(_ rest: [String]) -> AgentCLIParseOutcome {
+        switch rest.first {
+        case "list":
+            return rest.count == 1 ? .command(.bubbleStyleList) : .invalid("用法: bubble style list")
+        case "set":
+            guard let id = flagValue(Array(rest.dropFirst()), "--id"),
+                  !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return .invalid("用法: bubble style set --id <样式 id>")
+            }
+            return .command(.bubbleStyleSet(id: id))
+        default:
+            return .invalid("用法: bubble style list | bubble style set --id <样式 id>")
         }
     }
 
@@ -361,6 +387,8 @@ public enum AgentCLI {
             return runSessionsList(home: home)
         case .bubbleThemeList:
             return runBubbleThemeListOnMain(home: home)
+        case .bubbleStyleList:
+            return runBubbleStyleListOnMain(home: home)
         default:
             return runViaAPI(command, home: home, preferCFPreferences: preferCFPreferences)
         }
@@ -428,6 +456,37 @@ public enum AgentCLI {
                          "parent": theme.baseID])
         }
         var payload: [String: Any] = ["count": rows.count, "themes": rows]
+        if !result.warnings.isEmpty { payload["warnings"] = result.warnings }
+        printJSON(payload)
+        return AgentCLIExitCode.ok
+    }
+
+    /// B385：版式样式清单（与主题同款主线程同步派发）。
+    private static func runBubbleStyleListOnMain(home: String) -> Int32 {
+        if Thread.isMainThread {
+            return MainActor.assumeIsolated { runBubbleStyleList(home: home) }
+        }
+        var code: Int32 = AgentCLIExitCode.operationFailed
+        DispatchQueue.main.sync {
+            code = MainActor.assumeIsolated { runBubbleStyleList(home: home) }
+        }
+        return code
+    }
+
+    @MainActor
+    private static func runBubbleStyleList(home: String) -> Int32 {
+        let result = InputBubbleStyleCatalog.parseUserStyles(
+            data: (try? Data(contentsOf: URL(fileURLWithPath: home + "/.vibefocus/bubble-styles.json"))) ?? Data()
+        )
+        var rows: [[String: Any]] = InputBubbleStyleCatalog.builtins.map {
+            ["id": $0.id, "name": $0.name, "builtin": true]
+        }
+        for id in result.styles.keys.sorted() {
+            guard let style = result.styles[id] else { continue }
+            rows.append(["id": style.id, "name": style.name, "builtin": false,
+                         "parent": style.baseID])
+        }
+        var payload: [String: Any] = ["count": rows.count, "styles": rows]
         if !result.warnings.isEmpty { payload["warnings"] = result.warnings }
         printJSON(payload)
         return AgentCLIExitCode.ok

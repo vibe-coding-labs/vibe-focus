@@ -163,8 +163,16 @@ final class InputBubbleController: NSObject {
             name: InputBubblePreferences.appearanceOverrideDidChangeNotification,
             object: nil
         )
-        // 启动期预热：用户主题文件 + 生效主题缓存（关闭态唤起前即就绪）
+        // B385：版式样式切换 → 打开中的气泡重排（不重建）
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(bubbleStyleDidChange(_:)),
+            name: InputBubblePreferences.styleDidChangeNotification,
+            object: nil
+        )
+        // 启动期预热：用户主题/样式文件 + 生效缓存（关闭态唤起前即就绪）
         InputBubbleThemeCatalog.reloadUserThemes()
+        InputBubbleStyleCatalog.reloadUserStyles()
     }
 
     // MARK: 热键入口（CGEventTap / Carbon / fallback 三通道汇合点；TitleEditor 同款非隔离静态）
@@ -721,6 +729,11 @@ extension InputBubbleController: NSWindowDelegate {
     /// 主题 id / 外观策略变化 → 打开中的气泡热刷；关闭态零动作。
     @objc func bubbleThemeDidChange(_ notification: Notification) {
         applyThemeToOpenPanel()
+    }
+
+    /// B385：版式样式变化 → 打开中的气泡重排；关闭态零动作。
+    @objc func bubbleStyleDidChange(_ notification: Notification) {
+        applyStyleToOpenPanel()
     }
 
     // MARK: 编辑器形态切换联动（2026-09-20 双形态）

@@ -29,6 +29,8 @@ enum InputBubblePreferences {
     // B384 主题样式（2026-12-22）：内置 id 或用户自定义主题 id；外观策略独立
     private static let themeKey = "inputBubbleTheme"
     private static let appearanceOverrideKey = "inputBubbleAppearanceOverride"
+    // B385 版式样式：与主题正交（版式密度/留白/控件显隐）
+    private static let styleKey = "inputBubbleStyle"
 
     /// 尺寸合法域与步长（设置页滑杆与 clamp 共用同一事实源）
     static let widthRange: (min: Double, max: Double, step: Double) = (320, 720, 20)
@@ -51,6 +53,9 @@ enum InputBubblePreferences {
 
     /// 外观策略变化广播（强制亮/暗预览切换）
     static let appearanceOverrideDidChangeNotification = Notification.Name("InputBubbleAppearanceOverrideDidChange")
+
+    /// B385：版式样式变化广播——气泡开着时重排内容（不重建面板，文本/选区保留）
+    static let styleDidChangeNotification = Notification.Name("InputBubbleStyleDidChange")
 
     /// B384：当前主题 id（内置 cream/sakura/midnight/terminal/paper/mono 或
     /// ~/.vibefocus/bubble-themes.json 里的自定义 id）。未设置回落 cream；
@@ -84,6 +89,26 @@ enum InputBubblePreferences {
             UserDefaults.standard.set(newValue.rawValue, forKey: appearanceOverrideKey)
             if changed {
                 NotificationCenter.default.post(name: appearanceOverrideDidChangeNotification, object: nil)
+            }
+        }
+    }
+
+    /// B385：当前版式样式 id（内置 standard/compact/relaxed/minimal 或
+    /// ~/.vibefocus/bubble-styles.json 里的自定义 id）。未设置回落 standard；
+    /// 实际解析归 InputBubbleStyleCatalog.activeStyle（无效 id 由它兜底）。
+    static var styleID: String {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: styleKey) else { return "standard" }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "standard" : trimmed
+        }
+        set {
+            let normalized = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = normalized.isEmpty ? "standard" : normalized
+            let changed = styleID != value
+            UserDefaults.standard.set(value, forKey: styleKey)
+            if changed {
+                NotificationCenter.default.post(name: styleDidChangeNotification, object: nil)
             }
         }
     }

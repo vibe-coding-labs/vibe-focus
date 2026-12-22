@@ -8,6 +8,17 @@ import Foundation
 
 final class HistoryStatusBadge: NSView {
     var status: InputBubbleHistoryStatus
+    /// B385：主题热刷入口（徽章文案字号随主题 meta 角色）
+    var themeSpec: InputBubbleThemeSpec?
+
+    func applyTheme(_ theme: InputBubbleThemeSpec) {
+        themeSpec = theme
+        needsDisplay = true
+    }
+
+    private var activeTheme: InputBubbleThemeSpec {
+        themeSpec ?? InputBubbleThemeCatalog.activeTheme()
+    }
 
     init(status: InputBubbleHistoryStatus) {
         self.status = status
@@ -23,7 +34,7 @@ final class HistoryStatusBadge: NSView {
             ? ("草稿", theme.draftBadgeColor(dark: isDark))
             : ("已提交", theme.accentColor(dark: isDark))
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 9, weight: .semibold),
+            .font: activeTheme.font(role: .meta),
             .foregroundColor: color
         ]
         let textSize = (label as NSString).size(withAttributes: attributes)
@@ -107,6 +118,8 @@ final class HistoryRowView: NSView {
     var onDelete: (() -> Void)?
 
     private let badge = HistoryStatusBadge(status: .draft)  // frame 在 layout 里按状态定
+    /// B385：主题热刷（行内三行文本的字号与颜色随主题；nil = 现查）
+    var themeSpec: InputBubbleThemeSpec?
     private let timeLabel = NSTextField(labelWithString: "")
     private let titleLabel = NSTextField(labelWithString: "")
     private let previewLabel = NSTextField(labelWithString: "")
@@ -124,18 +137,19 @@ final class HistoryRowView: NSView {
         badge.status = entry.status
         addSubview(badge)
 
-        timeLabel.font = NSFont.systemFont(ofSize: 9.5)
+        let theme = themeSpec ?? InputBubbleThemeCatalog.activeTheme()
+        timeLabel.font = theme.font(role: .meta)
         timeLabel.textColor = ThemeColorProvider.make(for: .dim)
         timeLabel.stringValue = Self.timeText(for: entry.at)
         addSubview(timeLabel)
 
-        titleLabel.font = NSFont.systemFont(ofSize: 9.5)
+        titleLabel.font = theme.font(role: .meta)
         titleLabel.textColor = ThemeColorProvider.make(for: .dim)
         titleLabel.lineBreakMode = .byTruncatingMiddle
         titleLabel.stringValue = entry.windowTitle ?? "未知窗口"
         addSubview(titleLabel)
 
-        previewLabel.font = NSFont.systemFont(ofSize: 11.5)
+        previewLabel.font = theme.font(role: .preview)
         previewLabel.textColor = ThemeColorProvider.make(for: .text)
         previewLabel.lineBreakMode = .byTruncatingTail
         previewLabel.stringValue = entry.text.replacingOccurrences(of: "\n", with: " ")
@@ -153,7 +167,7 @@ final class HistoryRowView: NSView {
             scroll.borderType = .lineBorder
             let text = NSTextView(frame: NSRect(x: 0, y: 0, width: width - 24, height: 100))
             text.string = entry.text
-            text.font = NSFont.systemFont(ofSize: 11.5)
+            text.font = theme.font(role: .preview)
             text.isEditable = false
             text.drawsBackground = false
             text.textContainer?.widthTracksTextView = true
@@ -165,6 +179,20 @@ final class HistoryRowView: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    /// B385：主题热切换（字号/动态 provider 重建；行底色由 draw 现查）
+    func applyTheme(_ theme: InputBubbleThemeSpec) {
+        themeSpec = theme
+        badge.applyTheme(theme)
+        timeLabel.font = theme.font(role: .meta)
+        titleLabel.font = theme.font(role: .meta)
+        previewLabel.font = theme.font(role: .preview)
+        timeLabel.textColor = ThemeColorProvider.make(for: .dim)
+        titleLabel.textColor = ThemeColorProvider.make(for: .dim)
+        previewLabel.textColor = ThemeColorProvider.make(for: .text)
+        (expandedScroll?.documentView as? NSTextView)?.font = theme.font(role: .preview)
+        needsDisplay = true
+    }
 
     static func height(isExpanded: Bool) -> CGFloat {
         collapsedHeight + (isExpanded ? expandedExtraHeight : 0)

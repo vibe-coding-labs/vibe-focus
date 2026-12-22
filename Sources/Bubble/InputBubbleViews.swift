@@ -147,6 +147,7 @@ final class MarkdownBubbleTextView: InputBubbleTextView {
 
     /// 全文重渲染：渲染结果字符串与源码逐字一致 → 选区/滚动位置天然保持；
     /// 渲染后按光标所在块刷新 typingAttributes（新输入继承当前块基样式）。
+    /// B385：版式样式参与——文本内边距/行首缩进/行距倍数每帧从目录现查。
     func applyLiveRender() {
         guard !isRenderingPass, !hasMarkedText(), let storage = textStorage else { return }
         isRenderingPass = true
@@ -157,14 +158,34 @@ final class MarkdownBubbleTextView: InputBubbleTextView {
             theme: InputBubbleThemeCatalog.activeTheme(),
             isDark: InputBubbleThemeCatalog.isDark(appearance: effectiveAppearance)
         )
-        let rendered = MarkdownLiveRenderPlan.render(source, theme: ctx)
+        let style = InputBubbleStyleCatalog.activeStyle()
+        applyTextMetrics(style)
+        var rendered = MarkdownLiveRenderPlan.render(source, theme: ctx)
+        if let paragraph = style.paragraphStyle() {
+            rendered = withParagraphStyle(rendered, paragraph)
+        }
         storage.beginEditing()
         rendered.enumerateAttributes(in: NSRange(location: 0, length: rendered.length)) { attrs, range, _ in
             storage.setAttributes(attrs, range: range)
         }
         storage.endEditing()
-        typingAttributes = MarkdownLiveRenderPlan.typingAttributes(
+        var typing = MarkdownLiveRenderPlan.typingAttributes(
             for: source, cursorLocation: cursor, theme: ctx)
+        if let paragraph = style.paragraphStyle() { typing[.paragraphStyle] = paragraph }
+        typingAttributes = typing
+    }
+
+    /// 文本容器度量（内边距/行首缩进）随样式；与控制器建面板时同源。
+    func applyTextMetrics(_ style: InputBubbleStyleSpec) {
+        textContainerInset = NSSize(width: style.textInsetX, height: style.textInsetY)
+        textContainer?.lineFragmentPadding = style.lineFragmentPadding
+    }
+
+    private func withParagraphStyle(_ source: NSAttributedString, _ paragraph: NSParagraphStyle) -> NSAttributedString {
+        let out = NSMutableAttributedString(attributedString: source)
+        out.addAttribute(.paragraphStyle, value: paragraph,
+                         range: NSRange(location: 0, length: out.length))
+        return out
     }
 }
 
@@ -187,6 +208,12 @@ final class BubbleCardView: NSView {
     var closeButton: BubbleCloseButton?
     /// B196：底栏最左的历史入口钮
     var historyButton: BubbleHistoryButton?
+    /// B385：当前版式样式（nil = 现查生效样式；控制器建面板/热切换时刷入）
+    var styleSpec: InputBubbleStyleSpec?
+
+    private var activeStyle: InputBubbleStyleSpec {
+        styleSpec ?? InputBubbleStyleCatalog.activeStyle()
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -200,13 +227,16 @@ final class BubbleCardView: NSView {
         let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
         let radius = theme.cornerRadius
         let background = theme.cardBackground(dark: isDark)
-        let border = theme.borderColor(dark: isDark)
+        // B385：描边宽度随样式（0 = 无描边）
+        let borderWidth = activeStyle.borderWidth
         let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
         background.setFill()
         path.fill()
-        border.setStroke()
-        path.lineWidth = 1
-        path.stroke()
+        if borderWidth > 0 {
+            theme.borderColor(dark: isDark).setStroke()
+            path.lineWidth = borderWidth
+            path.stroke()
+        }
     }
 
     /// B384：主题热切换（round 半径走 layer + 重绘；文字/提示色由控制器同步刷子视图）
@@ -215,11 +245,27 @@ final class BubbleCardView: NSView {
         needsDisplay = true
     }
 
+    /// B385：版式样式热切换（重排内容 + 控件显隐 + 描边/阴影；不重建面板）
+    func applyStyle(_ style: InputBubbleStyleSpec) {
+        styleSpec = style
+        hintLabel?.isHidden = !style.showHint
+        historyButton?.isHidden = !style.showHistoryButton
+        resizeHandle?.isHidden = !style.showResizeGrip
+        window?.hasShadow = style.hasShadow
+        applyLayout(size: bounds.size)
+        needsDisplay = true
+    }
+
     /// B175：按面板尺寸统一摆放内容（初建 / 拖拽 relayout / 设置页联动 relayout 共用）。
     /// 输入区宽度变化后同步 textContainer（与 builtPanel 初建同式）。
     func applyLayout(size: NSSize) {
         frame = NSRect(origin: .zero, size: size)
-        let frames = InputBubbleLayout.contentFrames(for: size)
+        // B385：样式参与摆放（同一尺寸不同样式 = 不同控件位置）
+        let style = activeStyle
+        let frames = InputBubbleLayout.contentFrames(for: size, style: style)
+        hintLabel?.isHidden = !style.showHint
+        historyButton?.isHidden = !style.showHistoryButton
+        resizeHandle?.isHidden = !style.showResizeGrip
         hintLabel?.frame = frames.hint
         scrollView?.frame = frames.scroll
         submitButton?.frame = frames.button

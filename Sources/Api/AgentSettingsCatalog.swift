@@ -141,6 +141,8 @@ enum AgentSettingsCatalog {
         // option(cases:) 无法枚举 → 样例取内置合法值，apply 侧另查目录兜底。
         AgentSettingSpec(key: "bubble.theme", category: "bubble", kind: .text(maxLength: 64), summary: "气泡主题 id（内置或 ~/.vibefocus/bubble-themes.json 自定义）", sample: "sakura"),
         AgentSettingSpec(key: "bubble.appearance", category: "bubble", kind: .option(cases: ["system", "light", "dark"]), summary: "气泡外观策略（跟随系统/始终亮/始终暗）", sample: "dark"),
+        // B385 版式样式：与主题正交（留白/底栏/控件显隐/行距），开放集合同主题
+        AgentSettingSpec(key: "bubble.style", category: "bubble", kind: .text(maxLength: 64), summary: "气泡版式样式 id（内置 standard/compact/relaxed/minimal 或 ~/.vibefocus/bubble-styles.json 自定义）", sample: "compact"),
         // 终端网格
         AgentSettingSpec(key: "grid.rows", category: "grid", kind: .int(range: 1...8), summary: "网格行数", sample: 2),
         AgentSettingSpec(key: "grid.cols", category: "grid", kind: .int(range: 1...8), summary: "网格列数", sample: 3),
@@ -195,7 +197,12 @@ enum AgentSettingsCatalog {
                 "availableThemes": InputBubbleThemeCatalog.allThemes.map { [
                     "id": $0.id, "name": $0.name, "builtin": $0.isBuiltin
                 ] },
-                "themeWarnings": InputBubbleThemeCatalog.userThemeWarnings
+                "themeWarnings": InputBubbleThemeCatalog.userThemeWarnings,
+                "style": InputBubblePreferences.styleID,
+                "availableStyles": InputBubbleStyleCatalog.allStyles.map { [
+                    "id": $0.id, "name": $0.name, "builtin": $0.isBuiltin
+                ] },
+                "styleWarnings": InputBubbleStyleCatalog.userStyleWarnings
             ]
         }()
         let data: [String: Any] = [
@@ -308,6 +315,13 @@ enum AgentSettingsCatalog {
                 return "settings_value_invalid"
             }
             InputBubblePreferences.appearanceOverride = mode
+        case "bubble.style":
+            // 同主题口径：写前重读用户样式文件，id 必须在当前目录可解析
+            InputBubbleStyleCatalog.reloadUserStyles()
+            let known = InputBubbleStyleCatalog.builtins.map(\.id)
+                + Array(InputBubbleStyleCatalog.userStyles.keys)
+            guard known.contains(stringV) else { return "settings_value_invalid" }
+            InputBubblePreferences.styleID = stringV
         // 网格
         case "grid.rows": TerminalGridPreferences.rows = intV
         case "grid.cols": TerminalGridPreferences.cols = intV

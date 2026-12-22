@@ -177,7 +177,8 @@ final class InputBubbleHistoryPanelController: NSObject {
         content.addSubview(title)
 
         let toast = NSTextField(labelWithString: "")
-        toast.font = NSFont.systemFont(ofSize: 10, weight: .medium)
+        // B385：提示/计数/搜索框字体随主题（resolver 的 font 规格按角色缺省字号）
+        toast.font = theme.font(role: .hint)
         toast.textColor = theme.accentColor(dark: isDark)
         toast.frame = NSRect(x: 108, y: contentHeight - 26, width: w - 188, height: 14)
         content.addSubview(toast)
@@ -204,7 +205,7 @@ final class InputBubbleHistoryPanelController: NSObject {
         content.addSubview(segmented)
 
         let count = NSTextField(labelWithString: "")
-        count.font = NSFont.systemFont(ofSize: 10)
+        count.font = theme.font(role: .hint)
         count.textColor = theme.dimColor(dark: isDark)
         count.frame = NSRect(x: 152, y: contentHeight - 50, width: 84, height: 14)
         content.addSubview(count)
@@ -213,7 +214,7 @@ final class InputBubbleHistoryPanelController: NSObject {
         // B203 搜索框：正文/窗名子串折叠匹配；输入即刷（整表重建毫秒级）
         let field = NSTextField(frame: NSRect(x: 242, y: contentHeight - 54, width: w - 242 - 14, height: 22))
         field.placeholderString = "搜索正文或窗名…"
-        field.font = NSFont.systemFont(ofSize: 10.5)
+        field.font = theme.font(role: .meta)
         field.delegate = self
         field.usesSingleLineMode = true
         field.lineBreakMode = .byTruncatingTail
@@ -258,6 +259,8 @@ final class InputBubbleHistoryPanelController: NSObject {
             let rowHeight = HistoryRowView.height(isExpanded: expanded)
             y -= rowHeight + 6
             let row = HistoryRowView(entry: entry, isExpanded: expanded, width: rowWidth)
+            // B385：行字号随主题（现查生效主题；主题热切换时面板整表重建走同源）
+            row.themeSpec = InputBubbleThemeCatalog.activeTheme()
             row.frame.origin = NSPoint(x: 2, y: y + 3)
             row.onToggleExpand = { [weak self] in
                 guard let self else { return }
