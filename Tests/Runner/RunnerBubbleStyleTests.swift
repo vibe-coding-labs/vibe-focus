@@ -342,6 +342,41 @@ extension RunnerHarness {
                   && skill.contains("lineHeightMultiple"))
         }
 
+        // ===== K2. 控制器开面板期间热重排 =====
+        do {
+            let controller = InputBubbleController.shared
+            let savedStyle = InputBubblePreferences.styleID
+            defer {
+                InputBubblePreferences.styleID = savedStyle
+                // 还原后如仍开面板，热刷一次让指纹与现场一致
+                controller.applyStyleToOpenPanel()
+            }
+            // 强制重建：清指纹，避免复用前序域遗留的面板（快照样式可能来自旧偏好）
+            controller.panelBuiltFor = nil
+            let (panel, textView) = controller.builtPanel()
+            // 测试环境无真窗口；phase 不是 open 时热重排直接返回（零动作契约）
+            controller.applyStyleToOpenPanel()
+            check("styleLive: 未开面板热刷零动作（不崩）", true)
+            // 面板已建：卡片快照样式与当前生效一致
+            let card = panel.contentView as? BubbleCardView
+            check("styleLive: 建面板时卡片快照样式 = 生效样式",
+                  card?.styleSpec?.id == InputBubbleStyleCatalog.activeStyle().id)
+            // 直接走卡片热刷（等价于 phase=open 时的控制器路径）
+            card?.applyStyle(compact)
+            check("styleLive: 卡片热刷紧凑 → 提示隐藏", card?.hintLabel?.isHidden == true)
+            card?.applyStyle(standard)
+            check("styleLive: 卡片切回标准 → 提示恢复", card?.hintLabel?.isHidden == false)
+            // 文本度量随样式
+            textView.textContainerInset = NSSize(width: relaxed.textInsetX, height: relaxed.textInsetY)
+            check("styleLive: 文本内边距可随样式写入",
+                  textView.textContainerInset == NSSize(width: 6, height: 6))
+            // 释放共享控制器状态，不污染其他域（B178/B195 家法）
+            panel.orderOut(nil)
+            controller.panel = nil
+            controller.textView = nil
+            controller.panelBuiltFor = nil
+        }
+
         // ===== K. 示例模板自检（Agent 照着写不会被降级） =====
         do {
             let example = InputBubbleStyleCatalog.exampleJSON()
