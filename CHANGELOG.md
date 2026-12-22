@@ -87,6 +87,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Bold and italic text in the Markdown preview no longer go silently flat.**
+  The 2026-12 theme refactor made the body font a weighted system font
+  (`systemFont(ofSize:weight:)`); on macOS 26 that font loses its `.bold` symbolic
+  trait when converted via `NSFontManager.convert(toHaveTrait:)`, so `**bold**`
+  in the body was rendered regular while headings (already bold) were fine.
+  Bold/italic variants now derive the face from the font descriptor first and
+  only fall back to `convert`, so both the weighted system font and named families
+  (e.g. Menlo in the terminal theme) keep the trait.
+
 - **Cross-display moves of iTerm2 windows are now a single frame — the two-step
   "jump then grow" (and its occasional reverse) is gone for iTerm2.**
   - New channel: for iTerm2 windows moving across displays, the final frame is written
