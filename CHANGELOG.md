@@ -35,6 +35,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   installed Claude skill (`SKILL.md`) now documents the exact JSON fields and
   steps, so an AI session can design and enable a theme end-to-end.
 
+- **Layout styles are a separate layer from themes, so any look × any density
+  works.** Settings → Input bubble → Layout style ships four built-ins:
+  `standard` (exactly the previous layout — 12 px side insets, 26 px footer),
+  `compact` (tighter insets, thin footer, hint text hidden), `relaxed` (16 px
+  insets, 1.2 line spacing, taller footer) and `minimal` (no hint, no history
+  button, no resize grip, no border, no shadow). A style sets layout metrics,
+  which footer controls are visible, text inset, line spacing, border width and
+  shadow — never colors, so it combines freely with any theme. Switching while
+  the bubble is open re-lays out in place without losing the text or selection.
+- **Custom layout styles are a file too.** `~/.vibefocus/bubble-styles.json`
+  (array, `{"styles": [...]}` or a single object) with every field optional and
+  inherited from `parent` (`standard`/`compact`/`relaxed`/`minimal` or another
+  custom style). Out-of-range numbers are clamped with a warning; a ready-to-copy
+  `bubble-styles.example.json` is written next to it on every read.
+- **Agents can set styles the same way they set themes**: `bubble.style` on the
+  settings whitelist, `bubble style list` (local, no app needed) and
+  `bubble style set --id <id>` on the CLI, and the installed skill documents the
+  fields.
+
 ### Changed
 
 - Bubble, history-panel and Markdown-preview colors, fonts and corner radii
@@ -42,6 +61,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `InputBubbleThemeCatalog`) instead of per-view hex literals. The default
   `cream` theme reproduces the previous hardcoded values exactly, so existing
   installs look identical until a theme is chosen.
+- Bubble layout metrics (insets, footer height, control visibility) now come from
+  `InputBubbleStyleSpec` instead of literals inside the layout function. The
+  default `standard` style reproduces the previous geometry exactly; history-panel
+  label fonts now follow the theme's roles instead of hardcoded system sizes.
 
 - **The input bubble now auto-numbers lists.** Press Return at the end of a list
   item and the next line is prefilled: `1. foo` → `2. `, `9. foo` → `10. `,
