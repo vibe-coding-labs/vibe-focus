@@ -1,0 +1,346 @@
+import AppKit
+import Foundation
+@testable import VibeFocusKit
+
+// Tests/Runner/RunnerBubbleStyleTests.swift — 输入气泡版式样式（B385，2026-12-22）直测：
+// 值模型（默认字段 = B175 起沿用的版式数值）、样式解析合并（继承/钳制/告警/布尔覆盖）、
+// 用户样式文件解析（形态宽容/坏条目/重复/环/缺 parent）、目录（内置四套 + 生效样式回退）、
+// 偏好 styleID（读写/归一/广播）、布局 contentFrames 随样式变化、卡片热刷、Agent 通道
+// （settings 白名单 bubble.style + CLI 解析 + 本地直读清单 + SKILL 说明）、示例模板自检。
+
+extension RunnerHarness {
+
+    func runBubbleStyleTests() {
+        print("\n=== InputBubble Style (B385) ===")
+
+        let standard = InputBubbleStyleCatalog.builtinsByID["standard"]!
+        let compact = InputBubbleStyleCatalog.builtinsByID["compact"]!
+        let relaxed = InputBubbleStyleCatalog.builtinsByID["relaxed"]!
+        let minimal = InputBubbleStyleCatalog.builtinsByID["minimal"]!
+
+        // ===== A. 值模型默认值 = 旧版式数值（观感零漂移契约） =====
+        do {
+            let def = InputBubbleStyleSpec(id: "x", name: "x", summary: "", baseID: "standard", isBuiltin: false)
+            check("styleModel: 默认留白 12 / 顶距 14 / 底栏 26",
+                  def.contentInsetX == 12 && def.contentTopGap == 14 && def.barHeight == 26)
+            check("styleModel: 默认控件全显 + 1px 描边 + 投影",
+                  def.showHint && def.showHistoryButton && def.showResizeGrip
+                  && def.borderWidth == 1.0 && def.hasShadow)
+            check("styleModel: 默认行距 1.0（不建段落样式）", def.paragraphStyle() == nil)
+            check("styleModel: 行距 1.2 → 段落样式存在且倍率正确",
+                  InputBubbleStyleSpec(id: "y", name: "", summary: "", baseID: "standard",
+                                       isBuiltin: false, lineHeightMultiple: 1.2)
+                  .paragraphStyle()?.lineHeightMultiple == 1.2)
+            check("styleCatalog: standard 内置 = 全默认值",
+                  standard.contentInsetX == 12 && standard.barHeight == 26
+                  && standard.showHint && standard.borderWidth == 1.0 && standard.hasShadow)
+        }
+
+        // ===== B. 解析合并：继承 / 逐字段覆盖 / 钳制告警 / 布尔覆盖 =====
+        do {
+            var warnings: [String] = []
+            var doc = BubbleStyleDocument()
+            doc.parent = "compact"
+            doc.contentInsetX = 99          // 越界 → 40
+            doc.barHeight = 40              // 合法
+            doc.showHint = true             // 覆盖 compact 的 false
+            doc.lineHeightMultiple = 0.3    // 越界 → 0.8
+            let merged = InputBubbleStyleResolver.merge(
+                document: doc, parent: InputBubbleStyleCatalog.builtinsByID["compact"]!,
+                id: "my-dense", warnings: &warnings)
+            check("styleMerge: 越界值被钳制（inset 99→40，行距 0.3→0.8）",
+                  merged.contentInsetX == 40 && merged.lineHeightMultiple == 0.8)
+            check("styleMerge: 合法值照用、布尔覆盖 parent", merged.barHeight == 40 && merged.showHint)
+            check("styleMerge: 未给字段继承 parent（握把仍显）", merged.showResizeGrip)
+            check("styleMerge: 越界告警两条", warnings.count == 2)
+            check("styleMerge: id/baseID 落地", merged.id == "my-dense" && merged.baseID == "compact"
+                  && merged.isBuiltin == false)
+
+            // 空文档 = parent 原样（只换身份）：逐字段相等，且零告警
+            var emptyWarnings: [String] = []
+            let clone = InputBubbleStyleResolver.merge(
+                document: BubbleStyleDocument(), parent: standard, id: "clone", warnings: &emptyWarnings)
+            check("styleMerge: 空文档全字段继承 parent",
+                  clone.contentInsetX == standard.contentInsetX
+                  && clone.contentTopGap == standard.contentTopGap
+                  && clone.barHeight == standard.barHeight
+                  && clone.barInsetX == standard.barInsetX
+                  && clone.controlGap == standard.controlGap
+                  && clone.showHint == standard.showHint
+                  && clone.showHistoryButton == standard.showHistoryButton
+                  && clone.showResizeGrip == standard.showResizeGrip
+                  && clone.textInsetX == standard.textInsetX
+                  && clone.textInsetY == standard.textInsetY
+                  && clone.lineFragmentPadding == standard.lineFragmentPadding
+                  && clone.lineHeightMultiple == standard.lineHeightMultiple
+                  && clone.borderWidth == standard.borderWidth
+                  && clone.hasShadow == standard.hasShadow)
+            check("styleMerge: 空文档零告警且身份改写", emptyWarnings.isEmpty
+                  && clone.id == "clone" && clone.baseID == "standard"
+                  && clone.summary == standard.summary && !clone.isBuiltin)
+        }
+
+        // ===== C. 内置样式差异契约（紧凑/宽松/极简的真实差异） =====
+        do {
+            check("styleBuiltin: 紧凑 < 标准（留白/底栏都小）",
+                  compact.contentInsetX < standard.contentInsetX && compact.barHeight < standard.barHeight)
+            check("styleBuiltin: 紧凑关提示、极简关历史钮与握把",
+                  !compact.showHint && !minimal.showHistoryButton && !minimal.showResizeGrip)
+            check("styleBuiltin: 宽松行距 > 1、留白 > 标准",
+                  relaxed.lineHeightMultiple > 1.0 && relaxed.contentInsetX > standard.contentInsetX)
+            check("styleBuiltin: 极简无描边无阴影", minimal.borderWidth == 0 && !minimal.hasShadow)
+            check("styleBuiltin: 四套 id 齐备且唯一",
+                  InputBubbleStyleCatalog.knownStyleIDs == ["standard", "compact", "relaxed", "minimal"])
+            // 越界契约自健：内置样式自身全部落在合法域
+            var outOfRange = false
+            for builtin in InputBubbleStyleCatalog.builtins {
+                if !InputBubbleStyleSpec.contentInsetXClamp.contains(builtin.contentInsetX)
+                    || !InputBubbleStyleSpec.barHeightClamp.contains(builtin.barHeight)
+                    || !InputBubbleStyleSpec.lineHeightMultipleClamp.contains(builtin.lineHeightMultiple)
+                    || !InputBubbleStyleSpec.borderWidthClamp.contains(builtin.borderWidth) {
+                    outOfRange = true
+                }
+            }
+            check("styleBuiltin: 全部内置值在合法域内", !outOfRange)
+        }
+
+        // ===== D. 布局：contentFrames 随样式变化（尺寸不变量仍守住） =====
+        do {
+            let size = CGSize(width: 480, height: 150)
+            let std = InputBubbleLayout.contentFrames(for: size, style: standard)
+            let legacy = InputBubbleLayout.contentFrames(for: size)
+            check("styleLayout: 无参入口 = standard 样式（逐字段一致）", std == legacy)
+            // 与 B175 硬编码契约逐项对齐（防回归）
+            check("styleLayout: standard 数值 = 旧硬编码（scroll x=12 y=26 w=456 h=110）",
+                  std.scroll == CGRect(x: 12, y: 26, width: 456, height: 110))
+            check("styleLayout: standard 历史钮贴左 (x=10)", std.history.origin.x == 10)
+            check("styleLayout: standard 握把在 (w-20, 7)", std.grip.origin == CGPoint(x: 460, y: 7))
+            let compactFrames = InputBubbleLayout.contentFrames(for: size, style: compact)
+            check("styleLayout: 紧凑 scroll 起于更小的 barHeight 且更宽",
+                  compactFrames.scroll.origin.y == compact.barHeight
+                  && compactFrames.scroll.width > std.scroll.width)
+            check("styleLayout: 紧凑关闭提示 → 提示区仍保留零宽（不越界）",
+                  compactFrames.hint.maxX <= compactFrames.button.minX)
+            let minimalFrames = InputBubbleLayout.contentFrames(for: size, style: minimal)
+            check("styleLayout: 极简关历史钮 → 历史区零宽", minimalFrames.history.width == 0)
+            check("styleLayout: 极简提示让位到最左", minimalFrames.hint.origin.x == minimal.barInsetX)
+            // 极小尺寸不产负高度（样式任意组合都守）
+            var negative = false
+            for w in stride(from: 320, through: 720, by: 40) {
+                for h in stride(from: 100, through: 300, by: 20) {
+                    for style in InputBubbleStyleCatalog.builtins {
+                        let f = InputBubbleLayout.contentFrames(
+                            for: CGSize(width: CGFloat(w), height: CGFloat(h)), style: style)
+                        if f.scroll.height <= 0 || f.scroll.width <= 0 || f.hint.width < 0 {
+                            negative = true
+                        }
+                    }
+                }
+            }
+            check("styleLayout: 全尺寸×全样式扫描无负/零高度", !negative)
+        }
+
+        // ===== E. 偏好 styleID：读写 / 归一 / 广播 =====
+        do {
+            let defaults = UserDefaults.standard
+            let savedStyle = defaults.object(forKey: "inputBubbleStyle")
+            defer {
+                if let savedStyle { defaults.set(savedStyle, forKey: "inputBubbleStyle") }
+                else { defaults.removeObject(forKey: "inputBubbleStyle") }
+            }
+            defaults.removeObject(forKey: "inputBubbleStyle")
+            check("stylePref: 未设置回落 standard", InputBubblePreferences.styleID == "standard")
+
+            final class StyleProbe: NSObject {
+                var count = 0
+                @objc func hit(_ note: Notification) { count += 1 }
+            }
+            let probe = StyleProbe()
+            NotificationCenter.default.addObserver(
+                probe, selector: #selector(StyleProbe.hit(_:)),
+                name: InputBubblePreferences.styleDidChangeNotification, object: nil)
+            defer { NotificationCenter.default.removeObserver(probe) }
+
+            InputBubblePreferences.styleID = "compact"
+            InputBubblePreferences.styleID = "compact"
+            check("stylePref: 写读回环且同值不广播",
+                  InputBubblePreferences.styleID == "compact" && probe.count == 1)
+            InputBubblePreferences.styleID = "   "
+            check("stylePref: 空白归一 standard 且广播",
+                  InputBubblePreferences.styleID == "standard" && probe.count == 2)
+        }
+
+        // ===== F. 用户样式文件解析（纯函数，不碰文件系统） =====
+        do {
+            let json = """
+            {"styles":[
+              {"id":"a","parent":"compact","barHeight":20},
+              {"id":"b","parent":"a","showHint":false},
+              {"id":"c","parent":"nonexistent","contentInsetX":999},
+              {"id":"d","parent":"d"}
+            ]}
+            """
+            let result = InputBubbleStyleCatalog.parseUserStyles(data: Data(json.utf8))
+            check("styleParse: 四套样式解析成功", result.styles.count == 3)  // d 自环被丢弃
+            check("styleParse: parent 链 a→b 继承生效",
+                  result.styles["b"]?.baseID == "a"
+                  && result.styles["b"]?.barHeight == 20
+                  && result.styles["b"]?.showHint == false)
+            check("styleParse: 缺失 parent 回落 standard 并钳制",
+                  result.styles["c"]?.baseID == "standard"
+                  && result.styles["c"]?.contentInsetX == 40)
+            check("styleParse: 缺失 parent / 自环各有告警",
+                  result.warnings.contains { $0.contains("nonexistent") }
+                  && result.warnings.contains { $0.contains("成环") || $0.contains("解析中断") })
+            // 形态：数组 / 单对象 / 坏 JSON
+            let arrayForm = InputBubbleStyleCatalog.parseUserStyles(
+                data: Data(#"[{"id":"solo","parent":"relaxed"}]"#.utf8))
+            check("styleParse: 顶层数组形态", arrayForm.styles["solo"]?.baseID == "relaxed")
+            let singleForm = InputBubbleStyleCatalog.parseUserStyles(
+                data: Data(#"{"id":"one","barHeight":30}"#.utf8))
+            check("styleParse: 单对象形态", singleForm.styles["one"]?.barHeight == 30)
+            let badForm = InputBubbleStyleCatalog.parseUserStyles(data: Data("not json".utf8))
+            check("styleParse: 坏 JSON → 空集 + 告警",
+                  badForm.styles.isEmpty && badForm.warnings.count == 1)
+            // 重复 id 后一条胜、缺 id 跳过
+            let dup = InputBubbleStyleCatalog.parseUserStyles(data: Data("""
+            [{"id":"dup","barHeight":20},{"id":"dup","barHeight":32},{"barHeight":25}]
+            """.utf8))
+            check("styleParse: 重复 id 后一条胜、缺 id 跳过并告警",
+                  dup.styles.count == 1 && dup.styles["dup"]?.barHeight == 32
+                  && dup.warnings.contains { $0.contains("重复") }
+                  && dup.warnings.contains { $0.contains("缺少 id") })
+        }
+
+        // ===== G. 生效样式查询 =====
+        do {
+            check("styleActive: 未知 id 回落 standard",
+                  InputBubbleStyleCatalog.activeStyle(id: "no-such-style").id == "standard")
+            check("styleActive: 内置 id 命中",
+                  InputBubbleStyleCatalog.activeStyle(id: "relaxed").id == "relaxed")
+            check("styleActive: 显式传入优先于偏好",
+                  InputBubbleStyleCatalog.activeStyle(id: "minimal").showHistoryButton == false)
+        }
+
+        // ===== H. 卡片视图：样式热切换 =====
+        do {
+            let card = BubbleCardView(frame: NSRect(x: 0, y: 0, width: 480, height: 150))
+            card.hintLabel = NSTextField(labelWithString: "hint")
+            card.historyButton = BubbleHistoryButton(frame: .zero)
+            card.resizeHandle = BubbleResizeHandleView(frame: .zero)
+            card.addSubview(card.hintLabel!)
+            card.addSubview(card.historyButton!)
+            card.addSubview(card.resizeHandle!)
+            card.applyStyle(minimal)
+            check("styleView: 极简 → 提示/历史/握把全隐",
+                  card.hintLabel?.isHidden == true && card.historyButton?.isHidden == true
+                  && card.resizeHandle?.isHidden == true)
+            card.applyStyle(standard)
+            check("styleView: 切回标准 → 三件恢复可见",
+                  card.hintLabel?.isHidden == false && card.historyButton?.isHidden == false
+                  && card.resizeHandle?.isHidden == false)
+            card.applyStyle(compact)
+            check("styleView: 紧凑 → 提示隐、历史/握把显",
+                  card.hintLabel?.isHidden == true && card.historyButton?.isHidden == false
+                  && card.resizeHandle?.isHidden == false)
+            card.applyStyle(standard)
+            // 样式参与 applyLayout：给卡挂一个假滚动视图，切紧凑后再布局，scroll 应被重摆到新底栏高度
+            let fakeScroll = NSScrollView(frame: .zero)
+            fakeScroll.documentView = NSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 80))
+            card.scrollView = fakeScroll
+            card.addSubview(fakeScroll)
+            card.applyStyle(compact)
+            card.applyLayout(size: NSSize(width: 480, height: 150))
+            check("styleView: applyLayout 取样式重摆滚动区（紧凑 y = barHeight）",
+                  fakeScroll.frame.origin.y == compact.barHeight
+                  && fakeScroll.frame.width == 480 - compact.contentInsetX * 2)
+            card.applyStyle(standard)
+            card.applyLayout(size: NSSize(width: 480, height: 150))
+            check("styleView: 切回标准滚动区回 y=26 宽=456",
+                  fakeScroll.frame.origin.y == 26 && fakeScroll.frame.width == 456)
+        }
+
+        // ===== I. 文本度量（文本内边距/行首缩进/行距） =====
+        do {
+            let tv = MarkdownBubbleTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 80))
+            let style = InputBubbleStyleCatalog.builtinsByID["relaxed"]!
+            tv.textContainerInset = NSSize(width: style.textInsetX, height: style.textInsetY)
+            tv.textContainer?.lineFragmentPadding = style.lineFragmentPadding
+            check("styleText: 文本内边距取样式（宽松 6/6）",
+                  tv.textContainerInset == NSSize(width: 6, height: 6))
+            check("styleText: 行首缩进取样式（宽松 5→6）",
+                  tv.textContainer?.lineFragmentPadding == 6)
+            // 渲染后段落样式注入（行距 1.2 落到渲染属性上）
+            tv.string = "第一行\n第二行"
+            tv.applyLiveRender()
+            let para = tv.textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+            check("styleText: Markdown 渲染注入行距段落样式",
+                  abs((para?.lineHeightMultiple ?? 0) - 1.2) < 1e-6)
+            // 标准样式行距 1.0 不额外注入（旧行为零漂移）
+            let plain = MarkdownBubbleTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 80))
+            let savedStylePref = UserDefaults.standard.object(forKey: "inputBubbleStyle")
+            UserDefaults.standard.removeObject(forKey: "inputBubbleStyle")
+            defer {
+                if let savedStylePref { UserDefaults.standard.set(savedStylePref, forKey: "inputBubbleStyle") }
+                else { UserDefaults.standard.removeObject(forKey: "inputBubbleStyle") }
+            }
+            plain.string = "正文"
+            plain.applyLiveRender()
+            let plainPara = plain.textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+            check("styleText: standard 不注入行距样式（nil 或 1.0）",
+                  plainPara == nil || abs(plainPara!.lineHeightMultiple - 1.0) < 1e-6)
+        }
+
+        // ===== J. Agent 通道：settings 白名单 / CLI / 读取面 =====
+        do {
+            check("styleAgent: 白名单含 bubble.style",
+                  AgentSettingsCatalog.writable["bubble.style"] != nil)
+            check("styleAgent: 目录样值 compact 可 apply 且读回",
+                  AgentSettingsCatalog.apply(key: "bubble.style", raw: "compact") == nil
+                  && InputBubblePreferences.styleID == "compact")
+            check("styleAgent: 未知样式 id 拒绝",
+                  AgentSettingsCatalog.apply(key: "bubble.style", raw: "no-such-style")
+                  == "settings_value_invalid")
+            InputBubblePreferences.styleID = "standard"
+            check("styleCLI: bubble style list 解析",
+                  AgentCLIRouter.parse(["bubble", "style", "list"]) == .command(.bubbleStyleList))
+            check("styleCLI: bubble style set --id 解析",
+                  AgentCLIRouter.parse(["bubble", "style", "set", "--id", "compact"])
+                  == .command(.bubbleStyleSet(id: "compact")))
+            if case .invalid = AgentCLIRouter.parse(["bubble", "style", "set"]) {
+                check("styleCLI: 缺 --id 报用法", true)
+            } else { check("styleCLI: 缺 --id 报用法", false) }
+            check("styleCLI: list 为本地直读",
+                  AgentCLICommand.bubbleStyleList.apiEndpoint == nil)
+            check("styleCLI: set 转发 POST /settings 且 body key=bubble.style",
+                  AgentCLICommand.bubbleStyleSet(id: "x").apiEndpoint
+                      == AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
+                  && (AgentCLICommand.bubbleStyleSet(id: "x").apiBody["key"] as? String) == "bubble.style"
+                  && (AgentCLICommand.bubbleStyleSet(id: "x").apiBody["value"] as? String) == "x")
+            check("styleAgent: 读全量含 style/availableStyles",
+                  AgentSettingsCatalog.readAll()["style"] as? String == InputBubblePreferences.styleID
+                  && (AgentSettingsCatalog.readAll()["availableStyles"] as? [[String: Any]]?.count ?? 0) >= 4)
+            // SKILL 正文含版式定制说明
+            let skill = AgentOnboarding.generateSKILLMarkdown(port: 1, token: "t")
+            check("styleAgent: SKILL 文含 bubble-styles.json 与 style set",
+                  skill.contains("bubble-styles.json") && skill.contains("bubble style set --id")
+                  && skill.contains("lineHeightMultiple"))
+        }
+
+        // ===== K. 示例模板自检（Agent 照着写不会被降级） =====
+        do {
+            let example = InputBubbleStyleCatalog.exampleJSON()
+            check("styleExample: 模板可被 JSON 解析",
+                  (try? JSONSerialization.jsonObject(with: Data(example.utf8))) != nil)
+            let (themes, warnings) = InputBubbleStyleCatalog.parseUserStyles(data: Data(example.utf8))
+            check("styleExample: 模板含两套示例样式", themes.count == 2)
+            check("styleExample: 模板自身零告警", warnings.isEmpty)
+            check("styleExample: 模板 dense-hint 继承 compact 且开提示",
+                  themes["dense-hint"]?.baseID == "compact" && themes["dense-hint"]?.showHint == true)
+            check("styleExample: 模板 wide-relaxed 行距 1.3",
+                  abs((themes["wide-relaxed"]?.lineHeightMultiple ?? 0) - 1.3) < 1e-9)
+            check("styleExample: _readme 条目齐备", example.contains("_readme")
+                  && example.contains("lineHeightMultiple"))
+        }
+    }
+}
