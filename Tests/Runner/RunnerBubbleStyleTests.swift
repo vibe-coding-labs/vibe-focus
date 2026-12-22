@@ -354,6 +354,16 @@ extension RunnerHarness {
             check("styleFont: 正文字体倾斜后带 italic 符号特征",
                   italic.fontDescriptor.symbolicTraits.contains(.italic))
             check("styleFont: 加粗不改字号", bold.pointSize == base.pointSize)
+            // 终值兜底契约：任意输入都拿得到带 bold 的字形（含极小/大字号）
+            var alwaysBold = true
+            for size in [8, 11, 13, 20, 32] as [CGFloat] {
+                let probe = NSFont.systemFont(ofSize: size, weight: .regular)
+                if !MarkdownLiveRenderPlan.boldFont(of: probe)
+                    .fontDescriptor.symbolicTraits.contains(.bold) {
+                    alwaysBold = false
+                }
+            }
+            check("styleFont: 各字号加粗都带 bold 特征（终值兜底）", alwaysBold)
             // 命名字体族同样成立（terminal=Menlo）
             let named = InputBubbleThemeCatalog.builtinsByID["terminal"]!.font(role: .body)
             check("styleFont: Menlo 正文加粗带 bold 特征",
