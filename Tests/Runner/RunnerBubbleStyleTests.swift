@@ -342,6 +342,25 @@ extension RunnerHarness {
                   && skill.contains("lineHeightMultiple"))
         }
 
+        // ===== K1. 粗斜体变体契约（B385：derive 优先，正文字体也能加粗） =====
+        // 注：MDVIEW/LISTMD 两条客户端红断言正是「正文字体加粗后拿不到 .bold」——
+        // 这里锁纯函数契约（与视图域独立），视图行为仍由 mdView/listMd 断言复验。
+        do {
+            let base = InputBubbleThemeCatalog.builtinsByID["cream"]!.font(role: .body)
+            let bold = MarkdownLiveRenderPlan.boldFont(of: base)
+            let italic = MarkdownLiveRenderPlan.italicFont(of: base)
+            check("styleFont: 正文字体加粗后带 bold 符号特征",
+                  bold.fontDescriptor.symbolicTraits.contains(.bold))
+            check("styleFont: 正文字体倾斜后带 italic 符号特征",
+                  italic.fontDescriptor.symbolicTraits.contains(.italic))
+            check("styleFont: 加粗不改字号", bold.pointSize == base.pointSize)
+            // 命名字体族同样成立（terminal=Menlo）
+            let named = InputBubbleThemeCatalog.builtinsByID["terminal"]!.font(role: .body)
+            check("styleFont: Menlo 正文加粗带 bold 特征",
+                  MarkdownLiveRenderPlan.boldFont(of: named)
+                      .fontDescriptor.symbolicTraits.contains(.bold))
+        }
+
         // ===== K2. 控制器开面板期间热重排 =====
         do {
             let controller = InputBubbleController.shared

@@ -254,8 +254,31 @@ enum MarkdownLiveRenderPlan {
             : NSFont.boldSystemFont(ofSize: size)
     }
 
+    /// 粗体变体：先走成员表 derive（family 内真正的 bold face），失败再退回
+    /// `NSFontManager.convert`。macOS 26 起系统「带 weight」字体（如
+    /// systemFont(ofSize:weight:) 产物）经 convert 不再留下 .bold 符号特征，
+    /// 只按 convert 做会让正文 **粗体** 静默失效（B385 两轮 CI 实测）。
+    static func boldFont(of font: NSFont) -> NSFont {
+        let descriptor = font.fontDescriptor.withSymbolicTraits(
+            font.fontDescriptor.symbolicTraits.union(.bold)
+        )
+        if let derived = NSFont(descriptor: descriptor, size: font.pointSize),
+           derived.fontDescriptor.symbolicTraits.contains(.bold) {
+            return derived
+        }
+        return NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
+    }
+
+    /// 斜体变体：同上口径（derive 优先，convert 兜底）。
     static func italicFont(of font: NSFont) -> NSFont {
-        NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
+        let descriptor = font.fontDescriptor.withSymbolicTraits(
+            font.fontDescriptor.symbolicTraits.union(.italic)
+        )
+        if let derived = NSFont(descriptor: descriptor, size: font.pointSize),
+           derived.fontDescriptor.symbolicTraits.contains(.italic) {
+            return derived
+        }
+        return NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
     }
 
     /// 颜色全部取自主题（深浅色由解析外观决定）；渲染期调用点先解析一次外观再下传。
@@ -347,11 +370,7 @@ enum MarkdownLiveRenderPlan {
                     ], range: span.range)
                 case .bold:
                     if let f = out.attribute(.font, at: span.range.location, effectiveRange: nil) as? NSFont {
-                        out.addAttribute(
-                            .font,
-                            value: NSFontManager.shared.convert(f, toHaveTrait: .boldFontMask),
-                            range: span.range
-                        )
+                        out.addAttribute(.font, value: boldFont(of: f), range: span.range)
                     }
                 case .italic:
                     if let f = out.attribute(.font, at: span.range.location, effectiveRange: nil) as? NSFont {
