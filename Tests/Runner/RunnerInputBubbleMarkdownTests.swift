@@ -430,6 +430,10 @@ extension RunnerHarness {
             let mdDiag = font(at: md.textStorage ?? NSAttributedString(), 4)
             print("[LISTMD-DIAG] loc4 font=\(mdDiag?.fontName ?? "nil") size=\(mdDiag?.pointSize ?? -1) "
                   + "bold=\(mdDiag.map { hasTrait($0, .bold) } ?? false)")
+            // B385 诊断：同上——打印渲染后实际字体，Unix 侧无法复现 macOS 26 字体行为
+            let mdSpans = MarkdownLiveRenderPlan.inlineSpans(
+                in: "**粗**", baseLocation: (md.string as NSString).range(of: "**粗**").location)
+            print("[LISTMD-DIAG] spans=\(mdSpans.map(\.kind)) range=\(mdSpans.map { \($0.range.location),\($0.range.length) })")
             check("listMd: 续接后实时渲染仍生效（首行粗体特征保留）",
                   hasTrait(font(at: md.textStorage ?? NSAttributedString(), 4), .bold))
         }
