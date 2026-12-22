@@ -21,6 +21,9 @@ extension InputBubbleController {
         }
         if let stale = panel { stale.orderOut(nil) }
 
+        // B385：面板构建期快照当前版式样式（初建摆放/显隐/投影取它；
+        // 开面板期间切样式由 bubbleStyleDidChange 重排不重建）
+        let style = InputBubbleStyleCatalog.activeStyle()
         let panel = InputBubblePanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -42,9 +45,6 @@ extension InputBubbleController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.delegate = self
 
-        // B385：面板构建期快照当前版式样式（初建摆放/显隐/投影取它；
-        // 开面板期间切样式由 bubbleStyleDidChange 重排不重建）
-        let style = InputBubbleStyleCatalog.activeStyle()
         let card = BubbleCardView(frame: NSRect(origin: .zero, size: size))
         card.styleSpec = style
         // B384：面板构建期快照当前主题（子视图初建样式与 draw 首帧一致；
