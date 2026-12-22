@@ -436,12 +436,13 @@ extension RunnerHarness {
         // ===== K3. 设置页版式预览行：真实 SwiftUI 视图求值（主题×样式组合） =====
         do {
             let view = SettingsView()
+            let saved = InputBubblePreferences.styleID
+            defer { InputBubblePreferences.styleID = saved }
             for id in InputBubbleStyleCatalog.knownStyleIDs {
                 InputBubblePreferences.styleID = id
                 let renderer = ImageRenderer(content: view.inputBubbleSection)
                 check("stylePreview: 版式 \(id) 设置区渲染出图", renderer.nsImage != nil)
             }
-            InputBubblePreferences.styleID = "standard"
         }
 
         // ===== K. 示例模板自检（Agent 照着写不会被降级） =====
