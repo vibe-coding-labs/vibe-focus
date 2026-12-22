@@ -266,10 +266,15 @@ enum MarkdownLiveRenderPlan {
            derived.fontDescriptor.symbolicTraits.contains(.bold) {
             return derived
         }
-        return NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
+        let converted = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
+        if converted.fontDescriptor.symbolicTraits.contains(.bold) {
+            return converted
+        }
+        // 终值兜底：系统粗体（同字号）——符号特征必在，绝不让粗体静默失效
+        return NSFont.systemFont(ofSize: font.pointSize, weight: .bold)
     }
 
-    /// 斜体变体：同上口径（derive 优先，convert 兜底）。
+    /// 斜体变体：同上口径（derive 优先，convert 次之，系统字体终值兜底）。
     static func italicFont(of font: NSFont) -> NSFont {
         let descriptor = font.fontDescriptor.withSymbolicTraits(
             font.fontDescriptor.symbolicTraits.union(.italic)
@@ -278,7 +283,12 @@ enum MarkdownLiveRenderPlan {
            derived.fontDescriptor.symbolicTraits.contains(.italic) {
             return derived
         }
-        return NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
+        let converted = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
+        if converted.fontDescriptor.symbolicTraits.contains(.italic) {
+            return converted
+        }
+        return NSFontManager.shared.convert(
+            NSFont.systemFont(ofSize: font.pointSize), toHaveTrait: .italicFontMask)
     }
 
     /// 颜色全部取自主题（深浅色由解析外观决定）；渲染期调用点先解析一次外观再下传。
