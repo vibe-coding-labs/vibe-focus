@@ -332,7 +332,7 @@ enum InputBubbleLayout {
     /// B385：样式参与布局（关键——同一个尺寸在 compact/wide 样式下各控件位置不同）。
     /// 无参入口 = standard 样式（与 B175 起沿用的数值逐像素一致）。
     static func contentFrames(for size: CGSize) -> (hint: CGRect, scroll: CGRect, button: CGRect, grip: CGRect, close: CGRect, history: CGRect) {
-        contentFrames(for: size, style: InputBubbleStyleCatalog.builtinsByID["standard"]!)
+        contentFrames(for: size, style: InputBubbleStyleSpec.standard)
     }
 
     static func contentFrames(
@@ -356,7 +356,7 @@ enum InputBubbleLayout {
         let historyX = style.barInsetX
         let history = CGRect(x: historyX, y: 6, width: style.showHistoryButton ? 30 : 0, height: 14)
         let hintX = style.showHistoryButton ? history.maxX + style.controlGap : historyX
-        let hintWidthBase = style.showHistoryButton ? 11 : 0
+        let hintWidthBase: CGFloat = style.showHistoryButton ? 11 : 0
         let hint = CGRect(x: hintX, y: 8,
                           width: max(button.minX - hintX - hintWidthBase, 0), height: 14)
         let scroll = CGRect(

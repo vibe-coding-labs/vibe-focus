@@ -60,38 +60,32 @@ extension RunnerHarness {
 
         // ===== B. 面板构建指纹真值表 =====
         do {
+            let size = NSSize(width: 480, height: 150)
+            let creamTheme = InputBubbleThemeFingerprint(themeID: "cream", appearance: .system)
             let fp = InputBubblePanelBuildPlan.Fingerprint(
-                size: NSSize(width: 480, height: 150), submitOnEnter: false, editorKind: .plain,
-                theme: InputBubbleThemeFingerprint(themeID: "cream", appearance: .system), styleID: "standard"
-            )
-            check("mdFingerprint: 全同 → 不重建",
-                  !InputBubblePanelBuildPlan.needsRebuild(built: fp, size: NSSize(width: 480, height: 150),
-                                                          submitOnEnter: false, editorKind: .plain,
-                                                          theme: InputBubbleThemeFingerprint(themeID: "cream", appearance: .system), styleID: "standard"))
-            check("mdFingerprint: 无指纹 → 重建",
-                  InputBubblePanelBuildPlan.needsRebuild(built: nil, size: NSSize(width: 480, height: 150),
-                                                         submitOnEnter: false, editorKind: .plain,
-                                                         theme: InputBubbleThemeFingerprint(themeID: "cream", appearance: .system), styleID: "standard"))
-            check("mdFingerprint: 编辑器形态变化 → 重建",
-                  InputBubblePanelBuildPlan.needsRebuild(built: fp, size: NSSize(width: 480, height: 150),
-                                                         submitOnEnter: false, editorKind: .markdown,
-                                                         theme: InputBubbleThemeFingerprint(themeID: "cream", appearance: .system), styleID: "standard"))
-            check("mdFingerprint: 尺寸变化 → 重建",
-                  InputBubblePanelBuildPlan.needsRebuild(built: fp, size: NSSize(width: 500, height: 150),
-                                                         submitOnEnter: false, editorKind: .plain,
-                                                         theme: InputBubbleThemeFingerprint(themeID: "cream", appearance: .system), styleID: "standard"))
-            check("mdFingerprint: 回车语义变化 → 重建",
-                  InputBubblePanelBuildPlan.needsRebuild(built: fp, size: NSSize(width: 480, height: 150),
-                                                         submitOnEnter: true, editorKind: .plain,
-                                                         theme: InputBubbleThemeFingerprint(themeID: "cream", appearance: .system), styleID: "standard"))
+                size: size, submitOnEnter: false, editorKind: .plain,
+                theme: creamTheme, styleID: "standard")
+            func rebuild(_ built: InputBubblePanelBuildPlan.Fingerprint?,
+                         _ probeSize: NSSize = size, submitOnEnter: Bool = false,
+                         editorKind: InputBubbleEditorKind = .plain,
+                         theme: InputBubbleThemeFingerprint = creamTheme,
+                         styleID: String = "standard") -> Bool {
+                InputBubblePanelBuildPlan.needsRebuild(
+                    built: built, size: probeSize, submitOnEnter: submitOnEnter,
+                    editorKind: editorKind, theme: theme, styleID: styleID)
+            }
+            check("mdFingerprint: 全同 → 不重建", !rebuild(fp))
+            check("mdFingerprint: 无指纹 → 重建", rebuild(nil))
+            check("mdFingerprint: 编辑器形态变化 → 重建", rebuild(fp, editorKind: .markdown))
+            check("mdFingerprint: 尺寸变化 → 重建", rebuild(fp, NSSize(width: 500, height: 150)))
+            check("mdFingerprint: 回车语义变化 → 重建", rebuild(fp, submitOnEnter: true))
             check("mdFingerprint: 主题 id 变化 → 重建（下次唤起初建样式取新主题）",
-                  InputBubblePanelBuildPlan.needsRebuild(built: fp, size: NSSize(width: 480, height: 150),
-                                                         submitOnEnter: false, editorKind: .plain,
-                                                         theme: InputBubbleThemeFingerprint(themeID: "sakura", appearance: .system), styleID: "standard"))
+                  rebuild(fp, theme: InputBubbleThemeFingerprint(themeID: "sakura", appearance: .system)))
             check("mdFingerprint: 强制外观变化 → 重建",
-                  InputBubblePanelBuildPlan.needsRebuild(built: fp, size: NSSize(width: 480, height: 150),
-                                                         submitOnEnter: false, editorKind: .plain,
-                                                         theme: InputBubbleThemeFingerprint(themeID: "cream", appearance: .dark), styleID: "standard"))
+                  rebuild(fp, theme: InputBubbleThemeFingerprint(themeID: "cream", appearance: .dark)))
+            // B385：版式样式 id 变化 → 下次唤起重建（开面板期间走热重排不重建）
+            check("mdFingerprint: 版式样式变化 → 重建", rebuild(fp, styleID: "compact"))
+            check("mdFingerprint: 样式同 id 仅其它维度不变 → 不重建", !rebuild(fp, styleID: "standard"))
         }
 
         // ===== C. 块级解析 =====

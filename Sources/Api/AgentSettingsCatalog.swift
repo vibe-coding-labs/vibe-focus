@@ -317,9 +317,10 @@ enum AgentSettingsCatalog {
             InputBubblePreferences.appearanceOverride = mode
         case "bubble.style":
             // 同主题口径：写前重读用户样式文件，id 必须在当前目录可解析
-            InputBubbleStyleCatalog.reloadUserStyles()
-            let known = InputBubbleStyleCatalog.builtins.map(\.id)
-                + Array(InputBubbleStyleCatalog.userStyles.keys)
+            // 已知样式集合 = 内置 + 本次文件解析结果（避免主线程缓存未重读时的旧值）
+            let parsed = InputBubbleStyleCatalog.parseUserStyles(
+                data: (try? Data(contentsOf: URL(fileURLWithPath: InputBubbleStyleFiles.stylesPath()))) ?? Data())
+            let known = InputBubbleStyleCatalog.builtins.map(\.id) + Array(parsed.styles.keys)
             guard known.contains(stringV) else { return "settings_value_invalid" }
             InputBubblePreferences.styleID = stringV
         // 网格

@@ -16,10 +16,6 @@ final class HistoryStatusBadge: NSView {
         needsDisplay = true
     }
 
-    private var activeTheme: InputBubbleThemeSpec {
-        themeSpec ?? InputBubbleThemeCatalog.activeTheme()
-    }
-
     init(status: InputBubbleHistoryStatus) {
         self.status = status
         super.init(frame: .zero)
@@ -34,7 +30,7 @@ final class HistoryStatusBadge: NSView {
             ? ("草稿", theme.draftBadgeColor(dark: isDark))
             : ("已提交", theme.accentColor(dark: isDark))
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: activeTheme.font(role: .meta),
+            .font: theme.font(role: .meta),
             .foregroundColor: color
         ]
         let textSize = (label as NSString).size(withAttributes: attributes)

@@ -726,9 +726,11 @@ extension InputBubbleController: NSWindowDelegate {
 
     // MARK: 主题样式联动（B384）
 
-    /// 主题 id / 外观策略变化 → 打开中的气泡热刷；关闭态零动作。
+    /// 主题 id / 外观策略变化 → 打开中的气泡热刷；历史面板开着也一并重刷；
+    /// 都关着时零动作。
     @objc func bubbleThemeDidChange(_ notification: Notification) {
         applyThemeToOpenPanel()
+        InputBubbleHistoryPanelController.shared.applyThemeLive()
     }
 
     /// B385：版式样式变化 → 打开中的气泡重排；关闭态零动作。

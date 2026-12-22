@@ -270,7 +270,15 @@ extension RunnerHarness {
                   tv.textContainerInset == NSSize(width: 6, height: 6))
             check("styleText: 行首缩进取样式（宽松 5→6）",
                   tv.textContainer?.lineFragmentPadding == 6)
-            // 渲染后段落样式注入（行距 1.2 落到渲染属性上）
+            // 渲染后段落样式注入（行距 1.2 落到渲染属性上）：显式把偏好设为 relaxed，
+            // 让视图内部现查的生效样式与本地 style 一致（不依赖环境里的旧偏好）
+            defer {
+                let saved = UserDefaults.standard.object(forKey: "inputBubbleStyle")
+                if let saved { UserDefaults.standard.set(saved, forKey: "inputBubbleStyle") }
+                else { UserDefaults.standard.removeObject(forKey: "inputBubbleStyle") }
+                InputBubblePreferences.styleID = (saved as? String) ?? "standard"
+            }
+            InputBubblePreferences.styleID = "relaxed"
             tv.string = "第一行\n第二行"
             tv.applyLiveRender()
             let para = tv.textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle

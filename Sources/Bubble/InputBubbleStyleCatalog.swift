@@ -46,10 +46,7 @@ enum InputBubbleStyleCatalog {
 
     static let builtins: [InputBubbleStyleSpec] = [
         // 标准版式：B175 起沿用的全部边距数值（默认观感零漂移）
-        InputBubbleStyleSpec(
-            id: "standard", name: "标准", summary: "现行版式：12px 左右留白、26px 底栏、提示与历史钮齐备",
-            baseID: "standard", isBuiltin: true
-        ),
+        InputBubbleStyleSpec.standard,
         // 紧凑：缩底栏、缩留白、关提示（小屏/多窗并排时多显示几行）
         InputBubbleStyleSpec(
             id: "compact", name: "紧凑", summary: "窄留白 + 细底栏，只留历史/提交/握把，多放几行文字",

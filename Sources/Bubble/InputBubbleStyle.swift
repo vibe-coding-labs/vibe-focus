@@ -84,6 +84,15 @@ struct InputBubbleStyleSpec: Equatable, Sendable {
         self.hasShadow = hasShadow
     }
 
+    /// 默认样式（standard）= 旧版式数值：layout 无参入口与解析兜底共用。
+    /// 放在值类型上而非目录里——`InputBubbleLayout` 是非隔离 enum，
+    /// 引用 @MainActor 目录属性会触发 Swift 6 隔离警告（CI 门禁零警告）。
+    static let standard = InputBubbleStyleSpec(
+        id: "standard", name: "标准",
+        summary: "现行版式：12px 左右留白、26px 底栏、提示与历史钮齐备",
+        baseID: "standard", isBuiltin: true
+    )
+
     // 合法域（设置页/解析共用同一事实源）
     static let contentInsetXClamp: ClosedRange<CGFloat> = 0...40
     static let contentTopGapClamp: ClosedRange<CGFloat> = 0...40
@@ -133,6 +142,9 @@ struct BubbleStyleDocument: Codable, Equatable, Sendable {
 }
 
 // MARK: - 样式解析（纯函数）
+// 注：`InputBubbleLayout`（InputBubbleLogic.swift）是非隔离 enum，布局只认本类型的
+// 纯值与 `InputBubbleStyleSpec.standard`；@MainActor 的 InputBubbleStyleCatalog
+// 只供主线程侧（视图/设置页/Agent 通道）解析生效样式，不在布局函数里引用。
 
 enum InputBubbleStyleResolver {
 

@@ -32,6 +32,10 @@ final class InputBubbleHistoryPanelController: NSObject {
     private var listScroll: NSScrollView?
     private var countLabel: NSTextField?
     private var toastLabel: NSTextField?
+    /// B385：主题热刷需要重刷的头部控件（内容视图 + 标题/分段控件/搜索框）
+    private var contentView: HistoryPanelContentView?
+    private var titleLabelField: NSTextField?
+    private var scopeSegmented: NSSegmentedControl?
     private var toastWorkItem: DispatchWorkItem?
     private var monitors: [Any] = []
     // B203：搜索与两段确认清空的状态
@@ -61,6 +65,9 @@ final class InputBubbleHistoryPanelController: NSObject {
         listScroll = nil
         countLabel = nil
         toastLabel = nil
+        contentView = nil
+        titleLabelField = nil
+        scopeSegmented = nil
         expandedID = nil
         toastWorkItem?.cancel()
         // B203：搜索与清空确认态随面板生命周期复位（下次打开是新现场）
@@ -133,6 +140,7 @@ final class InputBubbleHistoryPanelController: NSObject {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
 
         let content = HistoryPanelContentView(frame: NSRect(origin: .zero, size: panel.frame.size))
+        contentView = content
         panel.contentView = content
         buildHeader(in: content, contentHeight: height)
 
@@ -171,6 +179,7 @@ final class InputBubbleHistoryPanelController: NSObject {
         let titleColor = theme.textColor(dark: isDark)
 
         let title = NSTextField(labelWithString: "输入历史")
+        titleLabelField = title
         title.font = theme.font(role: .title)
         title.textColor = titleColor
         title.frame = NSRect(x: 14, y: contentHeight - 28, width: 90, height: 18)
@@ -200,6 +209,7 @@ final class InputBubbleHistoryPanelController: NSObject {
         let segmented = NSSegmentedControl(
             labels: ["本窗", "全部"], trackingMode: .selectOne, target: self, action: #selector(scopeDidChange(_:))
         )
+        scopeSegmented = segmented
         segmented.selectedSegment = scope == .currentWindow ? 0 : 1
         segmented.frame = NSRect(x: 14, y: contentHeight - 54, width: 130, height: 22)
         content.addSubview(segmented)
@@ -235,6 +245,23 @@ final class InputBubbleHistoryPanelController: NSObject {
         let all = InputBubbleHistoryStore.shared.entries()
         let scoped = InputBubbleHistoryFilter.select(all, scope: scope, currentWindowID: currentWindowID)
         return InputBubbleHistoryFilter.search(scoped, query: searchQuery)
+    }
+
+    /// B385：主题变化 → 面板开着时重刷全部主题化控件（表头字体/颜色 + 整表重建行）。
+    /// 行是整表重建的（B203 口径），重建走 refresh 即自动取新主题。
+    func applyThemeLive() {
+        guard let panel, panel.isVisible, let content = contentView else { return }
+        let (theme, isDark) = resolveBubbleTheme(content.effectiveAppearance)
+        titleLabelField?.font = theme.font(role: .title)
+        titleLabelField?.textColor = theme.textColor(dark: isDark)
+        toastLabel?.font = theme.font(role: .hint)
+        toastLabel?.textColor = theme.accentColor(dark: isDark)
+        countLabel?.font = theme.font(role: .hint)
+        countLabel?.textColor = theme.dimColor(dark: isDark)
+        searchField?.font = theme.font(role: .meta)
+        content.needsDisplay = true
+        refresh()
+        log("[InputBubble] history theme applied live", fields: ["theme": theme.id])
     }
 
     private func refresh() {
