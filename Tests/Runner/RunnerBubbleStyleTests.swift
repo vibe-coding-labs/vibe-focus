@@ -332,10 +332,13 @@ extension RunnerHarness {
                   && (AgentCLICommand.bubbleStyleSet(id: "x").apiBody["value"] as? String) == "x")
             // 读全量是分域结构：样式字段在 data["bubble"] 下（与主题同节）
             let bubbleData = AgentSettingsCatalog.readAll()["bubble"] as? [String: Any]
+            let readStyle = bubbleData?["style"] as? String
+            let readStyles = bubbleData?["availableStyles"] as? [[String: Any]]
+            let readThemes = bubbleData?["availableThemes"] as? [[String: Any]]
             check("styleAgent: 读全量 bubble 段含 style/availableStyles",
-                  (bubbleData?["style"] as? String) == InputBubblePreferences.styleID
-                  && (bubbleData?["availableStyles"] as? [[String: Any]]?.count ?? 0) >= 4
-                  && (bubbleData?["availableThemes"] as? [[String: Any]]?.count ?? 0) >= 6)
+                  readStyle == InputBubblePreferences.styleID
+                  && (readStyles?.count ?? 0) >= 4
+                  && (readThemes?.count ?? 0) >= 6)
             // SKILL 正文含版式定制说明
             let skill = AgentOnboarding.generateSKILLMarkdown(port: 1, token: "t")
             check("styleAgent: SKILL 文含 bubble-styles.json 与 style set",
