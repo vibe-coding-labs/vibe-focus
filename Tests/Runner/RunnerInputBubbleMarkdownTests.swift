@@ -280,6 +280,16 @@ extension RunnerHarness {
             // 用户编辑路径模拟：storage 变更 + didChangeText（真实路径 keyDown→insertText 同入口）
             tv.textStorage?.append(NSAttributedString(string: "\n**粗了**"))
             tv.didChangeText()
+            // B385 诊断：macOS 26 runner 上该断言两轮红——先打印渲染后实际字体
+            // （家族名/字号/粗体特征/所在区间），再判断。粗体认领是纯函数事实
+            //（mdRender 域 h2 内 **加粗**  PASS），这里查的是「视图回写是否保住粗体」。
+            let diagFont = font(at: tv.textStorage ?? NSAttributedString(), 8)
+            let diagAttrs = tv.textStorage?.attributes(at: 8, effectiveRange: nil) ?? [:]
+            let spansProbe = MarkdownLiveRenderPlan.inlineSpans(
+                in: "**粗了**", baseLocation: 8)  // 新行内容（跳过 "# Hi\n"）
+            print("[MDVIEW-DIAG] loc8 font=\(diagFont?.fontName ?? "nil") size=\(diagFont?.pointSize ?? -1) "
+                  + "bold=\(diagFont.map { hasTrait($0, .bold) } ?? false) "
+                  + "attrs=\(Array(diagAttrs.keys)) spans=\(spansProbe.map(\.kind))")
             check("mdView: didChangeText 补渲染（新行粗体生效）",
                   hasTrait(font(at: tv.textStorage ?? NSAttributedString(), 8), .bold))
             check("mdView: 补渲染后字符串一致", tv.string == "# Hi\n**粗了**")
@@ -423,6 +433,9 @@ extension RunnerHarness {
             check("listMd: Markdown 视图有序续接消费", md.insertListContinuationIfAppropriate())
             check("listMd: 源码续接为 `\\n2. `（字符串逐字可预期）",
                   md.string == "1. **粗** 项\n2. ")
+            let mdDiag = font(at: md.textStorage ?? NSAttributedString(), 4)
+            print("[LISTMD-DIAG] loc4 font=\(mdDiag?.fontName ?? "nil") size=\(mdDiag?.pointSize ?? -1) "
+                  + "bold=\(mdDiag.map { hasTrait($0, .bold) } ?? false)")
             check("listMd: 续接后实时渲染仍生效（首行粗体特征保留）",
                   hasTrait(font(at: md.textStorage ?? NSAttributedString(), 4), .bold))
         }
