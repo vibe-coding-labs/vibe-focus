@@ -161,7 +161,7 @@ final class MarkdownBubbleTextView: InputBubbleTextView {
         let style = InputBubbleStyleCatalog.activeStyle()
         applyTextMetrics(style)
         var rendered = MarkdownLiveRenderPlan.render(source, theme: ctx)
-        if let paragraph = style.paragraphStyle() {
+        if let paragraph = style.lineHeightOverride(basedOn: nil) {
             rendered = withParagraphStyle(rendered, paragraph)
         }
         storage.beginEditing()
@@ -171,7 +171,9 @@ final class MarkdownBubbleTextView: InputBubbleTextView {
         storage.endEditing()
         var typing = MarkdownLiveRenderPlan.typingAttributes(
             for: source, cursorLocation: cursor, theme: ctx)
-        if let paragraph = style.paragraphStyle() { typing[.paragraphStyle] = paragraph }
+        if let paragraph = style.lineHeightOverride(basedOn: typing[.paragraphStyle] as? NSParagraphStyle) {
+            typing[.paragraphStyle] = paragraph
+        }
         typingAttributes = typing
     }
 

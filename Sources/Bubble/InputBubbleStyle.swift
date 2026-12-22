@@ -111,6 +111,16 @@ struct InputBubbleStyleSpec: Equatable, Sendable {
         style.lineHeightMultiple = lineHeightMultiple
         return style
     }
+
+    /// 把行距叠加到既有段落样式上（不整体替换——保住 AppKit 文本系统的其它默认项）。
+    /// nil = 不注入（1.0 时长 1 的倍率在 NSTextView 上视觉等价默认）。
+    func lineHeightOverride(basedOn base: NSParagraphStyle?) -> NSParagraphStyle? {
+        guard abs(lineHeightMultiple - 1.0) > 1e-6 else { return nil }
+        let origin = base ?? NSParagraphStyle.default
+        let merged = (origin.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+        merged.lineHeightMultiple = lineHeightMultiple
+        return merged
+    }
 }
 
 // MARK: - 文件模型（JSON 形态，全部字段可缺省）

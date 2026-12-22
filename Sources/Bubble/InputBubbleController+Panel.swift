@@ -142,10 +142,7 @@ extension InputBubbleController {
         // B385：文本容器度量取样式（与 MarkdownBubbleTextView.applyLiveRender 同源）
         textView.textContainerInset = NSSize(width: style.textInsetX, height: style.textInsetY)
         textView.textContainer?.lineFragmentPadding = style.lineFragmentPadding
-        if let paragraph = style.paragraphStyle() {
-            let defaultAttrs = textView.defaultParagraphStyle ?? NSParagraphStyle.default
-            let merged = (defaultAttrs.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
-            merged.lineHeightMultiple = paragraph.lineHeightMultiple
+        if let merged = style.lineHeightOverride(basedOn: textView.defaultParagraphStyle) {
             textView.defaultParagraphStyle = merged
         }
         textView.drawsBackground = false
@@ -289,10 +286,7 @@ extension InputBubbleController {
         if let textView {
             textView.textContainerInset = NSSize(width: style.textInsetX, height: style.textInsetY)
             textView.textContainer?.lineFragmentPadding = style.lineFragmentPadding
-            if let paragraph = style.paragraphStyle() {
-                let base = textView.defaultParagraphStyle ?? NSParagraphStyle.default
-                let merged = (base.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
-                merged.lineHeightMultiple = paragraph.lineHeightMultiple
+            if let merged = style.lineHeightOverride(basedOn: textView.defaultParagraphStyle) {
                 textView.defaultParagraphStyle = merged
             }
             (textView as? MarkdownBubbleTextView)?.applyLiveRender()
