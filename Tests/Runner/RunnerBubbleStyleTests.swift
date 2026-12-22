@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 @testable import VibeFocusKit
 
 // Tests/Runner/RunnerBubbleStyleTests.swift — 输入气泡版式样式（B385，2026-12-22）直测：
@@ -427,6 +428,17 @@ extension RunnerHarness {
             controller.panel = nil
             controller.textView = nil
             controller.panelBuiltFor = nil
+        }
+
+        // ===== K3. 设置页版式预览行：真实 SwiftUI 视图求值（主题×样式组合） =====
+        do {
+            let view = SettingsView()
+            for id in InputBubbleStyleCatalog.knownStyleIDs {
+                InputBubblePreferences.styleID = id
+                let renderer = ImageRenderer(content: view.inputBubbleSection)
+                check("stylePreview: 版式 \(id) 设置区渲染出图", renderer.nsImage != nil)
+            }
+            InputBubblePreferences.styleID = "standard"
         }
 
         // ===== K. 示例模板自检（Agent 照着写不会被降级） =====

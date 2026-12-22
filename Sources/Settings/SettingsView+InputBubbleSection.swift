@@ -206,6 +206,9 @@ private struct InputBubbleSectionView: View {
 
             themePreview
 
+            // B385：版式样式预览（留白/底栏高度/描边随样式即时变化，与主题正交）
+            stylePreview
+
             if !themeWarnings.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(themeWarnings.prefix(4), id: \.self) { warning in
@@ -449,6 +452,62 @@ private struct InputBubbleSectionView: View {
             return theme.isBuiltin ? theme.name : theme.name + "（自定义）"
         }
         return id
+    }
+
+    /// 版式样式预览条：同一套主题下，左侧输入区留白与底栏高度随样式变化。
+    private var stylePreview: some View {
+        let style = InputBubbleStyleCatalog.activeStyle(id: styleID)
+        let theme = InputBubbleThemeCatalog.activeTheme(id: themeID)
+        let isDark = InputBubbleThemeCatalog.isDark(
+            appearance: NSApp.effectiveAppearance, override: appearanceOverride)
+        let card = Color(nsColor: theme.cardBackground(dark: isDark))
+        let border = Color(nsColor: theme.borderColor(dark: isDark))
+        let ink = Color(nsColor: theme.textColor(dark: isDark))
+        let accent = Color(nsColor: theme.accentColor(dark: isDark))
+        let scale: CGFloat = 0.6  // 小样缩放：真实 pt 按比例映射到 40pt 高预览
+        return HStack(spacing: 12) {
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: theme.cornerRadius * scale, style: .continuous)
+                    .fill(card)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: theme.cornerRadius * scale, style: .continuous)
+                            .strokeBorder(style.borderWidth > 0 ? border : Color.clear,
+                                          lineWidth: style.borderWidth * scale)
+                    )
+                // 输入区：x/y 留白与滚动区高度都取样式
+                Text("输入区")
+                    .font(.system(size: 9))
+                    .foregroundStyle(ink)
+                    .padding(.leading, style.contentInsetX * scale)
+                    .padding(.top, style.contentTopGap * scale)
+                // 底栏：高度、左右留白、控件显隐与提交钮位置
+                HStack(spacing: style.controlGap * scale) {
+                    if style.showHistoryButton {
+                        Text("历史").font(.system(size: 8)).foregroundStyle(accent)
+                    }
+                    if style.showHint {
+                        Text("提示文案").font(.system(size: 8)).foregroundStyle(ink.opacity(0.7))
+                    }
+                    Spacer()
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(accent)
+                        .frame(width: 26, height: 10)
+                        .overlay(Text("提交").font(.system(size: 7)).foregroundStyle(.white))
+                    if style.showResizeGrip {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 7))
+                            .foregroundStyle(ink.opacity(0.5))
+                    }
+                }
+                .padding(.horizontal, style.barInsetX * scale)
+                .frame(height: style.barHeight * scale)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+            .frame(width: 240, height: 40)
+            Text(style.name)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
     }
 
     /// 主题预览条：底色/描边/文字/强调色的即时观感（小样，不动真实气泡）
