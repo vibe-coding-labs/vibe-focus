@@ -181,7 +181,9 @@ extension RunnerHarness {
             ]}
             """
             let result = InputBubbleStyleCatalog.parseUserStyles(data: Data(json.utf8))
-            check("styleParse: 四套样式解析成功", result.styles.count == 3)  // d 自环被丢弃
+            // d 自环：告警后 parent 回落 standard 仍产出结果（与主题口径一致：不弃整条）
+            check("styleParse: 四条样式全部解析成功（含自环兜底）", result.styles.count == 4
+                  && result.styles["d"]?.baseID == "standard")
             check("styleParse: parent 链 a→b 继承生效",
                   result.styles["b"]?.baseID == "a"
                   && result.styles["b"]?.barHeight == 20
@@ -191,7 +193,7 @@ extension RunnerHarness {
                   && result.styles["c"]?.contentInsetX == 40)
             check("styleParse: 缺失 parent / 自环各有告警",
                   result.warnings.contains { $0.contains("nonexistent") }
-                  && result.warnings.contains { $0.contains("成环") || $0.contains("解析中断") })
+                  && result.warnings.contains { $0.contains("成环") })
             // 形态：数组 / 单对象 / 坏 JSON
             let arrayForm = InputBubbleStyleCatalog.parseUserStyles(
                 data: Data(#"[{"id":"solo","parent":"relaxed"}]"#.utf8))
@@ -301,6 +303,8 @@ extension RunnerHarness {
 
         // ===== J. Agent 通道：settings 白名单 / CLI / 读取面 =====
         do {
+            let savedPref = InputBubblePreferences.styleID
+            defer { InputBubblePreferences.styleID = savedPref }
             check("styleAgent: 白名单含 bubble.style",
                   AgentSettingsCatalog.writable["bubble.style"] != nil)
             check("styleAgent: 目录样值 compact 可 apply 且读回",
