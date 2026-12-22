@@ -329,12 +329,12 @@ extension RunnerHarness {
                       == AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
                   && (AgentCLICommand.bubbleStyleSet(id: "x").apiBody["key"] as? String) == "bubble.style"
                   && (AgentCLICommand.bubbleStyleSet(id: "x").apiBody["value"] as? String) == "x")
-            let readAll = AgentSettingsCatalog.readAll()
-            let readStyle = readAll["style"] as? String
-            let readStyles = readAll["availableStyles"] as? [[String: Any]]
-            check("styleAgent: 读全量含 style/availableStyles",
-                  readStyle == InputBubblePreferences.styleID
-                  && (readStyles?.count ?? 0) >= 4)
+            // 读全量是分域结构：样式字段在 data["bubble"] 下（与主题同节）
+            let bubbleData = AgentSettingsCatalog.readAll()["bubble"] as? [String: Any]
+            check("styleAgent: 读全量 bubble 段含 style/availableStyles",
+                  (bubbleData?["style"] as? String) == InputBubblePreferences.styleID
+                  && (bubbleData?["availableStyles"] as? [[String: Any]]?.count ?? 0) >= 4
+                  && (bubbleData?["availableThemes"] as? [[String: Any]]?.count ?? 0) >= 6)
             // SKILL 正文含版式定制说明
             let skill = AgentOnboarding.generateSKILLMarkdown(port: 1, token: "t")
             check("styleAgent: SKILL 文含 bubble-styles.json 与 style set",
@@ -354,16 +354,20 @@ extension RunnerHarness {
             check("styleFont: 正文字体倾斜后带 italic 符号特征",
                   italic.fontDescriptor.symbolicTraits.contains(.italic))
             check("styleFont: 加粗不改字号", bold.pointSize == base.pointSize)
-            // 终值兜底契约：任意输入都拿得到带 bold 的字形（含极小/大字号）
+            // 终值兜底契约：任意输入（含 weight API 系统字体/命名字体）都拿得到带
+            // bold 的字形——macOS 26 上 .AppleSystemUIFont* 的 traits 恒不含 bold，
+            // 实现按字体类别分流（系统 UI 字体 → boldSystemFont）
             var alwaysBold = true
             for size in [8, 11, 13, 20, 32] as [CGFloat] {
-                let probe = NSFont.systemFont(ofSize: size, weight: .regular)
-                if !MarkdownLiveRenderPlan.boldFont(of: probe)
-                    .fontDescriptor.symbolicTraits.contains(.bold) {
-                    alwaysBold = false
+                for weight in [NSFont.Weight.regular, .medium, .semibold] {
+                    let probe = NSFont.systemFont(ofSize: size, weight: weight)
+                    if !MarkdownLiveRenderPlan.boldFont(of: probe)
+                        .fontDescriptor.symbolicTraits.contains(.bold) {
+                        alwaysBold = false
+                    }
                 }
             }
-            check("styleFont: 各字号加粗都带 bold 特征（终值兜底）", alwaysBold)
+            check("styleFont: 各字号×字重加粗都带 bold 特征（分流兜底）", alwaysBold)
             // 命名字体族同样成立（terminal=Menlo）
             let named = InputBubbleThemeCatalog.builtinsByID["terminal"]!.font(role: .body)
             check("styleFont: Menlo 正文加粗带 bold 特征",

@@ -254,11 +254,17 @@ enum MarkdownLiveRenderPlan {
             : NSFont.boldSystemFont(ofSize: size)
     }
 
-    /// 粗体变体：先走成员表 derive（family 内真正的 bold face），失败再退回
-    /// `NSFontManager.convert`。macOS 26 起系统「带 weight」字体（如
-    /// systemFont(ofSize:weight:) 产物）经 convert 不再留下 .bold 符号特征，
-    /// 只按 convert 做会让正文 **粗体** 静默失效（B385 两轮 CI 实测）。
+    /// 粗体变体（B385 实测校准）：macOS 26 上「用 weight API 造的系统字体」
+    ///（如 font(role:.body) 的产物 `.AppleSystemUIFontMedium`）**符号特征恒不含
+    /// .bold**——derive/convert 两条路径都拿不到，而 `NSFont.boldSystemFont`
+    /// 带 .bold（h1 断言长期全过的原因）。故秩序为：
+    /// 原字体已带 bold → 原样；命名字体族 → derive（保家族）→ 系统粗体兜底；
+    /// 系统 UI 字体 → 直接 `boldSystemFont`（同字号换脸，明确了当）。
     static func boldFont(of font: NSFont) -> NSFont {
+        if font.fontDescriptor.symbolicTraits.contains(.bold) { return font }
+        if font.fontName.hasPrefix(".AppleSystem") || font.fontName.hasPrefix(".SF") {
+            return NSFont.boldSystemFont(ofSize: font.pointSize)
+        }
         let descriptor = font.fontDescriptor.withSymbolicTraits(
             font.fontDescriptor.symbolicTraits.union(.bold)
         )
@@ -270,12 +276,16 @@ enum MarkdownLiveRenderPlan {
         if converted.fontDescriptor.symbolicTraits.contains(.bold) {
             return converted
         }
-        // 终值兜底：系统粗体（同字号）——符号特征必在，绝不让粗体静默失效
-        return NSFont.systemFont(ofSize: font.pointSize, weight: .bold)
+        return NSFont.boldSystemFont(ofSize: font.pointSize)
     }
 
-    /// 斜体变体：同上口径（derive 优先，convert 次之，系统字体终值兜底）。
+    /// 斜体变体：order 同上（系统 UI 字体走斜体系统字体，命名字体走 derive）。
     static func italicFont(of font: NSFont) -> NSFont {
+        if font.fontDescriptor.symbolicTraits.contains(.italic) { return font }
+        if font.fontName.hasPrefix(".AppleSystem") || font.fontName.hasPrefix(".SF") {
+            return NSFontManager.shared.convert(
+                NSFont.systemFont(ofSize: font.pointSize), toHaveTrait: .italicFontMask)
+        }
         let descriptor = font.fontDescriptor.withSymbolicTraits(
             font.fontDescriptor.symbolicTraits.union(.italic)
         )
@@ -283,12 +293,7 @@ enum MarkdownLiveRenderPlan {
            derived.fontDescriptor.symbolicTraits.contains(.italic) {
             return derived
         }
-        let converted = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
-        if converted.fontDescriptor.symbolicTraits.contains(.italic) {
-            return converted
-        }
-        return NSFontManager.shared.convert(
-            NSFont.systemFont(ofSize: font.pointSize), toHaveTrait: .italicFontMask)
+        return NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
     }
 
     /// 颜色全部取自主题（深浅色由解析外观决定）；渲染期调用点先解析一次外观再下传。
