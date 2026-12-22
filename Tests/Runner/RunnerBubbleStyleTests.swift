@@ -370,6 +370,25 @@ extension RunnerHarness {
             textView.textContainerInset = NSSize(width: relaxed.textInsetX, height: relaxed.textInsetY)
             check("styleLive: 文本内边距可随样式写入",
                   textView.textContainerInset == NSSize(width: 6, height: 6))
+            // 真正走控制器热重排路径：phase=open + 切偏好 → 卡片刻度/文本度量/指纹同步
+            let savedPhase = controller.phase
+            controller.phase = .open
+            InputBubblePreferences.styleID = "compact"
+            controller.applyStyleToOpenPanel()
+            check("styleLive: 控制器热重排 → 卡片切到紧凑（提示隐藏）",
+                  card?.hintLabel?.isHidden == true
+                  && card?.styleSpec?.id == "compact")
+            check("styleLive: 控制器热重排 → 文本内边距同步紧凑（3/3）",
+                  textView.textContainerInset == NSSize(width: 3, height: 3)
+                  && textView.textContainer?.lineFragmentPadding == 3)
+            check("styleLive: 控制器热重排 → 面板指纹记下紧凑",
+                  controller.panelBuiltFor?.styleID == "compact")
+            InputBubblePreferences.styleID = "standard"
+            controller.applyStyleToOpenPanel()
+            check("styleLive: 切回标准 → 指纹回 standard 且度量复原",
+                  controller.panelBuiltFor?.styleID == "standard"
+                  && textView.textContainerInset == NSSize(width: 5, height: 5))
+            controller.phase = savedPhase
             // 释放共享控制器状态，不污染其他域（B178/B195 家法）
             panel.orderOut(nil)
             controller.panel = nil
