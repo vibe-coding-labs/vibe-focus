@@ -103,6 +103,18 @@ interface TileSpec {
 
 const TRAFFIC = ['#f26b4e', '#f2b64a', '#69c27a'];
 
+/**
+ * 平铺窗口日志的纹理偏移。
+ *
+ * 方向必须和真实终端一致：文字向上走，新行从底部出现、旧行从顶部滚出。
+ * Three.js 里 `offset.y` 增大 = 取样窗口向画布上端移动 = 画面整体向下滑，
+ * 所以这里让偏移随时间**递减**；`%1` 在负数上的结果要再补一圈，保证
+ * 偏移始终落在 [0, 1]，循环滚动才不会跳半截。
+ */
+function logScrollOffset(base: number, elapsed: number, speed: number): number {
+  return (((base - elapsed * speed) % 1) + 1) % 1;
+}
+
 function drawTrafficLights(ctx: C2D, x: number, y: number, r = 6) {
   TRAFFIC.forEach((color, i) => {
     ctx.beginPath();
@@ -1480,6 +1492,109 @@ function drawShadowTexture(): HTMLCanvasElement {
   return canvas;
 }
 
+/**
+ * 演草纸：一张散落在桌上的 A4 草稿纸——白色纸面、横线稿纸格、几行手写
+ * 伪装的代码/公式、右下角一个潦草的圈和箭头。纸上内容用可复现的伪随机
+ * 生成，确保每次渲染都一致（截图可对比）。
+ */
+function drawScratchPaperTexture(seed: number): HTMLCanvasElement {
+  const W = 512;
+  const H = 724; // A4 近似比例
+  const [canvas, ctx] = makeCanvas(W, H);
+  const rand = mulberry32(seed * 7919 + 211);
+
+  // 纸面：暖白纸 + 边缘一点点泛黄
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#fbf7ee');
+  g.addColorStop(0.5, '#f6efe1');
+  g.addColorStop(1, '#efe5d3');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // 纸的毛边：极淡的内阴影
+  const edge = ctx.createRadialGradient(W / 2, H / 2, W * 0.45, W / 2, H / 2, W * 0.78);
+  edge.addColorStop(0, 'rgba(150,120,80,0)');
+  edge.addColorStop(1, 'rgba(150,120,80,0.1)');
+  ctx.fillStyle = edge;
+  ctx.fillRect(0, 0, W, H);
+
+  // 横线稿纸格（浅蓝）
+  ctx.strokeStyle = 'rgba(120, 160, 200, 0.28)';
+  ctx.lineWidth = 1.5;
+  for (let y = 90; y < H - 40; y += 38) {
+    ctx.beginPath();
+    ctx.moveTo(48, y);
+    ctx.lineTo(W - 40, y);
+    ctx.stroke();
+  }
+  // 左侧红色页边线
+  ctx.strokeStyle = 'rgba(214, 96, 88, 0.35)';
+  ctx.beginPath();
+  ctx.moveTo(58, 60);
+  ctx.lineTo(58, H - 30);
+  ctx.stroke();
+
+  // 顶部一行标题：潦草的手写体感（用等宽斜体近似）
+  ctx.fillStyle = 'rgba(56, 48, 40, 0.82)';
+  ctx.font = `italic 700 26px ${MONO}`;
+  ctx.fillText('restore plan', 74, 74);
+
+  // 正文：几行手写代码/公式，长短不一，颜色深浅有别（像真的笔迹）
+  const script: Array<string> = [
+    'if focusOK -> moveToMain()',
+    'snapshot = FrameStore.load()',
+    'x = (a + b) * 2 / 3',
+    'ctrl+q -> exact restore',
+    '// TODO: multi-display',
+    'for w in wins { save(w) }',
+    'dpi 2x ? 1.5 : 1',
+    'retry 3x on settle fail',
+    'todo: hot-plug edge case',
+    'WHY does index drift?',
+  ];
+  const tints = ['rgba(48,66,98,0.72)', 'rgba(60,52,44,0.66)', 'rgba(38,92,72,0.7)'];
+  const lineYs = Array.from({ length: 14 }, (_, i) => 120 + i * 40);
+  let li = 0;
+  for (const y of lineYs) {
+    if (rand() < 0.12) {
+      li++;
+      continue; // 偶尔空一行
+    }
+    const text = script[(li + seed) % script.length];
+    ctx.fillStyle = tints[Math.floor(rand() * tints.length)];
+    ctx.font = `italic 500 ${22 + Math.floor(rand() * 4) - 2}px ${MONO}`;
+    // 手写：轻微错位、略斜
+    ctx.save();
+    ctx.translate(76 + rand() * 6, y);
+    ctx.rotate((rand() - 0.5) * 0.045);
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  }
+
+  // 右下角一个潦草的方框 + 箭头，像在纸上画布局示意图
+  const bx = W - 168;
+  const by = H - 140;
+  ctx.strokeStyle = 'rgba(220, 90, 70, 0.7)';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([3, 4]);
+  ctx.strokeRect(bx, by, 108, 72);
+  ctx.setLineDash([]);
+  for (let i = 0; i < 3; i++) {
+    ctx.strokeRect(bx + 8 + i * 32, by + 8, 26, 24);
+    ctx.strokeRect(bx + 8 + i * 32, by + 40, 26, 24);
+  }
+  // 箭头指向方框
+  ctx.strokeStyle = 'rgba(220, 90, 70, 0.6)';
+  ctx.beginPath();
+  ctx.moveTo(bx - 60, by + 36);
+  ctx.lineTo(bx - 8, by + 36);
+  ctx.lineTo(bx - 22, by + 30);
+  ctx.moveTo(bx - 8, by + 36);
+  ctx.lineTo(bx - 22, by + 42);
+  ctx.stroke();
+  return canvas;
+}
+
 /** 桌面木纹。 */
 function drawDeskTexture(): HTMLCanvasElement {
   const W = 1024;
@@ -2221,6 +2336,141 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   straw.castShadow = true;
   tumblerGroup.add(straw);
 
+  // ===================== 桌面道具：咖啡马克杯 =====================
+  //  programmers 的桌面少不了第二只杯子：陶瓷马克杯、咖啡液面、一道杯口高光，
+  //  杯把手朝外侧；和水壶错开一点角度，两只杯子看起来像真的被用过。
+  const mug = new THREE.Group();
+  mug.position.set(-4.25, 0, 2.62);
+  mug.rotation.y = -0.32;
+  mug.scale.setScalar(1.18);
+  scene.add(mug);
+
+  const MUG = { h: 0.42, rTop: 0.15, rBottom: 0.135 };
+  const ceramicMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf3ede2,
+    roughness: 0.42,
+    metalness: 0.02,
+    clearcoat: 0.5,
+    clearcoatRoughness: 0.3,
+  });
+  const mugBody = new THREE.Mesh(
+    new THREE.CylinderGeometry(MUG.rTop, MUG.rBottom, MUG.h, 40, 1, true),
+    ceramicMat,
+  );
+  mugBody.position.y = MUG.h / 2;
+  mugBody.castShadow = true;
+  mug.add(mugBody);
+  // 杯身下方的填充体：开顶杯壁是单面几何，加一层实心内胆让杯身从侧面看是
+  // 「装满了咖啡」而不是一只空壳子。
+  const mugFill = new THREE.Mesh(
+    new THREE.CylinderGeometry(MUG.rTop - 0.008, MUG.rBottom - 0.006, MUG.h - 0.03, 40),
+    new THREE.MeshStandardMaterial({ color: 0x2a1810, roughness: 0.22 }),
+  );
+  mugFill.position.y = (MUG.h - 0.03) / 2 + 0.03;
+  mug.add(mugFill);
+  const mugInner = new THREE.Mesh(
+    new THREE.CylinderGeometry(MUG.rTop - 0.012, MUG.rBottom - 0.012, MUG.h - 0.03, 40),
+    new THREE.MeshPhysicalMaterial({ color: 0xe8e0d3, roughness: 0.5, side: THREE.BackSide }),
+  );
+  mugInner.position.y = MUG.h / 2 + 0.012;
+  mug.add(mugInner);
+  // 咖啡液面：深褐近黑，边缘一圈浅色油脂
+  const coffeeSurf = new THREE.Mesh(
+    new THREE.CircleGeometry(MUG.rTop - 0.016, 40),
+    new THREE.MeshPhysicalMaterial({ color: 0x2a1810, roughness: 0.18, clearcoat: 0.8 }),
+  );
+  coffeeSurf.rotation.x = -Math.PI / 2;
+  coffeeSurf.position.y = MUG.h - 0.035;
+  mug.add(coffeeSurf);
+  const crema = new THREE.Mesh(
+    new THREE.RingGeometry(MUG.rTop - 0.04, MUG.rTop - 0.016, 40),
+    new THREE.MeshBasicMaterial({ color: 0x8a5a32, transparent: true, opacity: 0.4, toneMapped: false }),
+  );
+  crema.rotation.x = -Math.PI / 2;
+  crema.position.y = MUG.h - 0.032;
+  mug.add(crema);
+  // 杯口厚唇
+  const mugRim = new THREE.Mesh(
+    new THREE.TorusGeometry(MUG.rTop - 0.002, 0.016, 10, 44),
+    ceramicMat,
+  );
+  mugRim.rotation.x = Math.PI / 2;
+  mugRim.position.y = MUG.h;
+  mug.add(mugRim);
+  // 杯底
+  const mugBase = new THREE.Mesh(new THREE.CircleGeometry(MUG.rBottom, 40), ceramicMat);
+  mugBase.rotation.x = Math.PI / 2;
+  mugBase.position.y = 0.002;
+  mug.add(mugBase);
+  // 把手：半圆环，两端埋进杯壁
+  const mugHandle = new THREE.Mesh(
+    new THREE.TorusGeometry(0.11, 0.022, 10, 28, Math.PI),
+    ceramicMat,
+  );
+  mugHandle.position.set(MUG.rTop, MUG.h * 0.5, 0);
+  mugHandle.rotation.z = Math.PI / 2;
+  mugHandle.castShadow = true;
+  mug.add(mugHandle);
+  // 杯底一圈接触阴影（让杯子真正「坐」在桌面上）
+  const mugGround = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.8, 0.8),
+    new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    }),
+  );
+  mugGround.rotation.x = -Math.PI / 2;
+  mugGround.position.y = 0.004;
+  mugGround.renderOrder = -1;
+  mug.add(mugGround);
+
+  // ===================== 桌面道具：鼠标 =====================
+  //  和 MacBook 右侧的小鼠标：圆润的机身 + 一个滚轮，暗示「这是真的在干活」。
+  //  位置落在 MacBook 右前方，不挡键盘。
+  const mouse = new THREE.Group();
+  mouse.position.set(3.35, 0, 3.05);
+  mouse.rotation.y = -0.18;
+  scene.add(mouse);
+  const mouseShellMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe9e6e0,
+    roughness: 0.32,
+    metalness: 0.05,
+    clearcoat: 0.7,
+    clearcoatRoughness: 0.25,
+  });
+  const mouseShell = new THREE.Mesh(
+    new THREE.SphereGeometry(0.19, 32, 24, 0, Math.PI * 2, 0, Math.PI / 2),
+    mouseShellMat,
+  );
+  // 球体被压下一点：真实鼠标是扁的
+  mouseShell.scale.set(1, 0.58, 1.38);
+  mouseShell.castShadow = true;
+  mouse.add(mouseShell);
+  const mouseBase = new THREE.Mesh(
+    new THREE.CircleGeometry(0.188, 32),
+    new THREE.MeshStandardMaterial({ color: 0xbab5ac, roughness: 0.6, metalness: 0.1 }),
+  );
+  mouseBase.rotation.x = Math.PI / 2;
+  mouseBase.position.y = 0.001;
+  mouse.add(mouseBase);
+  // 滚轮
+  const wheel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.022, 0.022, 0.07, 16),
+    new THREE.MeshStandardMaterial({ color: 0x3a3a3c, roughness: 0.5, metalness: 0.3 }),
+  );
+  wheel.rotation.z = Math.PI / 2;
+  wheel.position.set(0, 0.105, 0.012);
+  mouse.add(wheel);
+  // 左右键分缝
+  const split = new THREE.Mesh(
+    new THREE.BoxGeometry(0.006, 0.004, 0.2),
+    new THREE.MeshStandardMaterial({ color: 0x9a958d, roughness: 0.7 }),
+  );
+  split.position.set(0, 0.108, -0.045);
+  mouse.add(split);
+
   // ===================== 桌面道具：笔记本 + 钢笔 =====================
   const notebook = new THREE.Group();
   notebook.position.set(5.9, 0, 1.45);
@@ -2327,11 +2577,61 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   band.position.x = -0.21;
   pen.add(band);
 
-  pen.position.set(5.86, 0.146, 1.3);
+  // 钢笔平放在本子的右前侧（不是叠在封面上——那样远看就是一条黑条），
+  // 笔尖朝向左前方，和便签/演草纸形成「刚写完」的动线。
+  pen.position.set(5.98, 0.035, 2.02);
   pen.scale.setScalar(1.25);
-  pen.rotation.y = 0.26;
-  pen.rotation.z = 0.03;
+  pen.rotation.y = 0.62;
+  pen.rotation.z = 0.02;
   scene.add(pen);
+
+  // ===================== 桌面道具：演草纸 =====================
+  //  本子边上散着两张演草纸：一张几乎摆正、一张被斜着推出去一点，
+  //  边缘微微翘起（用很薄的面片 + 顶部一点点抬升模拟纸的弯曲）。
+  //  纸上写的是可复现的草稿（restore plan / TODO / 布局示意图）。
+  for (const [seed, px, pz, rotY, lift] of [
+    [7, 4.95, 1.98, -0.16, 0.004],
+    [19, 5.55, 2.28, 0.22, 0.007],
+  ] as const) {
+    const paper = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.82, 1.12),
+      new THREE.MeshStandardMaterial({
+        map: toTexture(drawScratchPaperTexture(seed), maxAniso),
+        roughness: 0.92,
+        metalness: 0,
+        side: THREE.DoubleSide,
+        transparent: true,
+      }),
+    );
+    paper.rotation.x = -Math.PI / 2;
+    paper.rotation.z = rotY;
+    paper.position.set(px, lift, pz);
+    // 纸面起伏：中心微拱，边缘轻抬——只用平面几何做不出弧度，
+    // 靠顶点位移给一层很浅的「翘边」，近看才不像一张贴纸。
+    paper.receiveShadow = true;
+    paper.renderOrder = 1;
+    const geo = paper.geometry as THREE.PlaneGeometry;
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      // 本地 x∈[-.41,.41], y∈[-.56,.56]；角落抬升、中心保持
+      const corner = Math.abs(x) * Math.abs(y);
+      pos.setZ(i, corner * 0.02);
+    }
+    geo.computeVertexNormals();
+    scene.add(paper);
+
+    // 纸上压着的一张便签贴（黄色小方块，角上微微翘起）
+    const sticky = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.2, 0.2),
+      new THREE.MeshStandardMaterial({ color: 0xf3d766, roughness: 0.85 }),
+    );
+    sticky.rotation.x = -Math.PI / 2;
+    sticky.rotation.z = rotY + 0.12;
+    sticky.position.set(px - 0.24, lift + 0.006, pz + 0.3);
+    scene.add(sticky);
+  }
 
   /* ---------------- 程序员桌面：只留真正会用到的东西 ---------------- */
 
@@ -2430,6 +2730,9 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
     [5.0, 0.09, 0.4, 0.8, 0.28, -0.5],
     [5.75, 0.07, 0.395, 0.9, 0.2, 0.42],
   ];
+  const plantLeaves: THREE.Mesh[] = [];
+  // 两片矮的嫩叶：夹在大叶之间、更靠里，让一盆植物有「新长出来」的层次
+  leaves.push([1.35, 0.03, 0.41, 0.5, 0.1, 0.7], [4.6, 0.035, 0.405, 0.46, 0.14, -0.6]);
   leaves.forEach(([ang, rad, height, len, tilt, twist], i) => {
     const leaf = new THREE.Mesh(leafGeo, leafMat);
     leaf.position.set(Math.cos(ang) * rad, height, Math.sin(ang) * rad);
@@ -2438,6 +2741,9 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
     leaf.scale.set(len * 0.62, len, 1);
     leaf.castShadow = true;
     leaf.userData.phase = i * 0.9;
+    leaf.userData.baseRotX = leaf.rotation.x;
+    leaf.userData.baseRotZ = leaf.rotation.z;
+    plantLeaves.push(leaf);
     plant.add(leaf);
   });
 
@@ -2816,10 +3122,10 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
         landed ? 1 : 1 - clamp01((t - phases.back[0]) / 0.25);
     }
 
-    // 平铺窗口：日志匀速滚动 + working 状态点呼吸
+    // 平铺窗口：日志匀速向上滚动 + working 状态点呼吸（方向见 logScrollOffset）
     for (const tile of [...monitorL.tiles, ...monitorR.tiles]) {
       const base = (tile.spec.seed % 17) / 17;
-      tile.log.offset.y = (base + t * tile.spec.speed) % 1;
+      tile.log.offset.y = logScrollOffset(base, t, tile.spec.speed);
       (tile.dot.material as THREE.MeshBasicMaterial).opacity =
         0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * 2.1 + tile.spec.seed * 0.37));
     }
@@ -2861,8 +3167,15 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
     for (const mat of rgbMats) mat.color.lerp(hueColor, 0.05);
     deskRgbTex.offset.x = (t * 0.02) % 1;
 
-    // 桌面小物都不再「自顾自地动」：干净桌面的生命感来自
-    // RGB 氛围灯、键盘背光和冰块反射，而不是一群各转各的小摆件。
+    // 桌面绿植的叶片：极轻微的呼吸式摆动（不是「各转各的」——所有叶片
+    // 共享同一个缓慢周期，只是相位错开，像一盆被空调微风轻轻带动的植物）。
+    // 幅度只有零点几度，静态帧看不出跳动，动起来才有一点点生命感。
+    for (const leaf of plantLeaves) {
+      const phase = (leaf.userData.phase as number) || 0;
+      const sway = Math.sin(t * 0.9 + phase) * 0.012;
+      leaf.rotation.x = (leaf.userData.baseRotX as number) + sway;
+      leaf.rotation.z = (leaf.userData.baseRotZ as number) - sway * 0.6;
+    }
 
     // 键盘背光：亮度和键盘「有没有在打字」挂钩，指尖停下它也暗下去
     const kbActivity = keyboardAnimated ? 0.85 : 0.34;

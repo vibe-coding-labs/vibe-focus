@@ -154,7 +154,26 @@ const notes = [];
       failures.push('键盘高亮没有绑定 landed（飞行途中就亮键会与屏幕对不上）');
     }
   }
-  notes.push('场景结构 / 时间轴 / 2×3 平铺检查');
+  // 日志滚动方向：真实终端是「文字向上、新行从底部来」。Three.js 的
+  // offset.y 递增会让内容向下滑（2026-12-23 线上实锤「从上往下滚」）。
+  // 守护点：滚动必须走 logScrollOffset()，函数体里 offset 是对时间做减法。
+  {
+    if (!/function logScrollOffset\s*\(/.test(scene)) {
+      failures.push('heroScene.ts 缺少 logScrollOffset()（滚动方向唯一定义处）');
+    }
+    const body = /function logScrollOffset[\s\S]*?\n\}/.exec(scene)?.[0] ?? '';
+    if (!/base\s*-\s*elapsed\s*\*\s*speed/.test(body)) {
+      failures.push('logScrollOffset 没有对时间做减法——offset.y 递增会让日志从上往下滚（与真实终端相反）');
+    }
+    if (!/tile\.log\.offset\.y\s*=\s*logScrollOffset\(/.test(scene)) {
+      failures.push('平铺日志没有用 logScrollOffset() 更新 offset（方向会漂移回旧的递增写法）');
+    }
+    // 回归锁：不得再出现「base + t * speed」这种正向滚动写法
+    if (/offset\.y\s*=\s*\(\s*base\s*\+/.test(scene)) {
+      failures.push('又出现了 offset.y = base + t*speed 的正向滚动（应从下往上滚）');
+    }
+  }
+  notes.push('场景结构 / 时间轴 / 2×3 平铺 / 日志滚动方向检查');
 }
 
 /* ---------- 4) 每次挂载使用全新画布 ---------- */
