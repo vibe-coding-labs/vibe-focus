@@ -251,7 +251,7 @@ final class BubbleCardView: NSView {
         hintLabel?.isHidden = !style.showHint
         historyButton?.isHidden = !style.showHistoryButton
         resizeHandle?.isHidden = !style.showResizeGrip
-        window?.hasShadow = style.hasShadow
+        (window as? InputBubblePanel)?.hasShadow = style.hasShadow
         applyLayout(size: bounds.size)
         needsDisplay = true
     }

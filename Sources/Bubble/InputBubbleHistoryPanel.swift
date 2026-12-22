@@ -135,7 +135,8 @@ final class InputBubbleHistoryPanelController: NSObject {
         panel.level = .statusBar + 1
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        // B385：投影随版式样式（与气泡面板同口径）
+        panel.hasShadow = InputBubbleStyleCatalog.activeStyle().hasShadow
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
 

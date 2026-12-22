@@ -35,7 +35,8 @@ extension InputBubbleController {
         panel.level = .statusBar + 1
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        // B385：投影随样式（极简样式关投影 = 贴纸风）
+        panel.hasShadow = style.hasShadow
         panel.isMovableByWindowBackground = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
