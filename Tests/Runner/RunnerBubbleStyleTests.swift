@@ -115,6 +115,13 @@ extension RunnerHarness {
             check("styleLayout: standard 数值 = 旧硬编码（scroll x=12 y=26 w=456 h=110）",
                   std.scroll == CGRect(x: 12, y: 26, width: 456, height: 110))
             check("styleLayout: standard 历史钮贴左 (x=10)", std.history.origin.x == 10)
+            // 320×100 最小档逐像素（与 coordGeom 域同值，防两处漂移）
+            let tiny = InputBubbleLayout.contentFrames(
+                for: CGSize(width: 320, height: 100), style: standard)
+            check("styleLayout: 最小档提示宽 185 / 滚动区 (12,26,296,60) / 关闭钮 (299,79)",
+                  tiny.hint.width == 185
+                  && tiny.scroll == CGRect(x: 12, y: 26, width: 296, height: 60)
+                  && tiny.close == CGRect(x: 299, y: 79, width: 16, height: 16))
             check("styleLayout: standard 握把在 (w-20, 7)", std.grip.origin == CGPoint(x: 460, y: 7))
             let compactFrames = InputBubbleLayout.contentFrames(for: size, style: compact)
             check("styleLayout: 紧凑 scroll 起于更小的 barHeight 且更宽",

@@ -355,10 +355,12 @@ enum InputBubbleLayout {
         // B196：历史入口钮贴最左（「历史」二字 10pt），提示文案让位其右
         let historyX = style.barInsetX
         let history = CGRect(x: historyX, y: 6, width: style.showHistoryButton ? 30 : 0, height: 14)
+        // 提示文案右缘距提交钮固定 6px（B175 旧式的等价改写：旧公式
+        // `button.minX - history.maxX - 11` 且 hintX = history.maxX + 5，
+        // 净差即 6；旧值不可改，coordGeom 域有逐像素断言锁）。
         let hintX = style.showHistoryButton ? history.maxX + style.controlGap : historyX
-        let hintWidthBase: CGFloat = style.showHistoryButton ? 11 : 0
         let hint = CGRect(x: hintX, y: 8,
-                          width: max(button.minX - hintX - hintWidthBase, 0), height: 14)
+                          width: max(button.minX - hintX - 6, 0), height: 14)
         let scroll = CGRect(
             x: style.contentInsetX, y: barBottom,
             width: max(size.width - style.contentInsetX * 2, 0),
