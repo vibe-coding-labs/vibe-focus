@@ -92,9 +92,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`systemFont(ofSize:weight:)`); on macOS 26 that font loses its `.bold` symbolic
   trait when converted via `NSFontManager.convert(toHaveTrait:)`, so `**bold**`
   in the body was rendered regular while headings (already bold) were fine.
-  Bold/italic variants now derive the face from the font descriptor first and
-  only fall back to `convert`, so both the weighted system font and named families
-  (e.g. Menlo in the terminal theme) keep the trait.
+  Bold/italic variants now dispatch by font kind: system UI faces (`.AppleSystem*`,
+  whose symbolic traits never carry `.bold`) go to `boldSystemFont`, named families
+  (e.g. Menlo in the terminal theme) keep their family via a descriptor derive, and
+  anything already bold is returned as-is — so the trait is never silently lost.
 
 - **Cross-display moves of iTerm2 windows are now a single frame — the two-step
   "jump then grow" (and its occasional reverse) is gone for iTerm2.**

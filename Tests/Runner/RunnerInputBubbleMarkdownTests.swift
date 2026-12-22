@@ -274,16 +274,11 @@ extension RunnerHarness {
             // 用户编辑路径模拟：storage 变更 + didChangeText（真实路径 keyDown→insertText 同入口）
             tv.textStorage?.append(NSAttributedString(string: "\n**粗了**"))
             tv.didChangeText()
-            // B385 诊断：macOS 26 runner 上该断言两轮红——先打印渲染后实际字体
-            // （家族名/字号/粗体特征/所在区间），再判断。粗体认领是纯函数事实
-            //（mdRender 域 h2 内 **加粗**  PASS），这里查的是「视图回写是否保住粗体」。
-            let diagFont = font(at: tv.textStorage ?? NSAttributedString(), 8)
-            let diagAttrs = tv.textStorage?.attributes(at: 8, effectiveRange: nil) ?? [:]
-            let spansProbe = MarkdownLiveRenderPlan.inlineSpans(
-                in: "**粗了**", baseLocation: 8)  // 新行内容（跳过 "# Hi\n"）
-            print("[MDVIEW-DIAG] loc8 font=\(diagFont?.fontName ?? "nil") size=\(diagFont?.pointSize ?? -1) "
-                  + "bold=\(diagFont.map { hasTrait($0, .bold) } ?? false) "
-                  + "attrs=\(Array(diagAttrs.keys)) spans=\(spansProbe.map(\.kind))")
+            // B385 根因存档（2026-12-22 macOS 26 runner 实况）：该断言曾两轮红——
+            // 渲染后 loc8 字体为 `.AppleSystemUIFontMedium` 且 traits 无 bold；
+            // 根因是主题化后正文改走 weight API 系统字体，convert/derive 都拿不到
+            // .bold（修复 = boldFont 按字体类别分流到 boldSystemFont）。修后实测
+            // `.AppleSystemUIFontBold` / bold=true（run 51087090973 日志）。
             check("mdView: didChangeText 补渲染（新行粗体生效）",
                   hasTrait(font(at: tv.textStorage ?? NSAttributedString(), 8), .bold))
             check("mdView: 补渲染后字符串一致", tv.string == "# Hi\n**粗了**")
@@ -427,15 +422,8 @@ extension RunnerHarness {
             check("listMd: Markdown 视图有序续接消费", md.insertListContinuationIfAppropriate())
             check("listMd: 源码续接为 `\\n2. `（字符串逐字可预期）",
                   md.string == "1. **粗** 项\n2. ")
-            let mdDiag = font(at: md.textStorage ?? NSAttributedString(), 4)
-            print("[LISTMD-DIAG] loc4 font=\(mdDiag?.fontName ?? "nil") size=\(mdDiag?.pointSize ?? -1) "
-                  + "bold=\(mdDiag.map { hasTrait($0, .bold) } ?? false)")
-            // B385 诊断：同上——打印渲染后实际字体，Unix 侧无法复现 macOS 26 字体行为
-            let mdSpans = MarkdownLiveRenderPlan.inlineSpans(
-                in: "**粗**", baseLocation: (md.string as NSString).range(of: "**粗**").location)
-            let spanKinds = mdSpans.map(\.kind)
-            let spanRanges = mdSpans.map { (loc: $0.range.location, len: $0.range.length) }
-            print("[LISTMD-DIAG] spans=\(spanKinds) ranges=\(spanRanges)")
+            // B385 根因存档（同 mdView 段）：修后 loc4 = `.AppleSystemUIFontBold` /
+            // bold=true；行内声明范围 (loc: 3, len: 5) 与认领序一致（run 51087090973）。
             check("listMd: 续接后实时渲染仍生效（首行粗体特征保留）",
                   hasTrait(font(at: md.textStorage ?? NSAttributedString(), 4), .bold))
         }
