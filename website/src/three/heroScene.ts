@@ -1223,39 +1223,88 @@ function drawFeltTexture(): HTMLCanvasElement {
   return canvas;
 }
 
-/** 吨吨桶的杯壁贴图：磨砂塑料上的容量刻度与一道高光。 */
+/**
+ * 吨吨桶的杯壁贴图（贴在半透明杯身上，模拟磨砂 PC 塑料）：
+ *  - 底色几乎全透（只留一层极淡的雾白），杯身的体积感靠材质本身的多层结构；
+ *  - 一条偏窄的竖向柔光带（不是居中满幅高光——满幅会把整杯刷成一块白斑）；
+ *  - 左下的真实 1.5L 容量刻度：1000 / 1500ml 两档，按杯内液面高度对齐；
+ *  - 杯壁冷凝水痕：零星的细小竖纹与几颗水珠，暗示是冰饮。
+ */
 function drawTumblerTexture(): HTMLCanvasElement {
   const W = 512;
   const H = 512;
   const [canvas, ctx] = makeCanvas(W, H);
-  ctx.clearRect(0, 0, W, H);
+  // 关键：贴图必须画成「完全不透明的白底」。
+  // Three.js 里 map 的 alpha 会乘到材质 opacity 上——旧版画布 alpha≈0.10，
+  // 材质 0.72×0.10≈0.07，外壳几乎完全隐形（截图实锤整杯读成橙色马克杯）。
+  // 透明度只交给材质 opacity 管，贴图只负责颜色与细节。
+  ctx.fillStyle = '#eef3f8';
+  ctx.fillRect(0, 0, W, H);
 
-  // 杯壁竖向高光：中间亮、两侧暗，塑料杯在灯下才有体积
+  // 竖向柔光带：窄、偏左（u≈0.34 左右），贴合左侧主光。
+  // 注意用「调色」方式叠加（alpha 只影响这一层与底色的混合，不是贴图 alpha）。
   const sheen = ctx.createLinearGradient(0, 0, W, 0);
-  sheen.addColorStop(0, 'rgba(255,255,255,0)');
-  sheen.addColorStop(0.32, 'rgba(255,255,255,0.32)');
-  sheen.addColorStop(0.5, 'rgba(255,255,255,0.55)');
-  sheen.addColorStop(0.68, 'rgba(255,255,255,0.32)');
+  sheen.addColorStop(0, 'rgba(238,243,248,0)');
+  sheen.addColorStop(0.22, 'rgba(255,255,255,0)');
+  sheen.addColorStop(0.31, 'rgba(255, 255, 255, 0.34)');
+  sheen.addColorStop(0.36, 'rgba(255, 255, 255, 0.46)');
+  sheen.addColorStop(0.41, 'rgba(255, 255, 255, 0.30)');
+  sheen.addColorStop(0.5, 'rgba(255, 255, 255, 0)');
+  sheen.addColorStop(0.78, 'rgba(255, 255, 255, 0)');
+  sheen.addColorStop(0.83, 'rgba(255, 255, 255, 0.14)');
+  sheen.addColorStop(0.87, 'rgba(255, 255, 255, 0)');
   sheen.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = sheen;
   ctx.fillRect(0, 0, W, H);
+  // 但上面的叠加仍带一点透明度——贴图是「画在底上」的，最后整张画布
+  // 已经在 #eef3f8 不透明白底上，叠加层的 alpha 只会与白底混色，alpha 通道
+  // 依然是 1。不会再把材质玩成隐形。
 
-  // 容量刻度：500 / 1000 / 1500ml，贴在杯身左下
-  ctx.strokeStyle = 'rgba(52, 78, 74, 0.55)';
-  ctx.fillStyle = 'rgba(52, 78, 74, 0.62)';
-  ctx.lineWidth = 3;
-  ctx.font = `600 22px ${SANS}`;
+  // 冷凝水痕：细竖纹 + 小水珠（只在中段，顶段留给空气）
+  const wrand = mulberry32(90_017);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < 18; i++) {
+    const x = 30 + wrand() * (W - 60);
+    const y0 = H * (0.30 + wrand() * 0.26);
+    const len = 10 + wrand() * 34;
+    ctx.beginPath();
+    ctx.moveTo(x, y0);
+    ctx.lineTo(x + (wrand() - 0.5) * 4, y0 + len);
+    ctx.stroke();
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < 22; i++) {
+      const x = 24 + wrand() * (W - 48);
+      const y = H * (0.30 + wrand() * 0.3);
+      const r = 1.4 + wrand() * 3.2;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.30)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x - r * 0.3, y - r * 0.35, r * 0.55, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.62)';
+      ctx.fill();
+    }
+  }
+
+  // 真实 1.5L 刻度：杯内液面在 1.32L，1500ml 标在线顶、1000ml 略靠下。
+  // 刻度线画短一点、字小一点，缩到首屏大小也不会像商标。
+  ctx.strokeStyle = 'rgba(46, 70, 68, 0.42)';
+  ctx.fillStyle = 'rgba(46, 70, 68, 0.50)';
+  ctx.lineWidth = 2.6;
+  ctx.font = `600 19px ${SANS}`;
   const marks: Array<[number, string]> = [
-    [0.62, '500'],
+    [0.30, '1500'], // 水位附近
     [0.46, '1000'],
-    [0.3, '1500ml'],
   ];
   marks.forEach(([y, label]) => {
     ctx.beginPath();
-    ctx.moveTo(48, H * y);
-    ctx.lineTo(104, H * y);
+    ctx.moveTo(46, H * y);
+    ctx.lineTo(92, H * y);
     ctx.stroke();
-    ctx.fillText(label, 114, H * y + 8);
+    ctx.fillText(`${label}ml`, 100, H * y + 7);
   });
   return canvas;
 }
@@ -2191,110 +2240,223 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   lid.add(lens);
 
   // ===================== 桌面道具：吨吨桶 =====================
-  // 程序员的 1.5L 大水壶：磨砂杯身 + 茶色饮料 + 冰块 + 弯吸管 + 提手。
+  // 程序员的 1.5L 大水壶（磨砂 PC 塑料）：杯身是「外壳 + 背壁 + 内胆」三层——
+  // 远看是半透塑料能透出里面茶色的饮料，近看杯壁又有一点磨砂的雾面与高光。
+  // 液面高度按真实 1.5L 桶对齐：约 78% 满，杯口留一圈空气层。
   const tumblerGroup = new THREE.Group();
-  tumblerGroup.position.set(-5.8, 0, 1.55);
+  tumblerGroup.position.set(-5.55, 0, 1.62);
   tumblerGroup.rotation.y = 0.35;
   scene.add(tumblerGroup);
 
-  const TB = { h: 0.84, rTop: 0.24, rBottom: 0.205 };
-  const tumblerBody = new THREE.Mesh(
-    new THREE.CylinderGeometry(TB.rTop, TB.rBottom, TB.h, 48, 1, true),
+  // 1.5L 吨吨桶的真实比例约 1:3（直径 9cm、高 27cm）：比旧版 0.84×0.48
+  // 更高更瘦，才不会被误认成一只大马克杯。
+  const TB = { h: 1.02, rTop: 0.19, rBottom: 0.175, fluid: 0.79 };
+
+  // 外层杯壁（正面）：半透磨砂壳。用 FrontSide 而不是 DoubleSide——双面会让
+  // 背壁内表面在杯身正后方的轮廓线过厚，远看像一圈毛边。
+  const tumblerSkin = new THREE.Mesh(
+    new THREE.CylinderGeometry(TB.rTop, TB.rBottom, TB.h, 56, 1, true),
     new THREE.MeshPhysicalMaterial({
       map: toTexture(drawTumblerTexture(), maxAniso),
-      color: 0xffffff,
-      roughness: 0.14,
-      metalness: 0,
+      color: 0xdfe7ef,       // 略灰的冷白：不被桌面暖光染粉
+      roughness: 0.24,
+      metalness: 0.02,
       transparent: true,
-      opacity: 0.56,
-      side: THREE.DoubleSide,
-      envMapIntensity: 1.2,
+      opacity: 0.28,         // 磨砂壳很「薄」：琥珀主色透出来
+      side: THREE.FrontSide,
+      envMapIntensity: 0.75,
       depthWrite: false,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.14,
+      clearcoat: 0.7,
+      clearcoatRoughness: 0.25,
     }),
   );
-  tumblerBody.position.y = TB.h / 2;
-  tumblerGroup.add(tumblerBody);
+  tumblerSkin.position.y = TB.h / 2;
+  tumblerSkin.renderOrder = 3;
+  tumblerGroup.add(tumblerSkin);
 
-  // 茶色饮料：比杯口低一截，杯壁透出来才有「吨吨桶」的体积
-  const tea = new THREE.Mesh(
-    new THREE.CylinderGeometry(TB.rTop * 0.86, TB.rBottom * 0.82, TB.h * 0.62, 40),
+  // 内后壁：BackSide 的一层微亮，把「杯子是圆的」还给侧面轮廓
+  const tumblerInnerWall = new THREE.Mesh(
+    new THREE.CylinderGeometry(TB.rTop - 0.008, TB.rBottom - 0.006, TB.h - 0.01, 48, 1, true),
     new THREE.MeshPhysicalMaterial({
-      color: 0xb4631f,
-      roughness: 0.12,
+      color: 0xeef4f9,
+      roughness: 0.6,
       metalness: 0,
       transparent: true,
-      opacity: 0.62,
-      clearcoat: 1,
-      clearcoatRoughness: 0.05,
+      opacity: 0.3,
+      side: THREE.BackSide,
+      depthWrite: false,
+      envMapIntensity: 0.5,
     }),
   );
-  tea.position.y = TB.h * 0.3 + 0.006;
-  tea.renderOrder = 1;
+  tumblerInnerWall.position.y = TB.h / 2;
+  tumblerInnerWall.renderOrder = 2;
+  tumblerGroup.add(tumblerInnerWall);
+
+  // 茶色饮料（实心内胆）：和杯身同轴的锥台，液面到 TB.fluid 高度。
+  // 旧版只填到 62% 且上下悬空，看起来像一截橘色柱子；这里从杯底一直填到液面，
+  // 有底、有顶、有沿杯壁的贴合，才像「真的装了饮料」。
+  // 液面半径必须按「杯内壁在液面高度处的半径」算——不能直接拿杯身锥度外推，
+  // 否则水面圆片会大出杯口一圈，看起来像浮在杯身之外（截图实锤）。
+  const fluidR = TB.rBottom + (TB.rTop - TB.rBottom) * (TB.fluid / TB.h) - 0.014;
+  const tea = new THREE.Mesh(
+    new THREE.CylinderGeometry(fluidR, TB.rBottom - 0.014, TB.fluid - 0.014, 48),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x94470e,      // 琥珀：底色与「冰红茶」实际颜色对齐
+      roughness: 0.34,
+      metalness: 0,
+      transparent: false,   // 实心：半透感交给外面那层磨砂壳来营造
+      // 不用 transmission：它在磨砂外壳后面会把颜色洗成粉白（截图实锤）。
+      // 加一点自发光：桌面 RGB 氛围光会把纯反照率染偏紫灰，自发光把饮料的
+      // 琥珀色「钉」住，不会被环境光洗成灰。
+      emissive: new THREE.Color(0x4f2208),
+      emissiveIntensity: 0.7,
+      clearcoat: 0.7,        // 液体表面的光泽：一道竖向柔高光
+      clearcoatRoughness: 0.18,
+      envMapIntensity: 1.1,  // 借环境光出「水润」反光，别是一块哑陶土
+    }),
+  );
+  tea.position.y = tea.geometry.parameters.height / 2 + 0.006;
+  tea.renderOrder = 2;
   tumblerGroup.add(tea);
+
+  // 液面：中心深、边缘一圈明亮油脂反光
   const teaSurface = new THREE.Mesh(
-    new THREE.CircleGeometry(TB.rTop * 0.8, 40),
-    new THREE.MeshPhysicalMaterial({ color: 0xc97a2e, roughness: 0.08, clearcoat: 1 }),
+    new THREE.CircleGeometry(fluidR - 0.002, 48),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x8a4410,
+      emissive: new THREE.Color(0x3a1605),
+      emissiveIntensity: 0.4,
+      roughness: 0.07,      // 水面很平：高光收成一颗小亮点
+      metalness: 0.0,
+      clearcoat: 1,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 1.0,
+    }),
   );
   teaSurface.rotation.x = -Math.PI / 2;
-  teaSurface.position.y = TB.h * 0.62 + 0.008;
-  teaSurface.renderOrder = 2;
+  teaSurface.position.y = TB.fluid + 0.004;
+  teaSurface.renderOrder = 3;
   tumblerGroup.add(teaSurface);
+  // 饮品圆柱顶面边缘的一圈亮线：真实液面贴着杯壁会有一条明亮月牙
+  const teaMeniscus = new THREE.Mesh(
+    new THREE.TorusGeometry(fluidR - 0.004, 0.005, 6, 48),
+    new THREE.MeshBasicMaterial({ color: 0xe0a063, transparent: true, opacity: 0.5, toneMapped: false }),
+  );
+  teaMeniscus.rotation.x = Math.PI / 2;
+  teaMeniscus.position.y = TB.fluid + 0.003;
+  teaMeniscus.renderOrder = 5;
+  tumblerGroup.add(teaMeniscus);
 
-  // 两块浮冰：半透明的立方体，斜着漂在饮料里
+  // 水面不起眼的暗环：贴着杯壁一圈，把液面和杯壁在视觉上「粘」起来
+  const teaEdge = new THREE.Mesh(
+    new THREE.RingGeometry(fluidR - 0.022, fluidR - 0.002, 48),
+    new THREE.MeshBasicMaterial({ color: 0xd98a3f, transparent: true, opacity: 0.36, toneMapped: false }),
+  );
+  teaEdge.rotation.x = -Math.PI / 2;
+  teaEdge.position.y = TB.fluid + 0.006;
+  teaEdge.renderOrder = 4;
+  tumblerGroup.add(teaEdge);
+
+  // 冰块：真冰不是方块——用圆角立方 + 低粗糙 + 高透，内部一颗小高光点
   const iceMat = new THREE.MeshPhysicalMaterial({
-    color: 0xeaf6f8,
-    roughness: 0.08,
+    color: 0xdceef8,
+    roughness: 0.06,
     metalness: 0,
     transparent: true,
-    opacity: 0.5,
+    opacity: 0.74,
     clearcoat: 1,
-    clearcoatRoughness: 0.05,
+    clearcoatRoughness: 0.02,
+    envMapIntensity: 2.2,   // 冰块主要靠环境反射出「透明晶体」的形状
   });
-  for (const [ix, iy, iz, rot] of [[0.06, 0.47, 0.03, 0.5], [-0.05, 0.44, -0.04, 1.1]] as const) {
-    const ice = new THREE.Mesh(new RoundedBoxGeometry(0.09, 0.09, 0.09, 2, 0.018), iceMat);
+  // 冰块：漂在液面上、露出一半——全浸在实心饮料里会被完全遮住。
+  const iceSpecs: Array<[number, number, number, number, number]> = [
+    [0.075, TB.fluid + 0.01, 0.02, 0.5, 0.1],
+    [-0.065, TB.fluid - 0.015, -0.05, 1.1, 0.095],
+    [0.03, TB.fluid - 0.1, 0.075, 0.3, 0.08],
+  ];
+  for (const [ix, iy, iz, rot, size] of iceSpecs) {
+    const ice = new THREE.Mesh(new RoundedBoxGeometry(size, size, size, 3, size * 0.2), iceMat);
     ice.position.set(ix, iy, iz);
     ice.rotation.set(rot, rot * 0.7, rot * 0.4);
-    ice.renderOrder = 2;
+    ice.renderOrder = 3;
     tumblerGroup.add(ice);
+    // 冰芯亮斑：一块极小的白色面片，模拟折射聚集的亮点
+    const glint = new THREE.Mesh(
+      new THREE.CircleGeometry(size * 0.18, 12),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, toneMapped: false }),
+    );
+    glint.position.set(ix - size * 0.18, iy + size * 0.1, iz + size * 0.32);
+    glint.renderOrder = 5;
+    tumblerGroup.add(glint);
   }
 
-  // 杯口的一圈玻璃唇：上段杯壁几乎透明，没有这道边，远看就像盖子悬空
+
+  // 杯口唇：外壁顶端一圈较实的磨砂「封口线」，把半透的杯身收住
   const mouthRim = new THREE.Mesh(
-    new THREE.TorusGeometry(TB.rTop, 0.013, 10, 48),
+    new THREE.TorusGeometry(TB.rTop - 0.001, 0.016, 12, 56),
     new THREE.MeshPhysicalMaterial({
-      color: 0xf4fbff,
-      roughness: 0.12,
+      color: 0xeef4f9,
+      roughness: 0.38,
+      metalness: 0.02,
+      clearcoat: 0.4,
+      clearcoatRoughness: 0.45,
       transparent: true,
-      opacity: 0.8,
-      clearcoat: 1,
+      opacity: 0.85,
     }),
   );
   mouthRim.rotation.x = Math.PI / 2;
   mouthRim.position.y = TB.h;
   tumblerGroup.add(mouthRim);
 
-  // 杯盖 + 杯沿 + 吸管孔
-  const lidMat = new THREE.MeshStandardMaterial({ color: 0xf1eadf, roughness: 0.48, metalness: 0.05 });
-  const tumblerLid = new THREE.Mesh(new THREE.CylinderGeometry(TB.rTop + 0.012, TB.rTop + 0.006, 0.06, 48), lidMat);
-  tumblerLid.position.y = TB.h + 0.03;
+  // 杯子内部：从顶口往下的一圈内壁（BackSide），让「开盖」后能看见杯里的
+  // 上段空气层与远处的后壁——没有它，杯口就像一只真空塑料袋的口子。
+  const cupInner = new THREE.Mesh(
+    new THREE.CylinderGeometry(TB.rTop - 0.017, TB.rTop - 0.017, TB.h - TB.fluid + 0.08, 44, 1, true),
+    new THREE.MeshStandardMaterial({
+      color: 0xe9eef4,
+      roughness: 0.62,
+      metalness: 0,
+      side: THREE.BackSide,
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+    }),
+  );
+  cupInner.position.y = TB.fluid + (TB.h - TB.fluid + 0.08) / 2 - 0.02;
+  cupInner.renderOrder = 2;
+  tumblerGroup.add(cupInner);
+
+  // 杯盖：磨砂白 PC 盖，比旧版更厚更「实」（真实密封盖是有重量感的）
+  const lidMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf4f0e8,
+    roughness: 0.5,
+    metalness: 0.03,
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.45,
+  });
+  const tumblerLid = new THREE.Mesh(new THREE.CylinderGeometry(TB.rTop + 0.012, TB.rTop + 0.004, 0.085, 56), lidMat);
+  tumblerLid.position.y = TB.h + 0.036;
   tumblerLid.castShadow = true;
   tumblerGroup.add(tumblerLid);
-  const lidRim = new THREE.Mesh(new THREE.TorusGeometry(TB.rTop - 0.012, 0.012, 10, 44), lidMat);
+  const lidTop = new THREE.Mesh(new THREE.CircleGeometry(TB.rTop + 0.012, 56), lidMat);
+  lidTop.rotation.x = -Math.PI / 2;
+  lidTop.position.y = TB.h + 0.0785;
+  tumblerGroup.add(lidTop);
+  const lidRim = new THREE.Mesh(new THREE.TorusGeometry(TB.rTop + 0.004, 0.014, 12, 52), lidMat);
   lidRim.rotation.x = Math.PI / 2;
-  lidRim.position.y = TB.h + 0.048;
+  lidRim.position.y = TB.h + 0.074;
   tumblerGroup.add(lidRim);
+  // 盖沿的软胶密封圈：一圈深灰，压在外壁与盖之间
   const gasket = new THREE.Mesh(
-    new THREE.TorusGeometry(TB.rTop + 0.008, 0.008, 8, 48),
-    new THREE.MeshStandardMaterial({ color: 0x5f5a52, roughness: 0.7 }),
+    new THREE.TorusGeometry(TB.rTop + 0.006, 0.011, 10, 52),
+    new THREE.MeshStandardMaterial({ color: 0x4e4a44, roughness: 0.82, metalness: 0.02 }),
   );
   gasket.rotation.x = Math.PI / 2;
   gasket.position.y = TB.h + 0.002;
   tumblerGroup.add(gasket);
   const glassBase = new THREE.Mesh(
     new THREE.TorusGeometry(TB.rBottom - 0.004, 0.012, 8, 40),
-    new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.1, transparent: true, opacity: 0.65 }),
+    new THREE.MeshPhysicalMaterial({ color: 0xeef4f9, roughness: 0.34, transparent: true, opacity: 0.7 }),
   );
   glassBase.rotation.x = Math.PI / 2;
   glassBase.position.y = 0.012;
@@ -2308,14 +2470,28 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   tumblerGroup.add(grommet);
 
   // 提手：半圆环挂在杯身左侧，两端端点正落在杯壁上（埋进去而不是悬着）
-  const handle = new THREE.Mesh(
-    new THREE.TorusGeometry(0.16, 0.03, 12, 36, Math.PI),
-    new THREE.MeshStandardMaterial({ color: 0x5d5249, roughness: 0.55, metalness: 0.12 }),
-  );
-  handle.position.set(-(TB.rTop + TB.rBottom) / 2 + 0.015, TB.h * 0.46, 0);
+  const handleMat = new THREE.MeshPhysicalMaterial({
+    color: 0x3f3a34,      // 深灰塑料，比旧版的咖啡棕更接近真实水壶手柄
+    roughness: 0.42,
+    metalness: 0.06,
+    clearcoat: 0.4,
+    clearcoatRoughness: 0.35,
+  });
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.026, 14, 40, Math.PI), handleMat);
+  handle.position.set(-(TB.rTop + TB.rBottom) / 2 + 0.018, TB.h * 0.42, 0);
   handle.rotation.z = Math.PI / 2;
   handle.castShadow = true;
   tumblerGroup.add(handle);
+  // 手柄与杯壁的接合处：两个小垫圈，把「悬空的半环」变成「装上去的手柄」
+  for (const hy of [TB.h * 0.42 + 0.155, TB.h * 0.42 - 0.155]) {
+    const mount = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.036, 0.036, 0.024, 16),
+      handleMat,
+    );
+    mount.rotation.z = Math.PI / 2;
+    mount.position.set(-(TB.rTop + TB.rBottom) / 2 + 0.006, hy, 0);
+    tumblerGroup.add(mount);
+  }
 
   // 弯吸管：从杯底穿出杯盖，向前弯一下，条纹纹理沿管身重复
   const strawTex = toTexture(drawStrawTexture(), maxAniso);
@@ -2323,15 +2499,21 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
   strawTex.wrapT = THREE.RepeatWrapping;
   strawTex.repeat.set(14, 1);
   const strawCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.05, TB.h * 0.5, 0),
-    new THREE.Vector3(0.05, TB.h * 0.78, 0),
-    new THREE.Vector3(0.05, TB.h + 0.1, 0),
-    new THREE.Vector3(0.09, TB.h + 0.22, 0.02),
-    new THREE.Vector3(0.18, TB.h + 0.26, 0.03),
+    new THREE.Vector3(0.05, TB.fluid - 0.16, 0),   // 插在饮料里
+    new THREE.Vector3(0.05, TB.fluid + 0.06, 0),
+    new THREE.Vector3(0.05, TB.h + 0.11, 0),        // 穿出杯盖孔
+    new THREE.Vector3(0.085, TB.h + 0.225, 0.022),  // 顶部向前弯
+    new THREE.Vector3(0.17, TB.h + 0.27, 0.032),
   ]);
   const straw = new THREE.Mesh(
-    new THREE.TubeGeometry(strawCurve, 24, 0.021, 8, false),
-    new THREE.MeshStandardMaterial({ map: strawTex, roughness: 0.42 }),
+    new THREE.TubeGeometry(strawCurve, 28, 0.02, 12, false),
+    new THREE.MeshPhysicalMaterial({
+      map: strawTex,
+      roughness: 0.34,
+      metalness: 0.02,
+      clearcoat: 0.5,
+      clearcoatRoughness: 0.3,
+    }),
   );
   straw.castShadow = true;
   tumblerGroup.add(straw);
