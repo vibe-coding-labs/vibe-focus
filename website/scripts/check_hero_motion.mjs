@@ -110,7 +110,15 @@ const notes = [];
     // 桌面只留程序员真正会放的东西（杯子 / 本子 / 绿植），别再摆装饰小物。
     [/\bconst tumblerGroup\b/, '桌面吨吨桶（大水壶）'],
     [/\bconst plant\b/, '桌面绿植'],
+    // 2026-12-24：页面字幕必须跟场景同一时间轴（阶段回调），不许写死两句话
+    [/export type HeroPhase/, '场景阶段类型（页面字幕与画面同拍）'],
+    [/onPhaseChange\?\s*\.\s*\(|options\.onPhaseChange/, '阶段变化回调'],
+    [/reportPhase\(phase, selectedTile\.spec\.seed\)/, 'renderAt 内播报阶段'],
   ];
+  // 字幕联动在组件层：场景播报阶段，组件按阶段换文案
+  if (!/PHASE_CAPTION/.test(host) || !/onPhaseChange/.test(host)) {
+    failures.push('HeroScene.tsx 没有按阶段切换字幕（字幕必须跟场景同一时间轴）');
+  }
   for (const [re, label] of required) {
     if (!re.test(scene)) failures.push(`heroScene.ts 缺少${label}`);
   }

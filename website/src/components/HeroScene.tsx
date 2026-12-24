@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { createHeroScene, type HeroSceneHandle } from '../three/heroScene';
+import React, { useEffect, useRef, useState } from 'react';
+import { createHeroScene, type HeroPhase, type HeroSceneHandle } from '../three/heroScene';
 
 /**
  * 首屏 3D 桌面演示：书桌 + MacBook + 两块 2×3 外接屏。
@@ -9,9 +9,39 @@ import { createHeroScene, type HeroSceneHandle } from '../three/heroScene';
  * 复用同一个 <canvas> 会让首次渲染的 WebGL 上下文在 dispose 后带着
  * 「已丢失」状态进入第二次初始化；每次挂载都换一块新画布最稳。
  */
+/** 每个阶段对应的字幕（与现场同一时间轴：阶段由场景回调直接播报）。 */
+const PHASE_CAPTION: Record<HeroPhase, React.ReactNode> = {
+  select: (
+    <>
+      <strong>选中副屏里的一格</strong>Claude 会话就在这扇窗
+    </>
+  ),
+  fly: (
+    <>
+      <strong>窗口离开副屏</strong>沿弧线滑向主屏，边飞边长大
+    </>
+  ),
+  landed: (
+    <>
+      <strong>落定 · 键盘跟着回放</strong>再按 ⌃Q，原路返回
+    </>
+  ),
+  back: (
+    <>
+      <strong>⌃Q 返回</strong>缩回原来那一格
+    </>
+  ),
+  idle: (
+    <>
+      <strong>一个循环结束</strong>副屏继续跑它们的会话
+    </>
+  ),
+};
+
 export function HeroScene() {
   const hostRef = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
+  const [phase, setPhase] = useState<HeroPhase>('select');
 
   useEffect(() => {
     const host = hostRef.current;
@@ -28,7 +58,10 @@ export function HeroScene() {
 
     let handle: HeroSceneHandle | null = null;
     try {
-      handle = createHeroScene(canvas);
+      handle = createHeroScene(canvas, {
+        // 字幕跟画面走同一个时间轴：阶段由场景在 renderAt 里播报
+        onPhaseChange: (next) => setPhase(next),
+      });
       handle.start();
       // 等第一帧真正画到画布上再淡入：初始化纹理/着色器期间浏览器会先
       // 显示一块空白画布（甚至占位图标），直接露出很突兀。
@@ -66,11 +99,11 @@ export function HeroScene() {
         )}
       </div>
       <div className="hero-scene-captions">
-        <span className="wf-caption">
-          <strong>Claude 完成响应</strong>窗口自己过来
+        <span className="wf-caption" key={`live-${phase}`}>
+          {PHASE_CAPTION[phase]}
         </span>
-        <span className="wf-caption">
-          <strong>再按 ⌃Q</strong>精确回到原位
+        <span className="wf-caption" key="cycle">
+          <strong>11.6s 循环</strong>页面滚动到哪，它就在哪跑
         </span>
       </div>
     </div>

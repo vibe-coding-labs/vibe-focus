@@ -36,8 +36,17 @@ export const HERO_SCENE = {
   },
 } as const;
 
+/** 场景当前处在时间轴哪个阶段（用于页面字幕/提示与画面同拍）。 */
+export type HeroPhase = 'select' | 'fly' | 'landed' | 'back' | 'idle';
+
 export interface HeroSceneOptions {
   reducedMotion?: boolean;
+  /**
+   * 阶段变化回调：只在阶段切换时触发（不是每帧）。页面用它同步字幕，
+   * 「画面在做什么」与「文字在说什麼」必须由同一个时间轴推出，
+   * 否则字幕会与画面差半拍（与键盘高亮读 lastPaintProgress 同一个原则）。
+   */
+  onPhaseChange?: (phase: HeroPhase, detail: { windowID: number }) => void;
 }
 
 export interface HeroSceneHandle {
@@ -3229,6 +3238,14 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
     flyer.scale.set(sx, sy, 1);
   }
 
+  let lastReportedPhase: HeroPhase | null = null;
+
+  function reportPhase(phase: HeroPhase, windowID: number) {
+    if (phase === lastReportedPhase) return;
+    lastReportedPhase = phase;
+    options.onPhaseChange?.(phase, { windowID });
+  }
+
   function renderAt(time: number) {
     const { phases, cycle } = HERO_SCENE;
     const t = ((time % cycle) + cycle) % cycle;
@@ -3236,6 +3253,19 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
     const flyerFlying =
       (t >= phases.fly[0] && t < phases.fly[1]) || (t >= phases.back[0] && t < phases.back[1]);
     const landed = t >= phases.fly[1] && t < phases.back[0];
+
+    // 阶段播报（页面字幕与画面同源；只在切换时触发一次）
+    const phase: HeroPhase =
+      t < phases.fly[0]
+        ? 'select'
+        : t < phases.fly[1]
+          ? 'fly'
+          : t < phases.back[0]
+            ? 'landed'
+            : t < phases.back[1]
+              ? 'back'
+              : 'idle';
+    reportPhase(phase, selectedTile.spec.seed);
 
     // 选中格高亮
     const selecting = t < phases.fly[0];
@@ -3263,8 +3293,12 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
       cursor.quaternion.copy(restPose.quat);
       const click = phase > 0.8 ? Math.sin(((phase - 0.8) / 0.2) * Math.PI) : 0;
       cursor.scale.setScalar(1 - click * 0.18);
+      // 点下去那一下，窗口随点击「被按实」：轻微下沉 + 回弹，比纯呼吸更像
+      // 真的被选中了（旧版只有 scale 呼吸，点击反馈全靠光标缩小）。
+      selectedTile.group.position.z = click * 0.006;
     } else {
       selectedTile.group.scale.set(1, 1, 1);
+      selectedTile.group.position.z = 0;
       cursor.visible = false;
     }
 
@@ -3302,6 +3336,15 @@ export function createHeroScene(canvas: HTMLCanvasElement, options: HeroSceneOpt
       keycap.position.set(0, 3.92 - lift * 0.06, 1.62 - lift * 0.035);
       (keycap.material as THREE.MeshBasicMaterial).opacity =
         landed ? 1 : 1 - clamp01((t - phases.back[0]) / 0.25);
+    }
+
+    // Mac 屏幕下方的柔光：窗口落到屏幕上时屏幕本身亮起来，
+    // 桌面那片反射也跟着亮一档（不是「被挡住变暗」——真实 OLED 盖上去，
+    // 光会从窗口周围的缝隙漏出来，桌面反而更亮）。
+    {
+      const glowMat = macGlow.material as THREE.MeshBasicMaterial;
+      const target = landed ? 0.52 : flyerFlying ? 0.30 : 0.42;
+      glowMat.opacity = lerp(glowMat.opacity, target, 0.16);
     }
 
     // 平铺窗口：日志匀速向上滚动 + working 状态点呼吸（方向见 logScrollOffset）

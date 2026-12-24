@@ -604,7 +604,7 @@ function Automation() {
   );
 }
 
-function DemoVideo({ src }: { src: string }) {
+function DemoVideo({ src, poster }: { src: string; poster?: string }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const playing = useInViewportPlay(videoRef);
   return (
@@ -613,6 +613,9 @@ function DemoVideo({ src }: { src: string }) {
         ref={videoRef}
         className="demo-video"
         src={src}
+        // poster 是「还没开始播」时屏面上显示的那一帧：没有它，懒加载的
+        // 录屏在进视口前是一块纯黑屏，三块演示卡的「显示器」像没开机。
+        poster={poster}
         muted
         loop
         playsInline
@@ -631,6 +634,19 @@ function Demos() {
         <p className="section-lead">聚焦、恢复与权限诊断的真实录屏，进入视口自动播放。</p>
       </div>
       <div className="demo-grid">
+        <div className="demo-card reveal is-wide">
+          <div className="demo-media">
+            <div className="demo-wide-frame">
+              <img
+                src={`${BASE}demos/hero-3d-demo.gif`}
+                alt="3D 桌面演示：副屏里的 Claude 终端窗口飞向 MacBook 并铺满，再按 ⌃Q 精确飞回原格"
+                loading="lazy"
+              />
+            </div>
+          </div>
+          <h3>窗口自己飞过来，再精确回去</h3>
+          <p>副屏平铺的 Claude 会话里点中一格，窗口推进到主屏放大铺满；按 ⌃Q 原路飞回那一格。</p>
+        </div>
         <div className="demo-card reveal">
           <div className="demo-media">
             <MonitorFrame brand="Vibe Focus">
@@ -642,14 +658,20 @@ function Demos() {
         </div>
         <div className="demo-card reveal" style={{ '--delay': '0.05s' } as React.CSSProperties}>
           <div className="demo-media">
-            <DemoVideo src={`${BASE}demos/restore-original-layout.mp4`} />
+            <DemoVideo
+              src={`${BASE}demos/restore-original-layout.mp4`}
+              poster={`${BASE}demos/restore-original-layout.poster.png`}
+            />
           </div>
           <h3>再次触发，恢复原布局</h3>
           <p>窗口回到原位置与尺寸，桌面回到你摆好的样子。</p>
         </div>
         <div className="demo-card reveal" style={{ '--delay': '0.1s' } as React.CSSProperties}>
           <div className="demo-media">
-            <DemoVideo src={`${BASE}demos/permissions-diagnostics.mp4`} />
+            <DemoVideo
+              src={`${BASE}demos/permissions-diagnostics.mp4`}
+              poster={`${BASE}demos/permissions-diagnostics.poster.png`}
+            />
           </div>
           <h3>权限与状态诊断</h3>
           <p>辅助功能授权、登录项、快捷键状态一站检查。</p>

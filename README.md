@@ -22,7 +22,11 @@
 </p>
 
 <p align="center">
-  <img src="website/public/demos/focus-to-main-display.gif" width="680" alt="Pressing Control-Q moves the active window to the main display and fills it">
+  <img src="website/public/demos/hero-3d-demo.gif" width="720" alt="3D desk demo: a Claude terminal tile flies from the side monitor onto the MacBook and fills it, then Control-Q sends it back to its exact tile">
+</p>
+
+<p align="center">
+  <img src="website/public/demos/focus-to-main-display.gif" width="640" alt="Pressing Control-Q moves the active window to the main display and fills it">
 </p>
 
 Vibe Focus is a lightweight macOS menu bar app that makes windows come to **you** instead of the other way around.

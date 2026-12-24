@@ -22,7 +22,11 @@
 </p>
 
 <p align="center">
-  <img src="website/public/demos/focus-to-main-display.gif" width="680" alt="按下 Control-Q 把当前窗口移动到主屏并铺满">
+  <img src="website/public/demos/hero-3d-demo.gif" width="720" alt="3D 桌面演示：副屏里的 Claude 终端窗口飞向 MacBook 并铺满，再按 Control-Q 精确飞回原格">
+</p>
+
+<p align="center">
+  <img src="website/public/demos/focus-to-main-display.gif" width="640" alt="按下 Control-Q 把当前窗口移动到主屏并铺满">
 </p>
 
 Vibe Focus 是一个轻量的 macOS 菜单栏应用：**让窗口主动来找你**，而不是你反复去找窗口。
