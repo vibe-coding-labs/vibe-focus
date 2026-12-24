@@ -25,10 +25,6 @@
   <img src="website/public/demos/hero-3d-demo.gif" width="720" alt="3D 桌面演示：副屏里的 Claude 终端窗口飞向 MacBook 并铺满，再按 Control-Q 精确飞回原格">
 </p>
 
-<p align="center">
-  <img src="website/public/demos/focus-to-main-display.gif" width="640" alt="按下 Control-Q 把当前窗口移动到主屏并铺满">
-</p>
-
 Vibe Focus 是一个轻量的 macOS 菜单栏应用：**让窗口主动来找你**，而不是你反复去找窗口。
 
 按一次快捷键，当前窗口会移动到主屏并铺满可见区域；再按一次，精确恢复原来的位置、尺寸，以及（安装 yabai 时）原来的工作区。除了手动快捷键，Vibe Focus 还能监听 Claude Code / Codex 会话，在 AI 完成响应的瞬间把对应终端窗口拉到主屏——不用再扭头确认 AI 是否已经做完。

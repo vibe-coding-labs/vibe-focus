@@ -25,10 +25,6 @@
   <img src="website/public/demos/hero-3d-demo.gif" width="720" alt="3D desk demo: a Claude terminal tile flies from the side monitor onto the MacBook and fills it, then Control-Q sends it back to its exact tile">
 </p>
 
-<p align="center">
-  <img src="website/public/demos/focus-to-main-display.gif" width="640" alt="Pressing Control-Q moves the active window to the main display and fills it">
-</p>
-
 Vibe Focus is a lightweight macOS menu bar app that makes windows come to **you** instead of the other way around.
 
 One hotkey moves the active window to the main display and fills the visible area; pressing it again restores the exact original position, size, and (with yabai) workspace. Beyond the manual shortcut, Vibe Focus can watch your Claude Code / Codex sessions and pull the matching terminal window forward the moment a response finishes — so you stop turning your head to check whether the AI is done.
