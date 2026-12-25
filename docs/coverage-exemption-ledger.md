@@ -2571,7 +2571,7 @@ LANSettingsView/C6、SARecoveryAdmin/C3、SessionStart/C5+C7 等）与第 33 轮
 ## 2026-12-25 覆盖率收口第四十二轮（CI 口径对齐 + 新功能未覆盖行补测）
 
 > 背景：main 自上次覆盖率基线（run `47181661269`，2026-12-04，`7cecd3c`）后又合入
-> B383 列表续接、B384 主题、B385 版式样式、B386 网站/README 等 68 个提交。
+> B383 列表续接、B384 主题、B385 版式样式与网站/README 等 68 个提交。
 > 本轮（T1/T2/T3）用 `gh workflow run coverage-verify.yml --ref main` 重新采集
 > （run `51839382182`，artifact 17869209287，2026-12-25），并按未覆盖行清单补测
 > 新功能的安全可测臂。
@@ -2580,7 +2580,7 @@ LANSettingsView/C6、SARecoveryAdmin/C3、SessionStart/C5+C7 等）与第 33 轮
 
 - Sources 246 个文件，行 **31391/34277 = 91.58%**，函数 **4135/4993 = 82.82%**，
   0 个零覆盖文件；未覆盖 **2886 行 / 122 文件**。
-- 相对第 41 轮 CI 口径（92.22%，`7cecd3c`）：分母 +1694 行（B383~B386 新代码）、
+- 相对第 41 轮 CI 口径（92.22%，`7cecd3c`）：分母 +1694 行（B383~B385 新代码）、
   分子 +1344 行，覆盖率 −0.64pp——**分母涨得比分子快**是新增功能代码（主题/样式
   /AgentCLI/设置页）多为 AppKit 渲染树或需真机交互的臂所致。
 - Top 未覆盖文件（`scripts/missed_lines.py coverage.lcov --root .`）：
