@@ -3,6 +3,7 @@
 /tmp/
 
 # Build artifacts
+.build-linux-pure/
 dist/VibeFocus.app/
 dist/*.zip
 

@@ -1,0 +1,46 @@
+# 本机 Linux Swift 可独立编译的纯 Foundation 源文件清单（T1，2026-12-25）。
+# 选择标准：不 import AppKit/SwiftUI/Cocoa/Carbon/CoreGraphics/ApplicationServices/
+# Darwin，不 import VibeFocusKit/GCDWebServer，且只通过 Support.swift 的 log()/
+# elapsedMilliseconds() 轻量符号与其它模块耦合（由 Tests/Linux/LogStub.swift 提供桩）。
+# 新增文件若满足上述条件且纳入本清单，脚本会随主工程直接编译并运行 Tests/Linux 断言。
+# 清单里的文件不存在时脚本会报错（改名后必须同步更新，避免静默漏测）。
+Sources/Api/AgentOnboarding.swift
+Sources/Api/AgentWriteRateLimiter.swift
+Sources/Api/MCPProtocol.swift
+Sources/Api/MCPRegistration.swift
+Sources/App/AppIdentity.swift
+Sources/App/AppVersion.swift
+Sources/App/SoundPlayGate.swift
+Sources/App/TranscriptTail.swift
+Sources/App/VoiceAnnouncementPreferences.swift
+Sources/Bubble/BubbleListContinuationPlan.swift
+Sources/Bubble/InputBubbleDraftStore.swift
+Sources/Hook/ClaudeHookModels.swift
+Sources/Hook/ClaudeHookPreferences.swift
+Sources/Hook/HookSettingsComposition.swift
+Sources/Hook/UPSRateLimiter.swift
+Sources/Overlay/OverlayRefreshPolicy.swift
+Sources/Overlay/ScreenHotplugGuard.swift
+Sources/Overlay/SpaceSnapshot.swift
+Sources/SessionRestore/SSHCommandParser.swift
+Sources/Settings/MinimapRefreshPolicy.swift
+Sources/Space/YabaiClient.swift
+Sources/Space/YabaiErrorClassifier.swift
+Sources/Support/AtomicBoundsChannel.swift
+Sources/Support/AXSelfHeal.swift
+Sources/Support/BuildCapabilities.swift
+Sources/Support/ConditionPolling.swift
+Sources/Support/CrashContextRecorder+IO.swift
+Sources/Support/CrashContextRecorder.swift
+Sources/Support/DiagnosticPath.swift
+Sources/Support/MoveCooldownRegistry.swift
+Sources/Support/MoveRollbackPlan.swift
+Sources/Support/PerfMonitorLogic.swift
+Sources/Support/RestoreInFlightRegistry.swift
+Sources/Support/VibeFocusConstants.swift
+Sources/Support/WindowSettle.swift
+Sources/Support/WindowWorkExecutor.swift
+Sources/Support/YabaiEnvironmentProbe.swift
+Sources/TerminalGrid/TerminalSelectionResolver.swift
+Sources/TitleEditor/TitleEditorPreferences.swift
+Sources/Support/YabaiAnimationGuard.swift

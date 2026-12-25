@@ -1,0 +1,33 @@
+import Foundation
+
+// Tests/Linux/LogStub.swift — 本机 Linux 纯逻辑直测通道的最小日志桩。
+// 真身 Support.swift 依赖 AppKit/Carbon/Darwin（Linux 不可编译）；纯逻辑文件里
+// 的 log()/elapsedMilliseconds() 调用只用于结构化日志，测试通道里静默即可。
+
+enum LogLevel: String {
+    case debug = "DEBUG"
+    case info = "INFO"
+    case warn = "WARN"
+    case error = "ERROR"
+}
+
+func log(_ message: String, level: LogLevel = .info, fields: [String: String] = [:]) {}
+
+func elapsedMilliseconds(since startAt: Date) -> Int {
+    Int(Date().timeIntervalSince(startAt) * 1000)
+}
+
+// YabaiAnimationGuard.swift 里的生产单例 `YabaiAnimationGuard.shared` 引用
+// SpaceController.shared.locateYabai()/runYabai(...)；真身依赖 AppKit/Yabai 全链
+// （Linux 不可编译）。纯逻辑集里只需让该单例的静态初始化能过类型检查——这里
+// 提供只返回 nil 的最小桩（测试通道只测 YabaiAnimationConfig 纯判定与注入式
+// YabaiAnimationGuard，不碰 shared 的真实发令）。
+final class SpaceController {
+    static let shared = SpaceController()
+    func locateYabai() -> String? { nil }
+    nonisolated func runYabai(
+        arguments: [String],
+        operation: String? = nil,
+        operationID: String? = nil
+    ) -> YabaiClient.YabaiResult? { nil }
+}
