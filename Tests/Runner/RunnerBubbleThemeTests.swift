@@ -53,6 +53,28 @@ extension RunnerHarness {
             check("themeColor: withAlpha 只换透明度",
                   ThemeHexColor.parse("#E64A33")!.withAlpha(0x80)
                   == ThemeHexColor(red: 0xE6, green: 0x4A, blue: 0x33, alpha: 0x80))
+            // T3 未覆盖行补齐（2026-12-25）：ThemeColorPair.both / BubbleButtonStyle.label /
+            // BubbleThemeDocument + ThemeColorDocument Codable 往返 / dark 非法告警。
+            let both = ThemeColorPair.both(ThemeHexColor.parse("#123456")!)
+            check("themeColor: both 亮暗同色",
+                  both.light == both.dark && both.light.hexString == "#123456")
+            check("themeColor: BubbleButtonStyle 四态标签齐备",
+                  BubbleButtonStyle.allCases.map(\.label) == ["渐变胶囊", "实心圆角", "描边", "方角"])
+            var roundDoc = BubbleThemeDocument()
+            roundDoc.id = "rt"; roundDoc.name = "往返"; roundDoc.summary = "s"; roundDoc.parent = "cream"
+            roundDoc.background = ThemeColorDocument(light: "#112233", dark: "#445566")
+            roundDoc.backgroundAlpha = 0.9; roundDoc.cornerRadius = 12; roundDoc.buttonStyle = "outline"
+            roundDoc.font = ThemeFontDocument(family: "Menlo", size: 12.5, weight: 500)
+            let roundData = try? JSONEncoder().encode(roundDoc)
+            let roundBack = roundData.flatMap { try? JSONDecoder().decode(BubbleThemeDocument.self, from: $0) }
+            check("themeDoc: encode→decode 往返逐字段一致", roundBack == roundDoc)
+            let singleData = try? JSONEncoder().encode(ThemeColorDocument(light: "#AABBCC", dark: "#AABBCC"))
+            check("themeDoc: 亮暗同色单值编码为字符串",
+                  singleData.flatMap { String(data: $0, encoding: .utf8) }?.contains("\"#AABBCC\"") == true)
+            let pairData = try? JSONEncoder().encode(ThemeColorDocument(light: "#AABBCC", dark: "#112233"))
+            check("themeDoc: 亮暗异色编码为对象",
+                  pairData.flatMap { try? JSONDecoder().decode(ThemeColorDocument.self, from: $0) }
+                  == ThemeColorDocument(light: "#AABBCC", dark: "#112233"))
         }
 
         // ===== B. 主题解析器（纯合并，不碰文件） =====
@@ -90,6 +112,18 @@ extension RunnerHarness {
             check("themeResolve: 非法亮色回落 parent 亮槽", bad.text.light == parent.text.light)
             check("themeResolve: 非法亮色记告警且暗槽不误伤",
                   w3.contains(where: { $0.contains("text.light") }) && bad.text.dark == parent.text.dark)
+
+            // T3 未覆盖行：dark 槽单独非法也要告警回落（此前只测了 light 槽）
+            var darkBad = BubbleThemeDocument()
+            darkBad.hint = ThemeColorDocument(light: "#123456", dark: "not-a-color")
+            var wDark: [String] = []
+            let darkResolved = InputBubbleThemeResolver.merge(
+                document: darkBad, parent: parent, id: "darkbad", warnings: &wDark)
+            check("themeResolve: dark 槽非法回落 parent 并告警",
+                  darkResolved.hint.dark == parent.hint.dark
+                  && wDark.contains { $0.contains("hint.dark") })
+            check("themeResolve: dark 非法时 light 仍生效",
+                  darkResolved.hint.light == ThemeHexColor.parse("#123456"))
 
             // 越界夹取
             var clampDoc = BubbleThemeDocument()
@@ -237,6 +271,24 @@ extension RunnerHarness {
             check("themeFile: parent 不存在回落 cream",
                   orphanThemes["lost"]?.baseID == "cream")
             check("themeFile: parent 缺失记告警", orphanWarnings.contains { $0.contains("不存在") })
+
+            // T3 未覆盖行补齐（2026-12-25）：
+            // ① 用户主题缺 parent → 默认 cream（不走 builtin 分支）
+            let noParent = ##"[{"id":"no-parent","accent":"#010203"}]"##
+            let (noParentThemes, _) = InputBubbleThemeCatalog.parseUserThemes(data: Data(noParent.utf8))
+            check("themeFile: 缺 parent 默认继承 cream",
+                  noParentThemes["no-parent"]?.baseID == "cream"
+                  && noParentThemes["no-parent"]?.accent.light == ThemeHexColor.parse("#010203"))
+            // ② 顶层是合法 JSON 但不是数组/对象（JSONSerialization 不含 fragments 时
+            // 解析顶层标量失败 → 也会落到「非合法 JSON」告警；这里只锁定不崩+空集+告警）。
+            let (scalarTop, scalarWarnings) = InputBubbleThemeCatalog.parseUserThemes(data: Data("42".utf8))
+            check("themeFile: 顶层标量 JSON → 空集 + 告警",
+                  scalarTop.isEmpty && !scalarWarnings.isEmpty)
+            // ③ 顶层是 JSON 对象但字段类型全错 → 单对象形态解码失败 → 顶层类型告警
+            let (badObjTop, badObjWarnings) = InputBubbleThemeCatalog.parseUserThemes(
+                data: Data(#"{"id":42}"#.utf8))
+            check("themeFile: 顶层对象解码失败 → 空集 + 顶层类型告警",
+                  badObjTop.isEmpty && badObjWarnings.contains { $0.contains("顶层必须是数组或对象") })
         }
 
         // ===== E. 用户主题 IO 壳 + 生效主题兜底 =====
@@ -334,6 +386,19 @@ extension RunnerHarness {
 
         // ===== G. 外观策略 =====
         do {
+            // T3 未覆盖行：forcedDarkAppearance 镜像偏好（system→nil / dark→true）
+            let savedOverride = InputBubblePreferences.appearanceOverride
+            defer { InputBubblePreferences.appearanceOverride = savedOverride }
+            InputBubblePreferences.appearanceOverride = .system
+            check("themeAppearance: forcedDarkAppearance system → nil",
+                  InputBubbleThemeCatalog.forcedDarkAppearance == nil)
+            InputBubblePreferences.appearanceOverride = .dark
+            check("themeAppearance: forcedDarkAppearance dark → true",
+                  InputBubbleThemeCatalog.forcedDarkAppearance == true)
+            InputBubblePreferences.appearanceOverride = .light
+            check("themeAppearance: forcedDarkAppearance light → false",
+                  InputBubbleThemeCatalog.forcedDarkAppearance == false)
+            InputBubblePreferences.appearanceOverride = savedOverride
             check("themeAppearance: system 不定暗色", ThemeAppearanceOverride.system.forcedDark() == nil)
             check("themeAppearance: light 强制非暗", ThemeAppearanceOverride.light.forcedDark() == false)
             check("themeAppearance: dark 强制暗", ThemeAppearanceOverride.dark.forcedDark() == true)
@@ -371,6 +436,19 @@ extension RunnerHarness {
             let submit = BubbleSubmitButton(frame: .zero)
             submit.applyTheme(terminalTheme)
             check("themeView: 提交钮主题刷入后离屏渲染", offscreenRender(submit, appearance: nil))
+            // T3 未覆盖行补齐（2026-12-25）：四种 buttonStyle 绘制分支全覆盖
+            // （solidRounded / outline / square 此前未走到）。
+            for (styleID, themeID) in [("solidRounded", "midnight"), ("outline", "paper"), ("square", "terminal")] {
+                var buttonDoc = BubbleThemeDocument()
+                buttonDoc.buttonStyle = styleID
+                var buttonWarnings: [String] = []
+                let custom = InputBubbleThemeResolver.merge(
+                    document: buttonDoc, parent: InputBubbleThemeCatalog.builtinsByID[themeID]!,
+                    id: "btn-\(styleID)", warnings: &buttonWarnings)
+                let btn = BubbleSubmitButton(frame: .zero)
+                btn.applyTheme(custom)
+                check("themeView: 提交钮 \(styleID) 形状离屏渲染", offscreenRender(btn, appearance: nil))
+            }
             let close = BubbleCloseButton(frame: .zero)
             close.applyTheme(darkTheme)
             check("themeView: 关闭钮主题刷入后离屏渲染", offscreenRender(close, appearance: nil))

@@ -2567,3 +2567,55 @@ Timer/不注册信号与 observer；`crashLoopSuppressed=true` 使补窗路径�
 LANSettingsView/C6、SARecoveryAdmin/C3、SessionStart/C5+C7 等）与第 33 轮
 归因清单逐项一致，无新增未归因行。本机口径的 ratchet 从第 42 轮起在同口径
 内执行。
+
+## 2026-12-25 覆盖率收口第四十二轮（CI 口径对齐 + 新功能未覆盖行补测）
+
+> 背景：main 自上次覆盖率基线（run `47181661269`，2026-12-04，`7cecd3c`）后又合入
+> B383 列表续接、B384 主题、B385 版式样式、B386 网站/README 等 68 个提交。
+> 本轮（T1/T2/T3）用 `gh workflow run coverage-verify.yml --ref main` 重新采集
+> （run `51839382182`，artifact 17869209287，2026-12-25），并按未覆盖行清单补测
+> 新功能的安全可测臂。
+
+### 最新 CI 水位（run `51839382182`，main@`5734aa4`）
+
+- Sources 246 个文件，行 **31391/34277 = 91.58%**，函数 **4135/4993 = 82.82%**，
+  0 个零覆盖文件；未覆盖 **2886 行 / 122 文件**。
+- 相对第 41 轮 CI 口径（92.22%，`7cecd3c`）：分母 +1694 行（B383~B386 新代码）、
+  分子 +1344 行，覆盖率 −0.64pp——**分母涨得比分子快**是新增功能代码（主题/样式
+  /AgentCLI/设置页）多为 AppKit 渲染树或需真机交互的臂所致。
+- Top 未覆盖文件（`scripts/missed_lines.py coverage.lcov --root .`）：
+  SettingsView+InputBubbleSection 138（C6 设置页渲染树 + 新样式预览行）、
+  AppDelegate.swift 133（C1 生命周期胶水）、CrashSignalHandler 104（C5 物理不可达）、
+  SettingsView+ClaudeHookSection 81（C6）、LANSettingsView 73（C6）、
+  SARecoveryAdmin 68（C3 提权）、AppDelegate+Menu 67（C1+C3）、
+  SettingsView+AgentAccessSection 67（C6）、AgentCLI 67（本地直读 `bubble theme/style list`
+  输出路径 + 经 App 转发类）、SettingsView+TerminalGridSection 62（C6）、
+  WindowManager+MoveWindow 62 / WindowManager 62 / WindowManager+Layout 49（B 态 E2E 通道）、
+  HotKeyManager 58（B-env HotKey E2E）、HookEventHandler+SessionStart 52（C7 生产禁写）、
+  ScreenIndexPreferences 49（C7 装机态三源偏好）、InputBubbleTheme 48 / InputBubbleController+Panel 46
+  / InputBubbleHistoryPanel 34（本轮新功能或门控渲染臂）。
+
+### 本轮可测面清账（T3，纯测试新增，零生产语义变更）
+
+| 文件（原 missed） | 本轮补测臂 | 备注 |
+|---|---|---|
+| `InputBubbleTheme.swift`（48） | `ThemeColorPair.both`、`BubbleButtonStyle.label` 四态、`BubbleThemeDocument`/`ThemeColorDocument` encode→decode 往返（亮暗同值单值编码）、dark 槽非法回落+告警 | 纯值模型/编解码 |
+| `InputBubbleThemeCatalog.swift`（9） | `forcedDarkAppearance` 镜像偏好三态、缺 parent 默认 cream、顶层标量/解码失败对象告警 | parseUserThemes 分支 |
+| `InputBubbleStyleCatalog.swift`（11） | 顶层标量/解码失败对象告警、坏条目跳过、环内告警、`reloadUserStyles(home:)` 文件 IO 读+写缓存、示例模板落盘 | IO 壳 + 解析分支 |
+| `MarkdownLiveRenderPlan.swift`（22） | `@MainActor` 现查 `baseFont`/`codeFont`/`baseAttributes`、`boldFont`/`italicFont` 命名字体 derive 分支与幂等 | 访问器与字体变体 |
+| `InputBubbleViews.swift`（17） | `shouldChangeText=false` 消费臂、`refreshTheme` 入口、`BubbleSubmitButton` 四种 `buttonStyle` 离屏绘制 | 视图边界（离屏） |
+| `AgentSettingsCatalog.swift`（2） | `bubble.appearance` 非法值拒绝 | validator → apply 拒绝臂 |
+
+> 其余未覆盖行维持既有归因：C1 生命周期（AppDelegate）、C2 模态告警、
+> C3 提权、C4 发声、C5 物理不可达、C6 渲染树绑定、C7 生产禁写/B-env 真机域，
+> 与台账第 41.5 轮逐文件归因一致，无新增未归因项。本轮新增断言均落在
+> `Tests/Runner/RunnerBubbleThemeTests.swift`、`RunnerBubbleStyleTests.swift`、
+> `RunnerBubbleCoverageSweepTests.swift`、`RunnerInputBubbleMarkdownTests.swift`、
+> `RunnerAgentSettingsWriteTests.swift`。
+
+### 测量说明
+
+- `scripts/missed_lines.py` 已新增（T1）：`python3 scripts/missed_lines.py coverage.lcov --root . --lines`
+  按文件输出未覆盖行号（与 `coverage_report.py` 同口径归一化，含 5 项单测）。
+- CI 口径新一轮水位留待下一次全量 coverage-verify 复核后再刷新本表；
+  本轮测试新增只应让上述文件的 missed 下降，不应影响分母。

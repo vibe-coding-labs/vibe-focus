@@ -448,6 +448,20 @@ extension RunnerHarness {
             check("listView: 空列表项回车退出列表", tv.insertListContinuationIfAppropriate())
             check("listView: 空列表项退化为空行且光标在行首",
                   tv.string == "" && tv.selectedRange() == NSRange(location: 0, length: 0))
+
+            // T3 未覆盖行补齐（2026-12-25）：delegate 拒绝编辑（shouldChangeText=false）
+            // → 已消费键位但不落编辑（返回 true、文本不变）。
+            final class RejectingDelegate: NSObject, NSTextViewDelegate {
+                func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange,
+                              replacementString: String?) -> Bool { false }
+            }
+            let rejectDelegate = RejectingDelegate()
+            tv.delegate = rejectDelegate
+            defer { tv.delegate = nil }
+            tv.string = "1. foo"
+            tv.setSelectedRange(NSRange(location: 6, length: 0))
+            check("listView: delegate 拒绝编辑 → 消费键位且文本不变",
+                  tv.insertListContinuationIfAppropriate() && tv.string == "1. foo")
         }
 
         // ===== K4. Markdown 视图：续接后的新行仍走实时渲染 =====
@@ -462,6 +476,10 @@ extension RunnerHarness {
             // bold=true；行内声明范围 (loc: 3, len: 5) 与认领序一致（run 51087090973）。
             check("listMd: 续接后实时渲染仍生效（首行粗体特征保留）",
                   hasTrait(font(at: md.textStorage ?? NSAttributedString(), 4), .bold))
+            // T3 未覆盖行：refreshTheme 入口（主题热切换后控制器调用）直接可调且不崩。
+            md.refreshTheme()
+            check("listMd: refreshTheme 后文本仍一致且渲染未崩",
+                  md.string == "1. **粗** 项\n2. ")
         }
 
         // ===== K5. 控制器键位臂：Enter 换行 → 续接；⇧Enter 委托 → 续接 =====

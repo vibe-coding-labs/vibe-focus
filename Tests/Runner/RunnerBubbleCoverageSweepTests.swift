@@ -346,5 +346,28 @@ extension RunnerHarness {
         resolvedHex(MarkdownLiveRenderPlan.dimColor, dark: true)
         resolvedHex(MarkdownLiveRenderPlan.codeBackgroundColor, dark: false)
         check("sweep: 渲染色板双外观解析", true)
+        // T3 未覆盖行补齐（2026-12-25）：@MainActor 现查访问器（真实生效主题路径）
+        // 与 ThemeContext 显式版并存；baseAttributes 基样式双入口。
+        let liveBase = MarkdownLiveRenderPlan.baseFont
+        let liveCode = MarkdownLiveRenderPlan.codeFont
+        let liveAttrs = MarkdownLiveRenderPlan.baseAttributes()
+        check("sweep: @MainActor baseFont/codeFont/baseAttributes 现查可用",
+              liveBase.pointSize > 0 && liveCode.familyName == "Menlo"
+              && liveAttrs[.font] != nil && liveAttrs[.foregroundColor] != nil)
+        // boldFont / italicFont：命名字体走 derive 分支；已带特征原样返回；
+        // 系统 UI 字体走系统变体（分流兜底）。
+        let namedFont = NSFont(name: "Menlo", size: 13) ?? NSFont.systemFont(ofSize: 13)
+        let boldNamed = MarkdownLiveRenderPlan.boldFont(of: namedFont)
+        let italicNamed = MarkdownLiveRenderPlan.italicFont(of: namedFont)
+        check("sweep: boldFont 命名字体保家族且带 bold",
+              boldNamed.fontDescriptor.symbolicTraits.contains(.bold)
+              && boldNamed.pointSize == namedFont.pointSize)
+        check("sweep: italicFont 命名字体带 italic",
+              italicNamed.fontDescriptor.symbolicTraits.contains(.italic)
+              && italicNamed.pointSize == namedFont.pointSize)
+        // 已带特征原样返回（幂等）
+        check("sweep: boldFont/italicFont 幂等",
+              MarkdownLiveRenderPlan.boldFont(of: boldNamed) == boldNamed
+              && MarkdownLiveRenderPlan.italicFont(of: italicNamed) == italicNamed)
     }
 }

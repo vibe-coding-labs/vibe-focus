@@ -220,6 +220,48 @@ extension RunnerHarness {
                   dup.styles.count == 1 && dup.styles["dup"]?.barHeight == 32
                   && dup.warnings.contains { $0.contains("重复") }
                   && dup.warnings.contains { $0.contains("缺少 id") })
+            // T3 未覆盖行补齐（2026-12-25）：顶层非数组/对象/坏条目/IO 读路径。
+            // （顶层标量如 "42" 在 JSONSerialization 默认选项下解析失败 → 走
+            // 「不是合法 JSON」告警；真正的「顶层必须是数组或对象」要对象/数组
+            // 形态解码失败才命中，如 {"id":42} 字段类型错。）
+            let (scalarStyles, scalarWarnings) = InputBubbleStyleCatalog.parseUserStyles(data: Data("42".utf8))
+            check("styleParse: 顶层标量 → 空集 + 告警",
+                  scalarStyles.isEmpty && !scalarWarnings.isEmpty)
+            let (badObjStyles, badObjWarnings) = InputBubbleStyleCatalog.parseUserStyles(
+                data: Data(#"{"id":42}"#.utf8))
+            check("styleParse: 顶层对象解码失败 → 空集 + 顶层类型告警",
+                  badObjStyles.isEmpty && badObjWarnings.contains { $0.contains("顶层必须是数组或对象") })
+            let badEntry = InputBubbleStyleCatalog.parseUserStyles(
+                data: Data(#"[{"id":"ok","barHeight":22}, 7]"#.utf8))
+            check("styleParse: 坏条目跳过保留好条目并告警",
+                  badEntry.styles["ok"]?.barHeight == 22
+                  && badEntry.warnings.contains { $0.contains("无法解析的条目") })
+            // 解析中断：pending 剩余（成环的环内成员全部解析失败后进入中断告警）
+            let cycleOnly = InputBubbleStyleCatalog.parseUserStyles(data: Data("""
+            [{"id":"x","parent":"y"},{"id":"y","parent":"x"}]
+            """.utf8))
+            check("styleParse: 环内成员告警（成环/中断）",
+                  cycleOnly.warnings.contains { $0.contains("成环") || $0.contains("解析中断") })
+
+            // IO 读路径：reloadUserStyles(home:) 从文件读并写缓存 + userStyles/userStyleWarnings
+            let isoHome = NSTemporaryDirectory() + "vf-style-io-\(UUID().uuidString)"
+            try? FileManager.default.createDirectory(atPath: isoHome + "/.vibefocus", withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(atPath: isoHome) }
+            try? "{\"styles\":[{\"id\":\"io-style\",\"parent\":\"standard\",\"barHeight\":30}]}"
+                .write(toFile: isoHome + "/.vibefocus/bubble-styles.json", atomically: true, encoding: .utf8)
+            let savedHomeOverride = InputBubbleStyleFiles.homeOverride
+            defer {
+                InputBubbleStyleFiles.homeOverride = savedHomeOverride
+                _ = InputBubbleStyleCatalog.reloadUserStyles(
+                    home: NSTemporaryDirectory() + "vf-style-io-clean-\(UUID().uuidString)")
+            }
+            let ioWarnings = InputBubbleStyleCatalog.reloadUserStyles(home: isoHome)
+            check("styleIO: reloadUserStyles 读入文件并更新缓存",
+                  ioWarnings.isEmpty
+                  && InputBubbleStyleCatalog.userStyles["io-style"]?.barHeight == 30
+                  && InputBubbleStyleCatalog.userStyleWarnings.isEmpty)
+            check("styleIO: 文件存在时落盘示例模板",
+                  FileManager.default.fileExists(atPath: isoHome + "/.vibefocus/bubble-styles.example.json"))
         }
 
         // ===== G. 生效样式查询 =====

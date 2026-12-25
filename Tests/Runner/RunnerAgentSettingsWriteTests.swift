@@ -112,6 +112,10 @@ extension RunnerHarness {
                   InputBubblePreferences.appearanceOverride == .dark)
             check("catalog: bubble.theme 未知 id 拒绝",
                   AgentSettingsCatalog.apply(key: "bubble.theme", raw: "no-such-theme") == "settings_value_invalid")
+            // T3 未覆盖行补齐（2026-12-25）：bubble.appearance 非法值拒绝
+            // （validator 的 option 列表本就会拦，但对应 apply 内分支此前未命中）。
+            check("catalog: bubble.appearance 非法值拒绝",
+                  AgentSettingsCatalog.apply(key: "bubble.appearance", raw: "bogus") == "settings_value_invalid")
             // 写前重读用户主题的时序：Agent 先写文件再设主题也能命中（隔离 home）
             let isolatedHome = NSTemporaryDirectory() + "vf-agent-theme-\(UUID().uuidString)"
             try? FileManager.default.createDirectory(atPath: isolatedHome + "/.vibefocus", withIntermediateDirectories: true)
