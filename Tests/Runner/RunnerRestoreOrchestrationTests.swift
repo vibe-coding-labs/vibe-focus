@@ -372,6 +372,17 @@ extension RunnerHarness {
         let outcome = ConditionPolling.waitUntil(intervalMs: 1, budgetMs: 1, condition: { polls += 1; return polls >= 2 })
         check("轮询: 默认 usleep 通道可用", outcome == .satisfied(checks: 2))
     }
+    do {
+        // T2 回归锁（2026-12-25）：intervalMs=0 此前让 nap=0 → waitedMs 永不推进
+        // 死循环；修复为按 1ms 节拍兜底推进。
+        var zeroNaps: [UInt32] = []
+        let zeroOutcome = ConditionPolling.waitUntil(intervalMs: 0, budgetMs: 10,
+                                                     sleep: { zeroNaps.append($0) },
+                                                     condition: { false })
+        check("轮询: intervalMs=0 按 1ms 节拍推进不卡死",
+              zeroOutcome == .exhausted && zeroNaps.count == 10
+              && zeroNaps.allSatisfy { $0 == 1 })
+    }
 
     // MARK: FrameConvergence.convergeFramePolling（帧写入轮询收敛，真实实现——水感优化）
 

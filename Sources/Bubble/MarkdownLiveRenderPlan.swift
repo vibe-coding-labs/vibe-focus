@@ -54,6 +54,20 @@ enum MarkdownLiveRenderPlan {
         return rest.isEmpty || rest.first == " " || rest.first == "\t" ? level : nil
     }
 
+    /// ATX 标题的「行首语法标记」utf16 长度：前导空白 + # 数 + 紧跟的一个空白。
+    /// 必须按实际内容计算——裸 `#`（行尾无空格、文末无换行）时只有 1，不能套
+    /// `level + 1`（否则 render 的 addAttribute 越界：macOS NSRangeException /
+    /// Linux SIGSEGV，2026-12-25 T2 复现）。
+    static func headingMarkerLength(ofLine line: String) -> Int {
+        guard let level = headingLevel(ofLine: line) else { return 0 }
+        let ns = line as NSString
+        let trimmed = line.drop { $0 == " " || $0 == "\t" }
+        let leading = ns.length - (trimmed as NSString).length
+        let rest = trimmed.dropFirst(level)
+        let hasSpace = rest.first == " " || rest.first == "\t"
+        return leading + level + (hasSpace ? 1 : 0)
+    }
+
     /// 围栏标记行：``` 开头（前导空白容忍；只认反引号围栏，~~~ 不支持——诚实窄域）。
     static func isFenceMarker(_ line: String) -> Bool {
         let trimmed = line.drop { $0 == " " || $0 == "\t" }
@@ -78,7 +92,9 @@ enum MarkdownLiveRenderPlan {
         return rest.dropFirst().hasPrefix(" ") ? leading + 2 : leading + 1
     }
 
-    /// 列表标记长度（- * + 或 1. / 1)，标记后须跟空白；返回 0 = 非列表行）。
+    /// 列表标记长度（- * + 或 1. / 1)，标记后须跟空白（空格或 tab）；返回 0 = 非列表行）。
+    /// 数字只认 ASCII 0-9（CommonMark 口径，且与 BubbleListContinuationPlan 的
+    /// Int(digits) 解析对齐——此前 isNumber 认全角数字但 Int() 解析失败，造成双口径漂移）。
     static func listItemMarkerLength(ofLine line: String) -> Int {
         var leading = 0
         for ch in line {
@@ -87,12 +103,14 @@ enum MarkdownLiveRenderPlan {
         let rest = line.dropFirst(leading)
         guard let first = rest.first else { return 0 }
         if first == "-" || first == "*" || first == "+" {
-            return rest.dropFirst().hasPrefix(" ") ? leading + 2 : 0
+            guard let blank = rest.dropFirst().first else { return 0 }
+            return (blank == " " || blank == "\t") ? leading + 2 : 0
         }
-        let digits = rest.prefix { $0.isNumber }
+        let digits = rest.prefix { $0 >= "0" && $0 <= "9" }
         if (1...9).contains(digits.count) {
             let after = rest.dropFirst(digits.count)
-            if let punct = after.first, punct == "." || punct == ")", after.dropFirst().hasPrefix(" ") {
+            if let punct = after.first, punct == "." || punct == ")",
+               let blank = after.dropFirst().first, blank == " " || blank == "\t" {
                 return leading + digits.count + 2
             }
         }
@@ -117,7 +135,7 @@ enum MarkdownLiveRenderPlan {
             } else if inFence {
                 append(.codeLine)
             } else if let level = headingLevel(ofLine: content) {
-                append(.heading(level: level), markerLength: level + 1)
+                append(.heading(level: level), markerLength: headingMarkerLength(ofLine: content))
             } else if quoteMarkerLength(ofLine: content) > 0 {
                 append(.quote, markerLength: quoteMarkerLength(ofLine: content))
             } else if isHorizontalRule(content) {
@@ -354,12 +372,15 @@ enum MarkdownLiveRenderPlan {
             case .listItem, .paragraph:
                 break  // 段落/列表行：只做标记弱化与行内认领，无块级属性
             }
-            // 块标记弱化（标题 # / 引用 > / 列表 -；围栏与分隔线整行已淡）
-            if block.markerLength > 0 {
+            // 块标记弱化（标题 # / 引用 > / 列表 -；围栏与分隔线整行已淡）。
+            // 长度按块实际范围钳制（防御：任何解析口径偏差都不得把 addAttribute
+            // 写成越界 range——越界会抛 NSRangeException / 段错误）。
+            let markerLength = min(max(block.markerLength, 0), block.range.length)
+            if markerLength > 0 {
                 out.addAttribute(
                     .foregroundColor,
                     value: dimTint(theme: ctx),
-                    range: NSRange(location: block.range.location, length: block.markerLength)
+                    range: NSRange(location: block.range.location, length: markerLength)
                 )
             }
             // 行内认领（围栏内代码行不做行内解析——代码里 * _ 是字面量）
@@ -369,8 +390,8 @@ enum MarkdownLiveRenderPlan {
             default:
                 break
             }
-            let contentBase = block.range.location + block.markerLength
-            let contentLength = block.range.length - block.markerLength
+            let contentBase = block.range.location + markerLength
+            let contentLength = block.range.length - markerLength
             guard contentLength > 0, contentBase + contentLength <= ns.length else { continue }
             let content = ns.substring(with: NSRange(location: contentBase, length: contentLength))
             for span in inlineSpans(in: content, baseLocation: contentBase) {

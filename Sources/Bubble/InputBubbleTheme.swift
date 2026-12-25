@@ -48,7 +48,9 @@ struct ThemeHexColor: Equatable, Sendable {
             // #RGB 缩写：每位重复一次
             s = s.map { String($0) + String($0) }.joined()
         }
+        // 只允许纯十六进制字符（UInt64(radix:) 会接受前导 "+" 号，如 "+FFFFF"）。
         guard s.count == 6 || s.count == 8,
+              s.allSatisfy({ $0.isHexDigit }),
               let value = UInt64(s, radix: 16) else { return nil }
         let hasAlpha = s.count == 8
         let r = UInt8((value >> (hasAlpha ? 24 : 16)) & 0xFF)

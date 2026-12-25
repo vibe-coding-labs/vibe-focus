@@ -316,11 +316,12 @@ enum AgentSettingsCatalog {
             }
             InputBubblePreferences.appearanceOverride = mode
         case "bubble.style":
-            // 同主题口径：写前重读用户样式文件，id 必须在当前目录可解析
-            // 已知样式集合 = 内置 + 本次文件解析结果（避免主线程缓存未重读时的旧值）
-            let parsed = InputBubbleStyleCatalog.parseUserStyles(
-                data: (try? Data(contentsOf: URL(fileURLWithPath: InputBubbleStyleFiles.stylesPath()))) ?? Data())
-            let known = InputBubbleStyleCatalog.builtins.map(\.id) + Array(parsed.styles.keys)
+            // 同主题口径：写前重读用户样式文件并刷新目录缓存（Agent 刚写完
+            // bubble-styles.json 再设样式时，activeStyle() 必须命中新缓存——
+            // 2026-12-25 T2 修复：此前只 parse 不 reload，缓存不同步导致回退 standard）。
+            InputBubbleStyleCatalog.reloadUserStyles()
+            let known = InputBubbleStyleCatalog.builtins.map(\.id)
+                + Array(InputBubbleStyleCatalog.userStyles.keys)
             guard known.contains(stringV) else { return "settings_value_invalid" }
             InputBubblePreferences.styleID = stringV
         // 网格

@@ -119,6 +119,23 @@ extension RunnerHarness {
             check("mdList: 12) 标记 4", MarkdownLiveRenderPlan.listItemMarkerLength(ofLine: "12) 项") == 4)
             check("mdList: -无空格不是列表", MarkdownLiveRenderPlan.listItemMarkerLength(ofLine: "-项") == 0)
             check("mdList: 正文不是列表", MarkdownLiveRenderPlan.listItemMarkerLength(ofLine: "正文") == 0)
+            // T2 回归锁（2026-12-25）：标记后空白容 tab（与 BubbleListContinuationPlan
+            // 的 space/tab 口径一致）；数字只认 ASCII（此前 isNumber 放行全角数字但
+            // Int() 解析失败，形成「渲染认列表、回车不续接」双口径漂移）。
+            check("mdList: tab 分隔视为列表（-\\t / 1.\\t）",
+                  MarkdownLiveRenderPlan.listItemMarkerLength(ofLine: "-\tx") == 2
+                  && MarkdownLiveRenderPlan.listItemMarkerLength(ofLine: "1.\tx") == 3)
+            check("mdList: 全角数字不算列表（对齐 B383 续接口径）",
+                  MarkdownLiveRenderPlan.listItemMarkerLength(ofLine: "１. x") == 0
+                  && MarkdownLiveRenderPlan.listItemMarkerLength(ofLine: "١. x") == 0)
+            // T2 回归锁：裸 # 标题标记长度（此前固定 level+1=2，文末无换行时
+            // markerLength 超过行实际长度 → render 的 addAttribute 越界崩溃）
+            check("mdBlock: 裸 # 标题标记长 1（不得套 level+1）",
+                  MarkdownLiveRenderPlan.headingMarkerLength(ofLine: "#") == 1)
+            check("mdBlock: `# ` 标记长 2、`## 二` 长 3、`  ## 二` 长 5",
+                  MarkdownLiveRenderPlan.headingMarkerLength(ofLine: "# ") == 2
+                  && MarkdownLiveRenderPlan.headingMarkerLength(ofLine: "## 二") == 3
+                  && MarkdownLiveRenderPlan.headingMarkerLength(ofLine: "  ## 二") == 5)
         }
 
         // ===== D. 块状态机：围栏跨行 + 序列锁定 =====
@@ -222,6 +239,15 @@ extension RunnerHarness {
             // 动态色：前景色存在（深浅跟随由 NSColor dynamic provider 承担，不做颜色相等断言）
             check("mdRender: 前景色全程有值",
                   (rendered.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor) != nil)
+        }
+
+        // ===== F2. T2 回归锁：裸 # 行渲染不越界（2026-12-25 修复前 macOS 抛
+        // NSRangeException / Linux SIGSEGV） =====
+        do {
+            let bare = MarkdownLiveRenderPlan.render("#")
+            check("mdRender: 裸 # 渲染不崩且长度 1", bare.length == 1 && bare.string == "#")
+            let bareMulti = MarkdownLiveRenderPlan.render("#\n##")
+            check("mdRender: 多行裸标题渲染不崩", bareMulti.string == "#\n##" && bareMulti.length == 4)
         }
 
         // ===== G. 超长诚实降级 =====
@@ -381,6 +407,16 @@ extension RunnerHarness {
             check("listPlan: 行上下文定位（文末换行后空行）",
                   Plan.lineContext(source: "abc\n", cursorLocation: 4)
                   == Plan.LineContext(lineStart: 4, cursorInLine: 0, line: ""))
+            // T2 回归锁（2026-12-25）：CRLF 文本行尾带 \r，而 NSTextView 段落末尾
+            // 光标停在 \r\n 之前 → 原先 cursorInLine != line.utf16.count 恒成立，
+            // CRLF 文档列表续接/退出全部失效。修复：lineContext 剥掉行尾 \r。
+            check("listPlan: CRLF 文本行尾光标续接",
+                  Plan.planForReturn(source: "1. foo\r\n2. bar", cursorLocation: 6)
+                  == .insert(text: "\n2. "))
+            check("listPlan: CRLF 空列表项退出列表",
+                  Plan.shouldExitList(context: Plan.lineContext(source: "1. \r\n", cursorLocation: 3)))
+            check("listPlan: CRLF 行内容剥掉 \\r",
+                  Plan.lineContext(source: "1. foo\r\n", cursorLocation: 6).line == "1. foo")
         }
 
         // ===== K3. 视图层真实编辑路径：NSTextView 消费回车并改写文本 =====

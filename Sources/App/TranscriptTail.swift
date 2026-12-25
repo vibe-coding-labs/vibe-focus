@@ -95,17 +95,35 @@ enum TranscriptTailReader {
 
     /// 读文件尾部为行数组（读界上的半行 JSON 由调用方解析时自然跳过）。
     static func readLines(path: String, maxBytes: Int) -> [String] {
-        guard let handle = FileHandle(forReadingAtPath: path) else { return [] }
+        guard maxBytes > 0, let handle = FileHandle(forReadingAtPath: path) else { return [] }
         defer { try? handle.close() }
         let size = Int64((try? handle.seekToEnd()) ?? 0)
         let readBytes = min(Int64(maxBytes), size)
         let offset = size - readBytes
+        guard offset >= 0 else { return [] }
         try? handle.seek(toOffset: UInt64(offset))
         let data = (try? handle.read(upToCount: Int(readBytes))) ?? Data()
         guard !data.isEmpty else { return [] }
-        return String(data: data, encoding: .utf8)?
+        // 字节偏移可能落在多字节 UTF-8 字符中间（中文 transcript 命中率极高）：
+        // String(data:encoding:.utf8) 遇非法序列整段返回 nil → 上下文全丢
+        // （2026-12-25 T2 复现：total=73390 offset=7854 byte=0xB8 → readLines=0）。
+        // 从读界向后跳过 UTF-8 续字节（0b10xxxxxx），对齐到下一个字符起点；
+        // 若首字符本就被截断，最多丢 2 字节；首行残缺 JSON 仍由调用方自然跳过。
+        var aligned = data
+        var skip = 0
+        while skip < aligned.count, (aligned[aligned.startIndex + skip] & 0xC0) == 0x80 {
+            skip += 1
+        }
+        if skip > 0 { aligned = aligned.dropFirst(skip) }
+        guard let text = String(data: aligned, encoding: .utf8) else {
+            // 极端情况（文件不是 UTF-8 或跨界仍损坏）：退化为 lossy 解码，
+            // 坏字节替换为 U+FFFD，其余行仍可用（诚实降级而非全量丢弃）。
+            let lossy = String(decoding: aligned, as: UTF8.self)
+            return lossy.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+        }
+        return text
             .split(separator: "\n", omittingEmptySubsequences: true)
-            .map(String.init) ?? []
+            .map(String.init)
     }
 
     // MARK: - B200 token 用量提取

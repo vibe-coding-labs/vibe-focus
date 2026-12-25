@@ -33,6 +33,11 @@ extension RunnerHarness {
                   && ThemeHexColor.parse("#ABCDE") == nil
                   && ThemeHexColor.parse("#ABCDEFG") == nil)
             check("themeColor: 非十六进制非法", ThemeHexColor.parse("#GGGGGG") == nil)
+            // T2 回归锁（2026-12-25）：UInt64(radix:) 会接受前导 "+" 号，必须在
+            // 字符集校验层拒绝（此前 "+FFFFF" 被解析成 #00FFFF）。
+            check("themeColor: 前导 + 号非法（+FFFFFF / #+FFFFF）",
+                  ThemeHexColor.parse("+FFFFFF") == nil
+                  && ThemeHexColor.parse("#+FFFFF") == nil)
             check("themeColor: hexString 回写规范形态", six?.hexString == "#E64A33")
             check("themeColor: 前后空白容忍", ThemeHexColor.parse("  #E64A33\n") == six)
 

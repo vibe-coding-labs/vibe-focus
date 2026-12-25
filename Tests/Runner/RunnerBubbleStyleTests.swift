@@ -321,6 +321,34 @@ extension RunnerHarness {
             check("styleAgent: 未知样式 id 拒绝",
                   AgentSettingsCatalog.apply(key: "bubble.style", raw: "no-such-style")
                   == "settings_value_invalid")
+            // T2 回归锁（2026-12-25）：Agent 先写 bubble-styles.json 再设 bubble.style
+            // 的常见时序，写前必须 reload 目录缓存——此前只 parse 不 reload，
+            // activeStyle() 命中不到新样式（回退 standard）。
+            // 用隔离 home 的临时文件 + 事后清理缓存，不读真实 ~/.vibefocus。
+            let isolatedStyleHome = NSTemporaryDirectory() + "vf-style-agent-\(UUID().uuidString)"
+            try? FileManager.default.createDirectory(
+                atPath: isolatedStyleHome + "/.vibefocus", withIntermediateDirectories: true)
+            let customStyleJSON = #"{"styles":[{"id":"ai-made-style","parent":"compact","barHeight":28}]}"#
+            try? customStyleJSON.write(
+                toFile: isolatedStyleHome + "/.vibefocus/bubble-styles.json",
+                atomically: true, encoding: .utf8)
+            let savedStyleHome = InputBubbleStyleFiles.homeOverride
+            defer {
+                InputBubbleStyleFiles.homeOverride = savedStyleHome
+                InputBubblePreferences.styleID = "standard"
+                // 清掉自定义样式缓存，防止泄漏到后续域
+                _ = InputBubbleStyleCatalog.reloadUserStyles(
+                    home: NSTemporaryDirectory() + "vf-style-clean-\(UUID().uuidString)")
+            }
+            // 不手动 reload：走 AgentSettingsCatalog.apply 内置的「写前重读」
+            // 生产路径（homeOverride 把它指向隔离目录，零真实 ~/.vibefocus 触碰）。
+            InputBubbleStyleFiles.homeOverride = isolatedStyleHome
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: NSTemporaryDirectory() + "vf-style-empty-\(UUID().uuidString)")
+            check("styleAgent: 缓存为空时 apply bubble.style 会自动重读并命中自定义样式",
+                  AgentSettingsCatalog.apply(key: "bubble.style", raw: "ai-made-style") == nil
+                  && InputBubblePreferences.styleID == "ai-made-style"
+                  && InputBubbleStyleCatalog.activeStyle().barHeight == 28)
+            try? FileManager.default.removeItem(atPath: isolatedStyleHome)
             InputBubblePreferences.styleID = "standard"
             check("styleCLI: bubble style list 解析",
                   AgentCLIRouter.parse(["bubble", "style", "list"]) == .command(.bubbleStyleList))
@@ -432,6 +460,18 @@ extension RunnerHarness {
             check("styleLive: 切回标准 → 指纹回 standard 且度量复原",
                   controller.panelBuiltFor?.styleID == "standard"
                   && textView.textContainerInset == NSSize(width: 5, height: 5))
+            // T2 回归锁（2026-12-25）：relaxed → standard 热切回时 defaultParagraphStyle
+            // 必须清回 nil（此前 lineHeightOverride 返回 nil 就不再写回，1.2 行距残留）。
+            InputBubblePreferences.styleID = "relaxed"
+            controller.applyStyleToOpenPanel()
+            let relaxedPara = textView.defaultParagraphStyle
+            check("styleLive: 热切 relaxed 写入 1.2 行距",
+                  abs((relaxedPara?.lineHeightMultiple ?? 0) - 1.2) < 1e-6)
+            InputBubblePreferences.styleID = "standard"
+            controller.applyStyleToOpenPanel()
+            let resetPara = textView.defaultParagraphStyle
+            check("styleLive: 切回 standard 清掉行距覆盖（不残留 1.2）",
+                  resetPara == nil || abs(resetPara!.lineHeightMultiple - 1.0) < 1e-6)
             controller.phase = savedPhase
             // 释放共享控制器状态，不污染其他域（B178/B195 家法）
             panel.orderOut(nil)

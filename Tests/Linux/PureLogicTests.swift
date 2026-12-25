@@ -84,13 +84,25 @@ func bubbleListContinuationTests() {
         check("listPlan: 9 位数字 999999999 → 续接 1000000000. ",
               Plan.planForReturn(source: "999999999. x", cursorLocation: 12)
                   == .insert(text: "\n1000000000. "))
-        check("listPlan: CRLF 输入时行内容不含 \\r（行尾回车不续接——首测口径）",
-              Plan.lineContext(source: "1. foo\r\n", cursorLocation: 7).line == "1. foo\r")
+        // T2 回归锁（2026-12-25）：CRLF 文本剥掉行尾 \r，光标在内容末尾（光标停在
+        // \r\n 之前）时列表续接/退出必须正常（此前 cursorInLine != line.utf16.count
+        // 恒成立 → CRLF 文档列表功能全失效）。
+        check("listPlan: CRLF 文本行尾光标续接 `1. foo\\r\\n` → `\\n2. `",
+              Plan.planForReturn(source: "1. foo\r\n2. bar", cursorLocation: 6)
+                  == .insert(text: "\n2. "))
+        check("listPlan: CRLF 空列表项退出列表",
+              Plan.shouldExitList(context: Plan.lineContext(source: "1. \r\n", cursorLocation: 3)))
+        check("listPlan: CRLF 行内容剥掉 \\r",
+              Plan.lineContext(source: "1. foo\r\n", cursorLocation: 6).line == "1. foo")
         check("listPlan: tab 缩进保留", Plan.marker(prefix: "\t- x")?.indent == "\t")
         // 全角/阿拉伯-印度数字：marker 应拒或续接——当前实现 Int(digits) 恒 nil
         // → marker=nil（与 MarkdownLiveRenderPlan 的 isNumber 口径是否一致待 T2 复核）。
-        check("listPlan: 非 ASCII 数字有序标记当前判 nil（T2 复核口径）",
+        // T2 回归锁（2026-12-25）：数字只认 ASCII 0-9（CommonMark 口径，与
+        // MarkdownLiveRenderPlan 一致；此前 isNumber 曾放行但 Int() 解析失败）。
+        check("listPlan: 非 ASCII 数字有序标记判 nil（ASCII 口径）",
               Plan.marker(prefix: "١. foo") == nil && Plan.marker(prefix: "１. foo") == nil)
+        check("listPlan: tab 分隔视为列表（-\\t → 续接 `\\n-\\t`）",
+              Plan.planForReturn(source: "-\tx", cursorLocation: 3) == .insert(text: "\n-\t"))
     }
 }
 
@@ -177,6 +189,25 @@ func transcriptTailTests() {
         let usageLines = [#"{"type":"assistant","message":{"role":"assistant","content":[],"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":3,"cache_creation_input_tokens":2}}}"#]
         check("transcript: usage 四项合计",
               TranscriptTailReader.parseLastUsage(fromLines: usageLines)?.totalTokens == 20)
+
+        // T2 修复回归：读界落在多字节 UTF-8 字符中间不得整段丢上下文
+        // （原实现 String(data:encoding:.utf8) 遇续字节返回 nil → readLines=0）
+        let dir = NSTemporaryDirectory() + "vf-linux-transcript-\(UUID().uuidString)"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        var zhLines: [String] = []
+        for i in 0..<500 {
+            zhLines.append("{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"第\(i)条中文回复内容，包含一些中文说明。\"}]}}")
+        }
+        let path = dir + "/t.jsonl"
+        let payload = Data((zhLines.joined(separator: "\n") + "\n").utf8)
+        try? payload.write(to: URL(fileURLWithPath: path))
+        let cut = payload.count - 65536
+        let isContinuation = cut >= 0 && ((payload[payload.startIndex + cut] & 0xC0) == 0x80)
+        check("transcript: 夹具命中 UTF-8 续字节切点", isContinuation)
+        let tail = TranscriptTailReader.readTail(path: path, maxBytes: 65536)
+        check("transcript: 切点落在中文中间仍能读回尾部 6 条",
+              tail.count == 6 && tail.last?.hasPrefix("第499条") == true)
     }
 }
 
@@ -238,6 +269,14 @@ func conditionPollingTests() {
                                               condition: { false })
         check("poll: interval > budget 末轮钳制为剩余预算",
               miss == .exhausted && budgetNaps == [100])
+        // T2 修复回归：intervalMs=0 不得死循环（原实现 nap=0 → waitedMs 永不推进）
+        var zeroNaps: [UInt32] = []
+        let zeroOutcome = ConditionPolling.waitUntil(intervalMs: 0, budgetMs: 10,
+                                                     sleep: { zeroNaps.append($0) },
+                                                     condition: { false })
+        check("poll: intervalMs=0 按 1ms 节拍推进不卡死",
+              zeroOutcome == .exhausted && zeroNaps.count == 10
+              && zeroNaps.allSatisfy { $0 == 1 })
     }
 }
 

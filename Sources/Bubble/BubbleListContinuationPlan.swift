@@ -57,7 +57,9 @@ enum BubbleListContinuationPlan {
             )
         }
 
-        let digits = rest.prefix { $0.isNumber }
+        // 只认 ASCII 0-9（CommonMark 口径，与 MarkdownLiveRenderPlan 对齐；
+        // 此前 isNumber 会放行全角/阿拉伯数字但 Int() 解析失败，口径漂移）。
+        let digits = rest.prefix { $0 >= "0" && $0 <= "9" }
         guard (1...9).contains(digits.count), let number = Int(digits),
               let punct = rest.dropFirst(digits.count).first,
               punct == "." || punct == ")" else { return nil }
@@ -151,9 +153,13 @@ enum BubbleListContinuationPlan {
         let lineStart = lastNL.location == NSNotFound ? 0 : NSMaxRange(lastNL)
         let rest = ns.substring(from: lineStart)
         let nlInRest = (rest as NSString).range(of: "\n")
-        let line = nlInRest.location == NSNotFound
+        var line = nlInRest.location == NSNotFound
             ? rest
             : (rest as NSString).substring(to: nlInRest.location)
+        // T2 修复（2026-12-25）：CRLF 文本行尾带 \r，而 NSTextView 的段落末尾
+        // 光标停在 \r\n 之前（cursorInLine = 内容长）→ 原先 cursorInLine != line.utf16.count
+        // 恒成立，CRLF 文档的列表续接/退出列表全部失效；剥掉行尾 \r 对齐光标口径。
+        if line.hasSuffix("\r") { line.removeLast() }
         return LineContext(
             lineStart: lineStart,
             cursorInLine: clamped - lineStart,

@@ -27,6 +27,11 @@ enum InputBubbleStyleFiles {
         (directory(home: home) as NSString).appendingPathComponent("bubble-styles.example.json")
     }
 
+    /// 测试接缝：`reloadUserStyles()` 省略 home 时的覆盖目录（Runner 隔离真实
+    /// ~/.vibefocus；生产恒 nil）。T2（2026-12-25）：AgentSettingsCatalog 的
+    /// bubble.style 写前重读是生产语义，但单测无法改 NSHomeDirectory，故留此缝。
+    nonisolated(unsafe) static var homeOverride: String?
+
     /// 每次读取时（若目录存在）落盘一份示例文件（不是用户数据，可安全覆写）。
     static func writeExampleIfDirectoryExists(home: String = NSHomeDirectory()) {
         let dir = directory(home: home)
@@ -99,9 +104,10 @@ enum InputBubbleStyleCatalog {
 
     /// 从文件重读用户样式；文件不存在 = 空集（不是错误）。home 参数供 Runner 隔离测试。
     @discardableResult
-    static func reloadUserStyles(home: String = NSHomeDirectory()) -> [String] {
-        InputBubbleStyleFiles.writeExampleIfDirectoryExists(home: home)
-        let path = InputBubbleStyleFiles.stylesPath(home: home)
+    static func reloadUserStyles(home: String? = nil) -> [String] {
+        let effectiveHome = home ?? InputBubbleStyleFiles.homeOverride ?? NSHomeDirectory()
+        InputBubbleStyleFiles.writeExampleIfDirectoryExists(home: effectiveHome)
+        let path = InputBubbleStyleFiles.stylesPath(home: effectiveHome)
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else {
             cachedUserStyles = [:]
             cachedUserWarnings = []

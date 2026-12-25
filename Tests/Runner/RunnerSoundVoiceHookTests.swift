@@ -486,6 +486,24 @@ extension RunnerHarness {
         check("transcript: readTail 不存在路径 → 空数组（播报不因取证失败失败）",
               TranscriptTailReader.readTail(path: dir + "/missing.jsonl").isEmpty)
 
+        // T2 回归锁（2026-12-25）：读界落在多字节 UTF-8 字符中间不得整段丢上下文
+        // （原实现 String(data:encoding:.utf8) 遇续字节返回 nil → readLines=0）。
+        do {
+            var zhLines: [String] = []
+            for i in 0..<500 {
+                zhLines.append("{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"第\(i)条中文回复内容，包含一些中文说明。\"}]}}")
+            }
+            let zhPath = dir + "/zh.jsonl"
+            let payload = Data((zhLines.joined(separator: "\n") + "\n").utf8)
+            FileManager.default.createFile(atPath: zhPath, contents: payload)
+            let cut = payload.count - 65536
+            let isContinuation = cut >= 0 && ((payload[payload.startIndex + cut] & 0xC0) == 0x80)
+            check("transcript: 中文夹具命中 UTF-8 续字节切点", isContinuation)
+            let zhTail = TranscriptTailReader.readTail(path: zhPath, maxBytes: 65536)
+            check("transcript: 切点落在中文中间仍读回尾部 6 条",
+                  zhTail.count == 6 && zhTail.last?.hasPrefix("第499条") == true)
+        }
+
         let longText = String(repeating: "长", count: 500)
         let capped = TranscriptTailReader.readTail(
             path: {

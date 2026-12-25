@@ -142,9 +142,7 @@ extension InputBubbleController {
         // B385：文本容器度量取样式（与 MarkdownBubbleTextView.applyLiveRender 同源）
         textView.textContainerInset = NSSize(width: style.textInsetX, height: style.textInsetY)
         textView.textContainer?.lineFragmentPadding = style.lineFragmentPadding
-        if let merged = style.lineHeightOverride(basedOn: textView.defaultParagraphStyle) {
-            textView.defaultParagraphStyle = merged
-        }
+        textView.defaultParagraphStyle = style.lineHeightOverride(basedOn: nil)
         textView.drawsBackground = false
         textView.isRichText = false
         textView.isVerticallyResizable = true
@@ -286,9 +284,10 @@ extension InputBubbleController {
         if let textView {
             textView.textContainerInset = NSSize(width: style.textInsetX, height: style.textInsetY)
             textView.textContainer?.lineFragmentPadding = style.lineFragmentPadding
-            if let merged = style.lineHeightOverride(basedOn: textView.defaultParagraphStyle) {
-                textView.defaultParagraphStyle = merged
-            }
+            // B385 修复（2026-12-25 T2）：切回 standard（lineHeightMultiple=1.0）时
+            // lineHeightOverride 返回 nil，原先不再写回 → relaxed 的 1.2 倍行距残留。
+            // nil = 回到系统默认段落样式（该属性只由本样式层写入，不存在其他来源）。
+            textView.defaultParagraphStyle = style.lineHeightOverride(basedOn: nil)
             (textView as? MarkdownBubbleTextView)?.applyLiveRender()
         }
         panelBuiltFor = InputBubblePanelBuildPlan.Fingerprint(

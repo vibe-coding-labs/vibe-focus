@@ -45,6 +45,10 @@ enum InputBubbleThemeFiles {
         (directory(home: home) as NSString).appendingPathComponent("bubble-themes.example.json")
     }
 
+    /// 测试接缝（同 InputBubbleStyleFiles.homeOverride）：reloadUserThemes()
+    /// 省略 home 时的覆盖目录，生产恒 nil。
+    nonisolated(unsafe) static var homeOverride: String?
+
     /// 每次读取时（若目录存在）落盘一份示例文件——Agent/用户照着写即可，
     /// 内容每次覆盖为最新模板（不是用户数据，可安全覆写）。
     static func writeExampleIfDirectoryExists(home: String = NSHomeDirectory()) {
@@ -278,15 +282,16 @@ enum InputBubbleThemeCatalog {
     /// 从文件重读用户主题（设置页打开/主题切换/显式刷新时调用）。
     /// 返回告警；文件不存在 = 空数组（不是错误）。home 参数供 Runner 隔离测试。
     @discardableResult
-    static func reloadUserThemes(home: String = NSHomeDirectory()) -> [String] {
-        InputBubbleThemeFiles.writeExampleIfDirectoryExists(home: home)
-        let path = InputBubbleThemeFiles.themesPath(home: home)
+    static func reloadUserThemes(home: String? = nil) -> [String] {
+        let effectiveHome = home ?? InputBubbleThemeFiles.homeOverride ?? NSHomeDirectory()
+        InputBubbleThemeFiles.writeExampleIfDirectoryExists(home: effectiveHome)
+        let path = InputBubbleThemeFiles.themesPath(home: effectiveHome)
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else {
             cachedUserThemes = [:]
             cachedUserWarnings = []
             return []
         }
-        let result = parseUserThemes(data: data, home: home)
+        let result = parseUserThemes(data: data, home: effectiveHome)
         cachedUserThemes = result.themes
         cachedUserWarnings = result.warnings
         return result.warnings

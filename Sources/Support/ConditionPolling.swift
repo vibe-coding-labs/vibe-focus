@@ -44,9 +44,12 @@ enum ConditionPolling {
         if condition() {
             return .satisfied(checks: checks)
         }
+        // intervalMs == 0 防御：nap=0 会让 waitedMs 永不推进 → 死循环
+        // （2026-12-25 T2 复现：budgetMs=10 时 timeout 永不返回）。按 1ms 节拍兜底。
+        let effectiveInterval = max(intervalMs, 1)
         while waitedMs < budgetMs {
             let remaining = budgetMs - waitedMs
-            let nap = min(intervalMs, remaining)
+            let nap = min(effectiveInterval, remaining)
             sleep(nap)
             waitedMs += nap
             checks += 1
