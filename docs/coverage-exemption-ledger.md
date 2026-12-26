@@ -2651,3 +2651,33 @@ RunnerPerfMonitor / RunnerPureSweepA / RunnerRestoreOrchestration / RunnerHookWa
   这是纯逻辑子集口径，与 macOS Runner 全量口径不可互相 ratchet，仅作 Linux 快速反馈层定位洼地。
 - 0% 覆盖的 42 个文件在 Linux 通道三档定位：纯函数可直测（下一轮 T3 补测）、IO 壳/真机通道
   （macOS Runner 已覆盖 100% 的 36 个文件见下方 CI 口径）、真实 E2E 依赖（依 C1–C7 豁免）。
+
+
+### T3 Linux 纯逻辑子集口径水位（2026-12-27 最终）
+
+- `bash scripts/linux_pure_logic_coverage.sh`（Linux 口径，清单 62 源文件里 59 个被命中）：
+  行 **4532 / 4570 = 99.17%**，函数覆盖同步提升；未覆盖 **38 行 / 9 文件**（全部为防御性
+  不可达或 Linux 平台差异臂，逐行归因见下表）。T1 前基线 516 / 4532 = 11.39% → T3 后 99.17%。
+- `Tests/Linux/PureLogicTests.swift` 断言 73 → **442 checks**（批次 t2/t3A~t3O，全过）。
+- 口径边界：Linux 通道只编 62 个纯逻辑源文件 + 平台垫片，**不是**全仓覆盖率，与 macOS
+  Runner 口径不可互相 ratchet。
+
+#### 剩余 38 行逐行归因（物理不可达 / Linux 平台差）
+
+| 文件 | 行 | 归因 |
+|---|---|---|
+| `Sources/Hook/SessionActivityTracker.swift` | 75-80（init 冷启动回灌 6 行） | `isPersistable` 要求 `Bundle.main.bundleIdentifier != nil`；Linux 裸二进制恒 nil，冷启动回灌分支物理不达步（macOS app 装包路径，Runner 口径已覆盖） |
+| 同上 | 123-127（`persistAsync` 5 行） | 同一 `isPersistable` 门；Linux 恒不持久化（生产 app 路径） |
+| `Sources/Space/YabaiClient.swift` | 69-70 / 82-83（缓存写入+返回 4 行） | 需要真实 yabai 位于候选路径（`/opt/homebrew/bin/yabai` 等）或 shell `which` 命中**已存在可执行文件**——Linux 测试机无 yabai；测试用 VIBEFOCUS_YABAI_PATH 注入走不缓存分支（设计如此，避免污染） |
+| 同上 | 125-126 / 153-154（findVia 内部 `return nil` 4 行） | `which yabai` 返回空/非存在路径时的防御返回；现有 PATH/SHELL 注入组合已覆盖 `which` 命令失败守卫（110/119 行），这两行需命令 exit 0 但 stdout 为空/不存在路径的极端输出——手工造 Process 输出不可控，归防御不可达 |
+| `Sources/Hook/HookInstaller.swift` | 50-51（writeConfigFile 序列化失败） | `config` 字面量字典恒可序列化，防御不可达 |
+| 同上 | 88（`content.data(using:.utf8)` nil） | Swift String 转 UTF-8 恒成功，不可达 |
+| 同上 | 261 / 330（install/uninstall `JSONSerialization.data` 失败） | 输入来自已解析 JSON 的 `[String: Any]`，恒可再序列化，不可达 |
+| `Sources/Hook/HookScriptGenerator.swift` | 338-339 / 352 / 367（三处 JSON 序列化失败兜底 return） | 同上，恒可序列化，防御不可达 |
+| `Sources/Support/CrashContextRecorder+IO.swift` | 116-117（encode state 失败） | `SessionState` 纯 Codable 无失败面，不可达 |
+| 同上 | 202（`lines.data(using:.utf8)` nil） | String→UTF-8 恒成功，不可达 |
+| `Sources/Hook/CodexHookInstaller.swift` | 185 / 223（安装/卸载序列化失败 return） | 同 HookInstaller，恒可序列化 |
+| `Sources/Api/MCPRegistration.swift` | 200（`guard let binary else "无法定位桥路径"`） | `binary` 在两个分支（注入 command / 生产 mcpBinaryPath 非 nil）均非 nil，该 else 物理不可达 |
+| 同上 | 225（unregister `~/.claude.json 不是合法 JSON`） | `ClaudeMCPConfig.remove` 仅在 `JSONSerialization.data` 整体失败时返回 nil——模块解析 root 非 nil 后该写恒成功，不可达 |
+| `Sources/Support/AXSelfHeal.swift` | 51-52（spawnRelaunchWatcher catch return false） | Process 启动固定 `/bin/bash` 恒存在；Linux 上仅当 fork 失败（资源耗尽）才 throw——环境性不可达 |
+| `Sources/Support/FrameWriteExecutor.swift` | 211（`writeFailed(attempt)` 分支） | 本执行器 `write` 闭包恒 `return true`（yabai 不返回硬失败，见文件头）；`writeFailed` 仅穷举 switch 防御臂，物理不可达 |

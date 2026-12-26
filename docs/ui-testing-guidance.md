@@ -497,3 +497,8 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   CRLF 不剥块、`FrameConvergence` 两轮询 interval=0 死循环、`draft prune`/`appendStallHistory`
   负 capacity 崩溃、`CodexHookInstaller` 损坏 hooks.json 安装覆盖写）。Linux 通道 73→83 checks
   全过；台账见 `docs/coverage-exemption-ledger.md` 第四十三轮节。
+- 2026-12-27 第四十三轮 T3（Linux 纯逻辑子集覆盖率叠满）：`Tests/Linux/PureLogicTests.swift`
+  新增 t3A~t3O 批次断言，73 → **442 checks** 全过；Linux 口径行覆盖 516/4532（11.39%）→
+  **4532/4570（99.17%）**；剩余 **38 行**全部逐行归因（防御不可达 / Linux 平台差，见豁免台账
+  第四十三轮 T3 节）；`LogStub.swift` 的 SpaceController 补 `VIBEFOCUS_YABAI_PATH` 环境语义以
+  对齐生产 YabaiAnimationGuard.shared 闭包。

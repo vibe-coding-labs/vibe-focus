@@ -103,6 +103,10 @@ python3 scripts/missed_lines.py .build-linux-pure/coverage.lcov --root . --lines
 垫片），**不是**全仓覆盖率，与 macOS Runner 口径不可互相 ratchet；用途是 Linux 会话秒级
 看「这批纯逻辑文件哪些行还没走」，据此安排补测优先级。
 
+当前水位（2026-12-27 T3 后）：59 个文件行 **4532 / 4570 = 99.17%**，剩余 38 行全部按
+「防御不可达 / Linux 平台差」逐行归因（见 `docs/coverage-exemption-ledger.md` 第四十三轮
+T3 节）；`Tests/Linux/PureLogicTests.swift` 442 checks。
+
 ## 4. CI 接入
 
 `.github/workflows/coverage-verify.yml` 在覆盖率采集之后新增 **Coverage guidance** 步骤：

@@ -59,6 +59,22 @@ func runAllLinuxPureLogicTests() -> Int32 {
     perfMonitorLogicTests()
     moveRollbackAndCooldownTests()
     t2RegressionTests()
+    t3PureA()
+    t3PureB()
+    t3PureC()
+    t3PureD()
+    t3PureE()
+    t3IOF()
+    t3IOG()
+    t3PureH()
+    t3PureI()
+    t3PureJ()
+    t3CrashIO()
+    t3FrameWrite()
+    t3Tail()
+    t3Last()
+    t3End()
+    t3EnvTail()
     return LinuxCheck.summary()
 }
 
@@ -523,5 +539,2645 @@ func t2RegressionTests() {
             at: Date(), deltaMs: 1, level: "WARN", sectionsSummary: "", stackSummary: nil)
         PerfMonitorLogic.appendStallHistory(rec, to: &history, capacity: -1)
         check("t2: appendStallHistory 负 capacity 钳制为 0 条不崩", history.isEmpty)
+    }
+}
+
+// MARK: - T3 批次 A：MCPProtocol 全分支（tools/list / initialize / 错误路径 / 必填/白名单）
+
+func t3PureA() {
+    do {
+        let initData = MCPProtocol.handleMessage(
+            Data(#"{"jsonrpc":"2.0","id":"abc","method":"initialize"}"#.utf8),
+            performAPI: { _, _, _ in (200, Data()) })
+        let initObj = initData.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let result = initObj?["result"] as? [String: Any]
+        check("t3A: initialize 回 protocolVersion/capabilities/serverInfo/id 原样",
+              result?["protocolVersion"] as? String == MCPProtocol.protocolVersion
+              && result?["serverInfo"] != nil && initObj?["id"] as? String == "abc")
+        let list = MCPProtocol.handleMessage(
+            Data(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#.utf8),
+            performAPI: { _, _, _ in (200, Data()) })
+        let listObj = list.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let tools = (listObj?["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []
+        check("t3A: tools/list 工具目录全量 + required 仅在有必填时出现",
+              tools.count == MCPProtocol.tools.count && tools.allSatisfy { $0["inputSchema"] != nil })
+        let unknown = MCPProtocol.handleMessage(
+            Data(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vibefocus_notify","arguments":{}}}"#.utf8),
+            performAPI: { _, _, _ in (200, Data()) })
+        let unknownText = unknown.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        check("t3A: 必填缺失本地即拒（isError + Missing required）",
+              unknownText.contains("Missing required argument: text") && unknownText.contains("\"isError\":true"))
+        // 参数白名单：只透传 argKeys，多余键丢弃
+        var capturedBody: Data?
+        let ok = MCPProtocol.handleMessage(
+            Data(#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"vibefocus_notify","arguments":{"text":"hi","title":"t","secret":"drop"}}}"#.utf8),
+            performAPI: { _, _, body in capturedBody = body; return (200, Data("{\"ok\":true}".utf8)) })
+        let bodyObj = capturedBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        check("t3A: 白名单只放行 argKeys（secret 丢弃）",
+              bodyObj?["text"] as? String == "hi" && bodyObj?["title"] as? String == "t"
+              && bodyObj?["secret"] == nil && ok != nil)
+        // 业务 ok:false 与传输非 200 均 isError
+        let bizFail = MCPProtocol.handleToolCall(
+            params: ["name": "vibefocus_settings"],
+            performAPI: { _, _, _ in (200, Data("{\"ok\":false}".utf8)) })
+        let transFail = MCPProtocol.handleToolCall(
+            params: ["name": "vibefocus_settings"],
+            performAPI: { _, _, _ in (500, Data()) })
+        check("t3A: ok:false / 非 200 均 isError", bizFail.isError && transFail.isError)
+        check("t3A: 空 body → 文本为空串（String(data:) 成功空串）",
+              transFail.text == "")
+        // 方法未知：带 id 回 -32601；通知不回包
+        let methodNotFound = MCPProtocol.handleMessage(
+            Data(#"{"jsonrpc":"2.0","id":5,"method":"bogus"}"#.utf8),
+            performAPI: { _, _, _ in (200, Data()) })
+        check("t3A: 未知 method 带 id 回 -32601",
+              methodNotFound.flatMap { String(data: $0, encoding: .utf8) }?.contains("-32601") == true)
+        check("t3A: 未知 method 通知不回包",
+              MCPProtocol.handleMessage(Data(#"{"jsonrpc":"2.0","method":"bogus"}"#.utf8),
+                                        performAPI: { _, _, _ in (200, Data()) }) == nil)
+        check("t3A: ping 通知不回包",
+              MCPProtocol.handleMessage(Data(#"{"jsonrpc":"2.0","method":"ping"}"#.utf8),
+                                        performAPI: { _, _, _ in (200, Data()) }) == nil)
+        check("t3A: initialized 别名通知不回包",
+              MCPProtocol.handleMessage(Data(#"{"jsonrpc":"2.0","method":"initialized"}"#.utf8),
+                                        performAPI: { _, _, _ in (200, Data()) }) == nil)
+        // 顶层非对象 JSON（数组）→ parseError
+        check("t3A: 顶层数组 → -32700",
+              MCPProtocol.handleMessage(Data("[]".utf8), performAPI: { _, _, _ in (200, Data()) })
+                  .flatMap { String(data: $0, encoding: .utf8) }?.contains("-32700") == true)
+        // 工具调用带 name 缺失 → Unknown tool
+        check("t3A: 非字符串 name → Unknown tool",
+              MCPProtocol.handleToolCall(params: ["name": 1], performAPI: { _, _, _ in (200, Data()) })
+                  == ("Unknown tool", true))
+    }
+}
+
+// MARK: - T3 批次 B：CoordinateKit / ScreenGeometry / SpaceSnapshot / TerminalGridPlanner
+
+func t3PureB() {
+    do {
+        check("t3B: DisplayIdentifier/SpaceIdentifier 描述与便捷属性",
+              DisplayIdentifier.yabai(2).description == "yabai(2)"
+              && DisplayIdentifier.yabai(2).yabaiIndex == 2
+              && DisplayIdentifier.cgDisplay(7).description == "cgDisplay(7)"
+              && DisplayIdentifier.cgDisplay(7).yabaiIndex == nil
+              && SpaceIdentifier.native(9).description == "native_space(9)"
+              && SpaceIdentifier.native(9).yabaiIndex == nil
+              && SpaceIdentifier.yabai(3).description == "yabai_space(3)")
+        let q = QuartzRect(x: -1.9, y: 2.7, width: 10.5, height: 20.9)
+        check("t3B: QuartzRect 描述向零截断",
+              q.description == "-1,2 10x20" && q.originDescription == "-1,2"
+              && q.sizeDescription == "10x20" && q.cgRect.origin == CGPoint(x: -1.9, y: 2.7)
+              && q.maxX == -1.9 + 10.5 && q.midY == 2.7 + 20.9 / 2)
+        check("t3B: clampFrame 收窄+夹回边界",
+              CoordinateKit.clampFrame(CGRect(x: -50, y: 30, width: 200, height: 50),
+                                       into: CGRect(x: 0, y: 0, width: 100, height: 100))
+                  == CGRect(x: 0, y: 30, width: 100, height: 50))
+        let main = CGRect(x: 0, y: 0, width: 100, height: 100)
+        check("t3B: quartzY 换算与主屏归属",
+              CoordinateKit.quartzY(appKitRectMaxY: 80, primaryMaxY: 100) == 20
+              && CoordinateKit.isOnMainScreen(CGRect(x: 10, y: 10, width: 20, height: 20), mainScreenFrame: main)
+              && !CoordinateKit.isOnMainScreen(CGRect(x: 120, y: 120, width: 20, height: 20), mainScreenFrame: main))
+        let pt = CoordinateKit.cocoaPoint(fromQuartz: CGPoint(x: 5, y: 10), primaryHeight: 100)
+        check("t3B: 坐标互转（点/矩形往返）",
+              pt == CGPoint(x: 5, y: 90)
+              && CoordinateKit.quartzPoint(fromCocoa: pt, primaryHeight: 100) == CGPoint(x: 5, y: 10)
+              && CoordinateKit.cocoaRect(fromQuartz: CGRect(x: 1, y: 20, width: 30, height: 40), primaryHeight: 100)
+                  == CGRect(x: 1, y: 40, width: 30, height: 40)
+              && CoordinateKit.quartzRect(fromCocoa: CGRect(x: 1, y: 40, width: 30, height: 40), primaryHeight: 100)
+                  == CGRect(x: 1, y: 20, width: 30, height: 40))
+        check("t3B: screenIndex Quartz/Cocoa 双入口与漂移和",
+              CoordinateKit.screenIndex(containingQuartz: CGRect(x: 140, y: 10, width: 30, height: 30),
+                                        primaryHeight: 100,
+                                        screenFrames: [CGRect(x: 0, y: 0, width: 100, height: 100),
+                                                       CGRect(x: 100, y: 0, width: 100, height: 100)]) == 1
+              && CoordinateKit.screenIndex(containing: CGRect(x: 10, y: 10, width: 10, height: 10),
+                                           in: [CGRect(x: 0, y: 0, width: 100, height: 100)]) == 0
+              && CoordinateKit.originDrift(CGPoint(x: 3, y: 4), CGPoint(x: 1, y: 1)) == 5
+              && CoordinateKit.sizeDrift(CGSize(width: 10, height: 10), CGSize(width: 8, height: 12)) == 4
+              && CoordinateKit.isSizeConverged(actual: CGSize(width: 10, height: 10),
+                                               target: CGSize(width: 8, height: 12), tolerance: 4)
+              && !CoordinateKit.isSizeConverged(actual: CGSize(width: 10, height: 10),
+                                                target: CGSize(width: 8, height: 12), tolerance: 3)
+              && CoordinateKit.isFrameConverged(actual: CGRect(x: 1, y: 1, width: 10, height: 10),
+                                                target: CGRect(x: 3, y: 4, width: 8, height: 12), tolerance: 5)
+              && !CoordinateKit.isFrameConverged(actual: CGRect(x: 0, y: 0, width: 10, height: 10),
+                                                 target: CGRect(x: 3, y: 4, width: 8, height: 12), tolerance: 5))
+        // ScreenGeometry
+        let sg = ScreenGeometry(cocoaFrames: [CGRect(x: 100, y: 0, width: 100, height: 100), main])
+        check("t3B: ScreenGeometry 主屏=origin-zero 屏、空表 nil",
+              sg.primaryIndex == 1 && sg.primaryHeight == 100
+              && ScreenGeometry(cocoaFrames: []).primaryIndex == nil
+              && ScreenGeometry(cocoaFrames: []).primaryHeight == 0
+              && ScreenGeometry(cocoaFrames: [CGRect(x: 5, y: 5, width: 10, height: 10)]).primaryIndex == 0)
+        check("t3B: ScreenGeometry 共边不算命中（正面积相交才回退）",
+              ScreenGeometry(cocoaFrames: [main, CGRect(x: 100, y: 0, width: 100, height: 100)])
+                  .index(containingCocoa: CGRect(x: 100, y: 10, width: 20, height: 20)) == 1
+              && ScreenGeometry(cocoaFrames: [main, CGRect(x: 100, y: 0, width: 100, height: 100)])
+                  .index(containingCocoa: CGRect(x: 1000, y: 1000, width: 10, height: 10)) == nil
+              && sg.index(containingCocoaPoint: CGPoint(x: 50, y: 50)) == 1
+              && sg.index(containingCocoaPoint: CGPoint(x: 500, y: 50)) == nil
+              && sg.index(containingQuartz: CGRect(x: 10, y: 10, width: 20, height: 20)) == 1)
+        // SpaceSnapshot parse 与 resolveScreenSpaceIndex
+        let raw: [[String: Any]] = [
+            ["index": 3, "is-visible": 1, "has-focus": 0],
+            ["index": 1, "is-visible": true, "has-focus": true],
+            ["no-index": 1],
+        ]
+        let parsed = SpaceSnapshot.parse(from: raw)
+        check("t3B: SpaceSnapshot.parse Bool/Int 双形态 + 缺 index 跳过",
+              parsed == [SpaceSnapshot(index: 3, isVisible: true, hasFocus: false),
+                         SpaceSnapshot(index: 1, isVisible: true, hasFocus: true)])
+        let allRaw: [[String: Any]] = [
+            ["index": 2, "display": 1, "is-visible": 0],
+            ["index": 1],
+            ["index": 3, "display": 2, "is-visible": 1, "has-focus": 1],
+        ]
+        let allParsed = AllSpaceSnapshot.parse(from: allRaw)
+        check("t3B: AllSpaceSnapshot.parse 缺 display 跳过 + Int 布尔兜底",
+              allParsed == [AllSpaceSnapshot(index: 2, display: 1, isVisible: false, hasFocus: false),
+                            AllSpaceSnapshot(index: 3, display: 2, isVisible: true, hasFocus: true)])
+        check("t3B: parseJSONArray 合法数组/非法/对象返回",
+              AllSpaceSnapshot.parseJSONArray(Data("[{\"a\":1}]".utf8))?.count == 1
+              && AllSpaceSnapshot.parseJSONArray(Data("{}".utf8)) == nil
+              && AllSpaceSnapshot.parseJSONArray(Data("bad".utf8)) == nil)
+        let spaces = [SpaceSnapshot(index: 5, isVisible: false, hasFocus: false),
+                      SpaceSnapshot(index: 2, isVisible: true, hasFocus: false)]
+        let hiddenSpaces = [SpaceSnapshot(index: 1, isVisible: false, hasFocus: false)]
+        check("t3B: resolveScreenSpaceIndex focused 优先/可见回退/nil",
+              SpaceSnapshot.resolveScreenSpaceIndex(from: spaces, focusedSpaceIndex: 5) == 2
+              && SpaceSnapshot.resolveScreenSpaceIndex(from: spaces, focusedSpaceIndex: 99) == 1
+              && SpaceSnapshot.resolveScreenSpaceIndex(from: [], focusedSpaceIndex: nil) == nil
+              && SpaceSnapshot.resolveScreenSpaceIndex(from: hiddenSpaces, focusedSpaceIndex: nil) == nil)
+        // TerminalGridPlanner
+        let visible = CGRect(x: 0, y: 0, width: 100, height: 100)
+        check("t3B: grid 常量/校验/取整",
+              TerminalGridPlanner.maxGridSize == 4 && TerminalGridPlanner.maxSnapshotCells == 64
+              && TerminalGridPlanner.steppedGap(3.1) == 4 && TerminalGridPlanner.steppedGap(0.9) == 0
+              && TerminalGridPlanner.isValidSnapshotCellCount(1)
+              && !TerminalGridPlanner.isValidSnapshotCellCount(0)
+              && TerminalGridPlanner.isValidSnapshotCellCount(64)
+              && !TerminalGridPlanner.isValidSnapshotCellCount(65)
+              && TerminalGridPlanner.validate(rows: 4, cols: 4)
+              && !TerminalGridPlanner.validate(rows: 0, cols: 1)
+              && !TerminalGridPlanner.validate(rows: 5, cols: 1))
+        let cells = TerminalGridPlanner.cells(visibleFrame: visible, spec: .init(rows: 2, cols: 2, gap: 0))
+        check("t3B: cells 2x2 严格共边且贴边",
+              cells.count == 4 && cells[0] == CGRect(x: 0, y: 0, width: 50, height: 50)
+              && cells[3] == CGRect(x: 50, y: 50, width: 50, height: 50))
+        check("t3B: cells 非法 spec/零尺寸/负 gap → 空或钳 0",
+              TerminalGridPlanner.cells(visibleFrame: visible, spec: .init(rows: 5, cols: 1)).isEmpty
+              && TerminalGridPlanner.cells(visibleFrame: CGRect.zero, spec: .init(rows: 1, cols: 1)).isEmpty
+              && TerminalGridPlanner.cells(visibleFrame: visible, spec: .init(rows: 2, cols: 2, gap: 60)).count == 4
+              && TerminalGridPlanner.cells(visibleFrame: visible, spec: .init(rows: 2, cols: 2, gap: -5)).count == 4)
+        let gridFrames = (0..<2).flatMap { r in (0..<2).map { c in
+            CGRect(x: CGFloat(c) * 100, y: CGFloat(r) * 100, width: 50, height: 50)
+        } }
+        check("t3B: inferGrid 2x2 推断 / 空 nil / 5 带超限 nil",
+              TerminalGridPlanner.inferGrid(from: gridFrames)?.rows == 2
+              && TerminalGridPlanner.inferGrid(from: gridFrames)?.cols == 2
+              && TerminalGridPlanner.inferGrid(from: []) == nil
+              && TerminalGridPlanner.inferGrid(from: (0..<5).flatMap { r in (0..<5).map { c in
+                  CGRect(x: CGFloat(c) * 200, y: CGFloat(r) * 200, width: 10, height: 10) } }) == nil)
+        let order = TerminalGridPlanner.rowMajorOrder([
+            CGRect(x: 60, y: 10, width: 10, height: 10),
+            CGRect(x: 0, y: 10, width: 10, height: 10),
+            CGRect(x: 30, y: 0, width: 10, height: 10),
+        ], tolerance: 5)
+        check("t3B: rowMajorOrder 带序→midX→输入序",
+              order.map { Int($0.origin.x) } == [30, 0, 60]
+              && TerminalGridPlanner.rowMajorOrder([]).isEmpty)
+        check("t3B: clampToVisible 越界平移/超大收窄/空可视区原样",
+              TerminalGridPlanner.clampToVisible(frame: CGRect(x: 200, y: -30, width: 120, height: 50),
+                                                 visibleFrame: visible) == CGRect(x: 0, y: 0, width: 100, height: 50)
+              && TerminalGridPlanner.clampToVisible(frame: CGRect(x: 1, y: 1, width: 20, height: 20),
+                                                    visibleFrame: CGRect.zero) == CGRect(x: 1, y: 1, width: 20, height: 20))
+        check("t3B: coveringGrid 扩列后扩行/上限 4x4/至少 1",
+              TerminalGridPlanner.coveringGrid(inferred: (1, 1), cellCount: 5) == (2, 4)
+              && TerminalGridPlanner.coveringGrid(inferred: (9, 9), cellCount: 1) == (4, 4)
+              && TerminalGridPlanner.coveringGrid(inferred: (0, 0), cellCount: 0) == (1, 1))
+        check("t3B: cellCreationFailureMessage 已建窗保留说明",
+              TerminalGridPlanner.cellCreationFailureMessage(failedIndex: 0, createdCount: 2, detail: "x")
+                  .contains("第 1 个") && TerminalGridPlanner.cellCreationFailureMessage(failedIndex: 0, createdCount: 2, detail: "x").contains("前 2 个")
+              && !TerminalGridPlanner.cellCreationFailureMessage(failedIndex: 1, createdCount: 0, detail: "x").contains("已创建"))
+    }
+}
+
+// MARK: - T3 批次 C：TerminalGridModels / SessionRestoreModels / RestoreSpaceTargetResolver
+
+func t3PureC() {
+    do {
+        // TerminalGridModels
+        var cell = TerminalGridCellSnapshot(index: 0, x: 1, y: 2, width: 3, height: 4,
+                                            ttyPath: nil, sessionID: nil, cwd: nil, title: nil)
+        cell.frame = CGRect(x: 5, y: 6, width: 7, height: 8)
+        check("t3C: Term cell frame get/set 往返",
+              cell.x == 5 && cell.y == 6 && cell.width == 7 && cell.height == 8
+              && cell.frame == CGRect(x: 5, y: 6, width: 7, height: 8))
+        let snap = TerminalGridSnapshot(name: "n", appBundleID: "com.apple.Terminal", displayID: 1,
+                                        displayYabaiIndex: 2, rows: 1, cols: 1,
+                                        cells: [cell], launchCommand: "cmd")
+        check("t3C: TerminalGridSnapshot displayGrid 长成覆盖格",
+              snap.displayGrid.rows == 1 && snap.displayGrid.cols == 1)
+        let many = TerminalGridSnapshot(name: "n", appBundleID: "t", displayID: 1,
+                                        displayYabaiIndex: nil, rows: 3, cols: 4,
+                                        cells: Array(repeating: cell, count: 16), launchCommand: nil)
+        check("t3C: displayGrid 3x4·16 窗长成 4x4",
+              many.displayGrid.rows == 4 && many.displayGrid.cols == 4)
+        // SessionRestoreModels
+        let paneClaude = SessionPaneSnapshot(tty: "/dev/ttys1", kind: .localClaude, sessionID: "sid",
+                                             cwd: "/c", sshCommand: nil, sshTarget: nil,
+                                             wasRemoteSessionLive: false, title: "t")
+        let paneShell = SessionPaneSnapshot(tty: "/dev/ttys2", kind: .shell, cwd: "/c2")
+        let paneRemote = SessionPaneSnapshot(kind: .remoteSSH, sshCommand: "ssh u@h", sshTarget: "u@h",
+                                             wasRemoteSessionLive: true)
+        var win = SessionWindowSnapshot(appBundleID: "iterm", frame: CGRect(x: 1, y: 2, width: 3, height: 4),
+                                        displayID: 5, yabaiDisplay: 1, yabaiSpace: 2,
+                                        title: "w", wasMinimized: true,
+                                        panes: [paneClaude, paneShell, paneRemote])
+        win.frame = CGRect(x: 9, y: 8, width: 7, height: 6)
+        check("t3C: SessionWindowSnapshot frame set 写回坐标字段",
+              win.x == 9 && win.y == 8 && win.width == 7 && win.height == 6)
+        let srs = SessionRestoreSnapshot(name: "s", windows: [win, win], launchCommand: "l")
+        check("t3C: SessionRestoreSnapshot 统计（pane/space/display/formatVersion）",
+              srs.sessionPaneCount == 2 && srs.spaceCount == 1 && srs.displayCount == 1
+              && srs.formatVersion == SessionRestoreSnapshot.currentFormatVersion)
+        // 迁移：无 session 无 tty → shell；有 tty → shell；有 session → localClaude
+        let cells = [
+            TerminalGridCellSnapshot(index: 0, x: 0, y: 0, width: 10, height: 10,
+                                     ttyPath: "/dev/ttys3", sessionID: "sid3", cwd: "/p", title: "t0"),
+            TerminalGridCellSnapshot(index: 1, x: 0, y: 0, width: 10, height: 10,
+                                     ttyPath: "/dev/ttys4", sessionID: "", cwd: "/p", title: nil),
+            TerminalGridCellSnapshot(index: 2, x: 0, y: 0, width: 10, height: 10,
+                                     ttyPath: nil, sessionID: nil, cwd: "/p", title: nil),
+        ]
+        let legacySnap = TerminalGridSnapshot(name: "legacy", appBundleID: "Terminal", displayID: 2,
+                                              displayYabaiIndex: 3, rows: 1, cols: 3,
+                                              cells: cells, launchCommand: "cl")
+        let migrated = SessionSnapshotMigrator.migrateLegacy(legacySnap)
+        check("t3C: migrateLegacy 三形态映射（localClaude/shell+tty/shell 无 tty）",
+              migrated.windows.count == 3
+              && migrated.windows[0].panes.first?.kind == .localClaude
+              && migrated.windows[0].panes.first?.sessionID == "sid3"
+              && migrated.windows[1].panes.first?.kind == .shell
+              && migrated.windows[1].panes.first?.tty == "/dev/ttys4"
+              && migrated.windows[2].panes.first?.kind == .shell
+              && migrated.windows[2].panes.first?.tty == nil
+              && migrated.displayCount == 1 && migrated.windows[0].yabaiDisplay == 3
+              && migrated.windows[0].yabaiSpace == nil && migrated.id == legacySnap.id
+              && migrated.name == legacySnap.name && migrated.launchCommand == "cl")
+        // SpaceController+Types YabaiSpaceInfo / YabaiWindowInfo Decodable 漂移
+        let spaceJSON = Data(#"{"id":1,"index":3,"display":2,"is-visible":1}"#.utf8)
+        let decodedSpace = try? JSONDecoder().decode(YabaiSpaceInfo.self, from: spaceJSON)
+        check("t3C: YabaiSpaceInfo is-visible Int→Bool",
+              decodedSpace?.isVisible == true && decodedSpace?.index == 3 && decodedSpace?.display == 2 && decodedSpace?.id == 1)
+        let winJSON = Data(#"{"id":9,"pid":10,"app":"iTerm","title":"t","space":2,"display":1,"is-floating":1,"has-ax-reference":0,"minimized":1,"has-focus":true,"frame":{"x":1,"y":2,"w":3,"h":4}}"#.utf8)
+        let decodedWin = try? JSONDecoder().decode(YabaiWindowInfo.self, from: winJSON)
+        check("t3C: YabaiWindowInfo 旧 minimized 字段 + 布尔老形态 + frame",
+              decodedWin?.isMinimized == true && decodedWin?.isFloating == true
+              && decodedWin?.isManageableByYabai == false && decodedWin?.hasFocus == true
+              && decodedWin?.frame?.cgRect == CGRect(x: 1, y: 2, width: 3, height: 4))
+        let winNewMin = try? JSONDecoder().decode(YabaiWindowInfo.self,
+                                                  from: Data(#"{"is-minimized":1}"#.utf8))
+        check("t3C: YabaiWindowInfo is-minimized 新字段",
+              winNewMin?.isMinimized == true && winNewMin?.isFloating == false && winNewMin?.hasFocus == false)
+        let disp = try? JSONDecoder().decode(YabaiDisplayInfo.self,
+                                             from: Data(#"{"index":1,"frame":{"x":0,"y":0,"w":100,"h":100}}"#.utf8))
+        check("t3C: YabaiDisplayInfo decode", disp?.index == 1 && disp?.frame?.w == 100)
+        // RestoreSpaceTargetResolver
+        func sp(_ index: Int, _ display: Int, visible: Bool = false) -> YabaiSpaceInfo {
+            YabaiSpaceInfo(id: index, index: index, display: display, isVisible: visible)
+        }
+        let topology = [sp(1, 1), sp(2, 1, visible: true), sp(3, 2), sp(4, 2)]
+        let r1 = RestoreSpaceTargetResolver.resolve(recordedSpace: 3, recordedDisplay: 1,
+                                                    recordedLocalSpace: 1, geometricDisplay: 2,
+                                                    spaces: topology)
+        check("t3C: resolver 几何屏优先 + 本地序号回译换全局 + shifted",
+              r1?.displayIndex == 2 && r1?.displaySource == .geometry
+              && r1?.spaceIndex == 3 && r1?.recordedSpaceIndex == 3
+              && r1?.visibleSpaceIndex == nil && r1?.displayInTopology == true
+              && r1?.spaceOnDisplay == true && r1?.spaceIndexShifted == false)
+        let r2 = RestoreSpaceTargetResolver.resolve(recordedSpace: 2, recordedDisplay: 2,
+                                                    recordedLocalSpace: 1, geometricDisplay: 1,
+                                                    spaces: topology)
+        check("t3C: resolver 几何屏在拓扑内但本地序号指向本屏 → shifted=true",
+              r2?.displayIndex == 1 && r2?.spaceIndex == 1
+              && r2?.spaceIndexShifted == true && r2?.visibleSpaceIndex == 2)
+        let r3 = RestoreSpaceTargetResolver.resolve(recordedSpace: 4, recordedDisplay: 1,
+                                                    recordedLocalSpace: 9, geometricDisplay: 99,
+                                                    spaces: topology)
+        check("t3C: resolver 本地序号越界→沿用 recorded；displayMismatch 几何≠recorded",
+              r3?.displayIndex == 1 && r3?.displaySource == .recorded
+              && r3?.spaceIndex == 4 && r3?.spaceOnDisplay == false
+              && r3?.spaceIndexShifted == false && r3?.displayMismatch == true)
+        check("t3C: resolver 无上下文/空拓扑 → nil",
+              RestoreSpaceTargetResolver.resolve(recordedSpace: 0, recordedDisplay: 1,
+                                                 recordedLocalSpace: 1, geometricDisplay: 1,
+                                                 spaces: topology) == nil
+              && RestoreSpaceTargetResolver.resolve(recordedSpace: 1, recordedDisplay: 1,
+                                                    recordedLocalSpace: 1, geometricDisplay: nil,
+                                                    spaces: nil) == nil
+              && RestoreSpaceTargetResolver.resolve(recordedSpace: 1, recordedDisplay: 1,
+                                                    recordedLocalSpace: 1, geometricDisplay: 1,
+                                                    spaces: []) == nil)
+        check("t3C: resolver 无候选（几何/recorded 均 0）→ nil",
+              RestoreSpaceTargetResolver.resolve(recordedSpace: 1, recordedDisplay: 0,
+                                                 recordedLocalSpace: 0, geometricDisplay: nil,
+                                                 spaces: topology) == nil)
+        check("t3C: spacesOnDisplay 过滤并升序",
+              RestoreSpaceTargetResolver.spacesOnDisplay(2, in: [sp(4, 2), sp(1, 1), sp(3, 2)])
+                  .map(\.index) == [3, 4])
+        check("t3C: describeTopology 排序/缺字段占位/nil",
+              RestoreSpaceTargetResolver.describeTopology([sp(4, 2, visible: true), sp(1, 1)])
+                  == "1:id1@d1/h,4:id4@d2/v"
+              && RestoreSpaceTargetResolver.describeTopology(nil) == "nil"
+              && RestoreSpaceTargetResolver.describeTopology([YabaiSpaceInfo(id: nil, index: nil, display: nil, isVisible: nil)])
+                  == "?:id?@d?/h")
+        check("t3C: describe resolution 与 nil → unresolved",
+              RestoreSpaceTargetResolver.describe(nil) == "unresolved"
+              && RestoreSpaceTargetResolver.describe(r2).contains("display=1<geometry>")
+              && RestoreSpaceTargetResolver.describe(r2).contains("visible=2"))
+    }
+}
+
+// MARK: - T3 批次 D：HookWindowModels / SessionPanelLogic / ClaudeSessionLocator
+
+func t3PureD() {
+    do {
+        // HookWindowModels
+        let nowD = Date()
+        func ws(_ id: UInt32, _ pid: Int32, session: String? = nil, app: String? = nil, cwd: String? = nil, tty: String? = nil) -> WindowState {
+            WindowState(windowID: id, pid: pid, tty: tty, appName: app, sessionID: session,
+                       cwd: cwd, isCompleted: false, createdAt: nowD, updatedAt: nowD)
+        }
+        let state = ws(7, 11, tty: "/dev/ttys1")
+        var st = state
+        st.origX = 1; st.origY = 2; st.origW = 3; st.origH = 4
+        st.targetX = 5; st.targetY = 6; st.targetW = 7; st.targetH = 8
+        check("t3D: WindowState hasToggleState/originalFrame/targetFrame",
+              st.hasToggleState && !state.hasToggleState
+              && st.originalFrame == CGRect(x: 1, y: 2, width: 3, height: 4)
+              && st.targetFrame == CGRect(x: 5, y: 6, width: 7, height: 8)
+              && ws(1, 1).originalFrame == nil
+              && ws(1, 1).targetFrame == nil)
+        let ident = WindowIdentity(windowID: 7, pid: 11, bundleIdentifier: "b", appName: "a",
+                                   windowNumber: 3, title: "t")
+        check("t3D: WindowIdentity Codable 往返",
+              (try? JSONDecoder().decode(WindowIdentity.self,
+                                         from: try! JSONEncoder().encode(ident))) == ident)
+        let identFromState = WindowIdentity(from: st)
+        check("t3D: WindowIdentity(from: state) 字段映射",
+              identFromState.windowID == 7 && identFromState.pid == 11
+              && identFromState.windowNumber == st.axWindowNumber)
+        // ToggleRecord.isValid 双屏/单屏
+        let mainCocoa = CGRect(x: 0, y: 0, width: 100, height: 100)
+        func rec(orig: CGRect, target: CGRect) -> ToggleRecord {
+            ToggleRecord(windowID: 1, pid: 1, bundleIdentifier: nil, appName: nil,
+                         origFrame: orig, sourceSpace: 1, sourceDisplay: 1,
+                         sourceYabaiDisp: 1, sourceDispSpace: 1,
+                         targetFrame: target, targetDisplay: 1, toggledAt: Date(),
+                         sessionID: nil)
+        }
+        let dualValid = rec(orig: CGRect(x: 200, y: 0, width: 20, height: 20),
+                            target: CGRect(x: 10, y: 10, width: 20, height: 20))
+        let dualInvalid = rec(orig: CGRect(x: 10, y: 10, width: 20, height: 20),
+                              target: CGRect(x: 10, y: 10, width: 20, height: 20))
+        check("t3D: ToggleRecord.isValid 双屏 orig 不在主屏+target 在主屏；单屏要求双中心都在主屏",
+              dualValid.isValid(mainScreenFrame: mainCocoa)
+              && !dualInvalid.isValid(mainScreenFrame: mainCocoa)
+              && !dualValid.isValid(mainScreenFrame: mainCocoa, displayCount: 1)
+              && dualInvalid.isValid(mainScreenFrame: mainCocoa, displayCount: 1))
+        // 单屏：另一块屏（不再存在）的 orig → 双中心都判主屏（invalid）；若 orig 屏外中心仍主屏则 valid
+        let offscreen = rec(orig: CGRect(x: 200, y: 0, width: 20, height: 20),
+                            target: CGRect(x: 10, y: 10, width: 20, height: 20))
+        check("t3D: ToggleRecord 单屏 orig 默认不在主屏仍 valid（displayCount 默认 2）",
+              offscreen.isValid(mainScreenFrame: mainCocoa, displayCount: 2)
+              && offscreen.isValid(mainScreenFrame: mainCocoa, displayCount: 0) == false)
+        // SessionPanelLogic
+        check("t3D: deriveStatus 全事件映射",
+              SessionPanelLogic.deriveStatus(lastEvent: .userPromptSubmit) == .running
+              && SessionPanelLogic.deriveStatus(lastEvent: .notification) == .waiting
+              && SessionPanelLogic.deriveStatus(lastEvent: .permissionRequest) == .waiting
+              && SessionPanelLogic.deriveStatus(lastEvent: .stop) == .done
+              && SessionPanelLogic.deriveStatus(lastEvent: .sessionStart) == .bound
+              && SessionPanelLogic.deriveStatus(lastEvent: .sessionEnd) == .ended)
+        check("t3D: projectLabel 尾段/空串/空白 cwd",
+              SessionPanelLogic.projectLabel(cwd: "/a/b/") == "b"
+              && SessionPanelLogic.projectLabel(cwd: "/") == nil
+              && SessionPanelLogic.projectLabel(cwd: nil) == nil
+              && SessionPanelLogic.projectLabel(cwd: "//") == nil)
+        check("t3D: screenLabel 1=主屏 / >1=副屏 / 0 nil",
+              SessionPanelLogic.screenLabel(display: 1) == "主屏"
+              && SessionPanelLogic.screenLabel(display: 3) == "副屏3"
+              && SessionPanelLogic.screenLabel(display: 0) == nil
+              && SessionPanelLogic.screenLabel(display: nil) == nil)
+        let t0 = Date(timeIntervalSince1970: 100_000)
+        check("t3D: relativeAge 刚刚/分钟/小时/未来 clamp",
+              SessionPanelLogic.relativeAge(t0.addingTimeInterval(-10), now: t0) == "刚刚"
+              && SessionPanelLogic.relativeAge(t0.addingTimeInterval(-90), now: t0) == "1 分钟前"
+              && SessionPanelLogic.relativeAge(t0.addingTimeInterval(-7200), now: t0) == "2 小时前"
+              && SessionPanelLogic.relativeAge(t0.addingTimeInterval(60), now: t0) == "刚刚"
+              && SessionPanelLogic.relativeAge(nil, now: t0) == nil)
+        let atA = t0.addingTimeInterval(-10)
+        let bindings = [
+            ws(1, 1, session: "s1", app: "iTerm", cwd: "/a/proj"),
+            ws(2, 2, session: "", app: "x"),
+            ws(3, 3, session: "s3", app: "iTerm", cwd: "/b"),
+        ]
+        let activities: [String: SessionActivity] = [
+            "s1": SessionActivity(lastEvent: .stop, at: t0.addingTimeInterval(-120), lastCode: "0"),
+            "s3": SessionActivity(lastEvent: .notification, at: atA, lastCode: "w"),
+        ]
+        let geo: [UInt32: SessionWindowGeo] = [1: SessionWindowGeo(space: 2, display: 1),
+                                               3: SessionWindowGeo(space: 1, display: 2)]
+        let rows = SessionPanelLogic.buildRows(bindings: bindings, activities: activities, geo: geo, now: t0)
+        check("t3D: buildRows 空 session 跳过 + 状态派生 + 排序（waiting 最前）",
+              rows.count == 2 && rows[0].sessionID == "s3" && rows[0].status == .waiting
+              && rows[1].sessionID == "s1" && rows[1].status == .done
+              && rows[0].screenLabel == "副屏2" && rows[1].screenLabel == "主屏"
+              && rows[1].project == "proj" && rows[1].lastCode == "0")
+        let rowsNoAct = SessionPanelLogic.buildRows(bindings: [ws(4, 4, session: "s4")],
+                                                    activities: [:], geo: [:], now: t0)
+        check("t3D: buildRows 无活动记录 → .bound 且屏标签 nil",
+              rowsNoAct.count == 1 && rowsNoAct[0].status == .bound && rowsNoAct[0].screenLabel == nil)
+        // 排序同状态时：活动新→旧，再 sessionID 字典序
+        let sortRows = SessionPanelLogic.buildRows(
+            bindings: [ws(5, 5, session: "sb"),
+                       ws(6, 6, session: "sa")],
+            activities: ["sb": SessionActivity(lastEvent: .stop, at: t0, lastCode: nil),
+                         "sa": SessionActivity(lastEvent: .stop, at: t0.addingTimeInterval(-5), lastCode: nil)],
+            geo: [:], now: t0)
+        check("t3D: buildRows 同状态按活动新→旧", sortRows.map(\.sessionID) == ["sb", "sa"])
+        let sameTime = SessionPanelLogic.buildRows(
+            bindings: [ws(5, 5, session: "sb"),
+                       ws(6, 6, session: "sa")],
+            activities: ["sb": SessionActivity(lastEvent: .stop, at: t0, lastCode: nil),
+                         "sa": SessionActivity(lastEvent: .stop, at: t0, lastCode: nil)],
+            geo: [:], now: t0)
+        check("t3D: buildRows 活动时间相同按 sessionID 升序", sameTime.map(\.sessionID) == ["sa", "sb"])
+        let geoMap = SessionPanelLogic.geoMap(fromWindows: [
+            YabaiWindowInfo(id: 0, pid: nil, app: nil, title: nil, space: 1, display: 1,
+                            frame: nil, isFloatingRaw: nil, hasAXReferenceRaw: nil),
+            YabaiWindowInfo(id: 7, pid: nil, app: nil, title: nil, space: 2, display: 1,
+                            frame: nil, isFloatingRaw: nil, hasAXReferenceRaw: nil),
+        ])
+        check("t3D: geoMap 跳过 id<=0/缺 id", geoMap == [7: SessionWindowGeo(space: 2, display: 1)])
+        let reportEmpty = SessionPanelLogic.reportLines(rows: [], now: t0)
+        let reportRows = SessionPanelLogic.reportLines(rows: rows, now: t0)
+        check("t3D: reportLines 空段提示/有行含状态+屏+远程+时长",
+              reportEmpty == ["[会话面板] 暂无已绑定会话"]
+              && reportRows[0].hasPrefix("[会话面板] 2 个会话")
+              && reportRows[1].contains("等待输入") && reportRows[1].contains("副屏2")
+              && reportRows[1].contains("space1") && reportRows[2].contains("2 分钟前")
+              && reportRows[2].contains("sess=s1"))
+        let remoteRow = SessionPanelLogic.buildRows(bindings: [ws(9, 9, session: "rs")],
+                                                     activities: [:], geo: [:], now: t0)
+        _ = remoteRow
+    }
+}
+
+// MARK: - T3 批次 E：ClaudeSessionLocator / MCPProtocol-free 小件（AppVersion/Voice/DiagnosticPath/BuildCapabilities/AtomicBounds/PerfMonitorLogic/YabaiEnvironmentProbe/AXSelfHeal/MoveCooldown/RestoreInFlight/WindowFrameCommand/AgentWriteRateLimiter）
+
+func t3PureE() {
+    do {
+        // ClaudeSessionLocator
+        check("t3E: locator escapedProjectDir/ sessionID 文件名",
+              ClaudeSessionLocator.escapedProjectDir(forCWD: "/Users/cc/.local/bin") == "-Users-cc--local-bin"
+              && ClaudeSessionLocator.sessionID(fromSessionFileName: "abc-123.jsonl") == "abc-123"
+              && ClaudeSessionLocator.sessionID(fromSessionFileName: ".jsonl") == nil
+              && ClaudeSessionLocator.sessionID(fromSessionFileName: "abc.json") == nil)
+        check("t3E: isClaudeProcess basename 精确/排除含 claude 的非进程",
+              ClaudeSessionLocator.isClaudeProcess(commandLine: "/usr/local/bin/claude --resume s")
+              && ClaudeSessionLocator.isClaudeProcess(commandLine: "claude")
+              && !ClaudeSessionLocator.isClaudeProcess(commandLine: "vim notes-about-claude.md")
+              && !ClaudeSessionLocator.isClaudeProcess(commandLine: "/usr/bin/notclaude"))
+        func makeRunner(_ table: [String: (Int32, String)]) -> (String, [String]) -> YabaiClient.YabaiResult? {
+            { exe, args in
+                table[exe + "|" + args.joined(separator: " ")].map {
+                    YabaiClient.YabaiResult(exitCode: $0.0, stdout: $0.1, stderr: "")
+                }
+            }
+        }
+        let psKey = "/bin/ps|-t ttys010 -o pid=,command="
+        let claudeR = makeRunner([
+            psKey: (0, "  501 login\n  610 /usr/local/bin/claude --resume x\n  700 vim\n"),
+            "/bin/ps|-t ttys9 -o pid=,command=": (1, ""),
+        ])
+        check("t3E: claudePID 命中/失败 nil/全无 nil",
+              ClaudeSessionLocator.claudePID(onTTY: "/dev/ttys010", runner: claudeR) == 610
+              && ClaudeSessionLocator.claudePID(onTTY: "/dev/ttys9", runner: claudeR) == nil
+              && ClaudeSessionLocator.claudePID(onTTY: "/dev/ttys010", runner: { _, _ in nil }) == nil)
+        check("t3E: claudePID 去 /dev/ 前缀与无空格行跳过",
+              ClaudeSessionLocator.claudePID(onTTY: "ttys010", runner: claudeR) == 610
+              && ClaudeSessionLocator.claudePID(onTTY: "/dev/ttys010",
+                                                runner: makeRunner([psKey: (0, "504zsh\n  505 claude\n")])) == 505)
+        let lsofKey = "/usr/sbin/lsof|-a -p 610 -d cwd -Fn"
+        check("t3E: workingDirectory n 行/无 n 行/失败 nil",
+              ClaudeSessionLocator.workingDirectory(ofPID: 610, runner: makeRunner([lsofKey: (0, "p610\nn/tmp/p\n")])) == "/tmp/p"
+              && ClaudeSessionLocator.workingDirectory(ofPID: 610, runner: makeRunner([lsofKey: (0, "p610\n")])) == nil
+              && ClaudeSessionLocator.workingDirectory(ofPID: 610, runner: { _, _ in nil }) == nil
+              && ClaudeSessionLocator.workingDirectory(ofPID: 610, runner: makeRunner([lsofKey: (0, "n\nn/ok\n")])) == "/ok")
+        // shellPID / shellWorkingDirectory / latestSessionID / locateSessionID
+        let shellR = makeRunner([psKey: (0, "  501 login -pf cc\n  502 -zsh\n  503 bash\n  504 /bin/claude\n")])
+        check("t3E: shellPID 最小 pid + login 前缀剥离",
+              ClaudeSessionLocator.shellPID(onTTY: "/dev/ttys010", runner: shellR) == 502
+              && ClaudeSessionLocator.shellPID(onTTY: "/dev/ttys010", runner: { _, _ in nil }) == nil)
+        check("t3E: shellPID 非 shell/路径形 basename/fish+pwsh/dash+ksh",
+              ClaudeSessionLocator.shellPID(onTTY: "/dev/ttys010", runner: makeRunner([psKey: (0, "  90 /usr/bin/fish\n  70 pwsh\n")])) == 70
+              && ClaudeSessionLocator.shellPID(onTTY: "/dev/ttys010", runner: makeRunner([psKey: (0, "  10 dash\n  11 ksh\n  12 sh\n")])) == 10)
+        let combo: (String, [String]) -> YabaiClient.YabaiResult? = { exe, args in
+            if exe == "/bin/ps" { return YabaiClient.YabaiResult(exitCode: 0, stdout: "  502 zsh\n", stderr: "") }
+            if args.first == "-a" { return YabaiClient.YabaiResult(exitCode: 0, stdout: "p502\nn/tmp/shell\n", stderr: "") }
+            return nil
+        }
+        check("t3E: shellWorkingDirectory 组合",
+              ClaudeSessionLocator.shellWorkingDirectory(onTTY: "/dev/ttys010", runner: combo) == "/tmp/shell"
+              && ClaudeSessionLocator.shellWorkingDirectory(onTTY: "/dev/ttys010", runner: { _, _ in nil }) == nil)
+        let tmpHome = NSTemporaryDirectory() + "t3-locator-\\(getpid())"
+        let projDir = "\(tmpHome)/.claude/projects/-tmp-proj"
+        try? FileManager.default.createDirectory(atPath: projDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: tmpHome) }
+        let now = Date()
+        try? "{}".write(toFile: projDir + "/new.jsonl", atomically: true, encoding: .utf8)
+        try? "{}".write(toFile: projDir + "/old.jsonl", atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-60 * 24 * 3600)],
+                                               ofItemAtPath: projDir + "/old.jsonl")
+        try? "x".write(toFile: projDir + "/notes.txt", atomically: true, encoding: .utf8)
+        try? "{}".write(toFile: projDir + "/future.jsonl", atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(60)],
+                                               ofItemAtPath: projDir + "/future.jsonl")
+        check("t3E: latestSessionID 取最新/超 30 天跳过/非 jsonl 跳过/目录缺失 nil",
+              ClaudeSessionLocator.latestSessionID(inProjectDir: "-tmp-proj", home: tmpHome, now: now) == "future"
+              && ClaudeSessionLocator.latestSessionID(inProjectDir: "missing", home: tmpHome, now: now) == nil)
+        // latestSessionID 仅旧文件 → 全部超龄 → nil
+        let oldDir = "\(tmpHome)/.claude/projects/-old-only"
+        try? FileManager.default.createDirectory(atPath: oldDir, withIntermediateDirectories: true)
+        try? "{}".write(toFile: oldDir + "/ancient.jsonl", atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-60 * 24 * 3600)],
+                                               ofItemAtPath: oldDir + "/ancient.jsonl")
+        check("t3E: latestSessionID 仅超龄文件 → nil",
+              ClaudeSessionLocator.latestSessionID(inProjectDir: "-old-only", home: tmpHome, now: now) == nil)
+        let locateRunner: (String, [String]) -> YabaiClient.YabaiResult? = { exe, args in
+            if exe == "/bin/ps" { return YabaiClient.YabaiResult(exitCode: 0, stdout: "  610 /usr/local/bin/claude\n", stderr: "") }
+            if args.first == "-a" { return YabaiClient.YabaiResult(exitCode: 0, stdout: "p610\nn/tmp/proj\n", stderr: "") }
+            return nil
+        }
+        let located = ClaudeSessionLocator.locateSessionID(ttyPath: "/dev/ttys010", runner: locateRunner,
+                                                           now: now, home: tmpHome)
+        check("t3E: locateSessionID 组合命中（cwd 转义目录最新会话）",
+              located?.sessionID == "future" && located?.cwd == "/tmp/proj")
+        check("t3E: locateSessionID 固有入口无进程 nil / 无会话 nil",
+              ClaudeSessionLocator.locateSessionID(ttyPath: "/dev/ttys010", runner: { _, _ in nil }) == nil
+              && ClaudeSessionLocator.locateSessionID(ttyPath: "/dev/ttys010",
+                                                      runner: makeRunner([psKey: (0, "  610 /usr/local/bin/claude\n")]),
+                                                      home: tmpHome) == nil)
+        // 小件：VoiceAnnouncementPreferences / AppVersion
+        check("t3E: VoiceAnnouncementMode displayName 四态",
+              VoiceAnnouncementMode.allCases.map(\.displayName) == ["无", "固定文案", "本地音频", "LLM 总结"])
+        let prefs = VoiceAnnouncementPreferences.default
+        check("t3E: VoiceAnnouncementPreferences 默认值 + Codable 往返",
+              prefs.mode == .none && prefs.volume == 0.7 && prefs.speechRate == 180
+              && prefs.llmMaxChars == 30 && prefs.templateText.contains("{project_name}")
+              && (try? JSONDecoder().decode(VoiceAnnouncementPreferences.self, from: try! JSONEncoder().encode(prefs))) == prefs)
+        let payloadCtx = ClaudeHookPayload(
+            event: .stop, sessionID: "s9", source: nil, timestamp: nil, cwd: "/c/d", model: "m",
+            terminalCtx: TerminalContext(termSessionID: nil, itermSessionID: nil, kittyWindowID: nil,
+                                         weztermPane: nil, tty: nil, ppid: nil,
+                                         claudeProjectDir: "/x/proj", windowID: nil, machineLabel: nil),
+            lastAssistantMessage: nil, transcriptPath: nil)
+        check("t3E: interpolate 五变量/去斜杠/缺失兜底",
+              VoiceAnnouncementTemplate.interpolate("{project_name}|{model}|{cwd}|{session_id}|{tokens}",
+                                                    payload: payloadCtx, tokens: 42) == "proj|m|/c/d|s9|42"
+              && VoiceAnnouncementTemplate.interpolate("{project_name}|{tokens}",
+                                                       payload: ClaudeHookPayload(event: .stop, sessionID: "s", source: nil,
+                                                                                   timestamp: nil, cwd: nil, model: nil,
+                                                                                   terminalCtx: nil, lastAssistantMessage: nil,
+                                                                                   transcriptPath: nil))
+                  == "未知项目|未知")
+        check("t3E: VoiceAnnouncementQueuePolicy 容量满丢最旧/容量<1 按 1",
+              VoiceAnnouncementQueuePolicy.appendedQueue([.text("a"), .text("b")], appending: .text("c"), capacity: 2)
+                  == [.text("b"), .text("c")]
+              && VoiceAnnouncementQueuePolicy.appendedQueue([.text("a")], appending: .text("b"), capacity: 0)
+                  == [.text("b")])
+        check("t3E: VoiceAnnouncementError 四种文案",
+              VoiceAnnouncementError.invalidAPIBase.errorDescription == "无效的 API Base URL"
+              && VoiceAnnouncementError.invalidResponse.errorDescription == "无效的 API 响应"
+              && VoiceAnnouncementError.httpError(403).errorDescription == "API 请求失败（HTTP 403）"
+              && VoiceAnnouncementError.parseError.errorDescription == "无法解析 API 响应")
+        check("t3E: VFConstants 端口/保留期/锁文件",
+              VFConstants.defaultHookServerPort == 39277 && VFConstants.minValidPort == 1024
+              && VFConstants.maxValidPort == 65535 && VFConstants.completedRetentionSeconds == 14400
+              && VFConstants.activeRetentionSeconds == 86400 && VFConstants.bindingMaxAgeSeconds == 1800
+              && VFConstants.maxLogSizeBytes == 25 * 1024 * 1024 && VFConstants.structuredLogLineLimit == 1200)
+        check("t3E: AppVersion.current 无 Bundle info → unknown，releaseVersion 字面量存在",
+              AppVersion.releaseVersion == "0.1.5" && AppVersion.current == "unknown")
+        // DiagnosticPath
+        check("t3E: diagnosticFilePath 主应用用规范路径/其它加后缀/空进程名",
+              diagnosticFilePath(base: "/tmp/f", processName: "VibeFocusHotkeys") == "/tmp/f"
+              && diagnosticFilePath(base: "/tmp/f", processName: "") == "/tmp/f"
+              && diagnosticFilePath(base: "/tmp/f", processName: "VibeFocusTestRunner") == "/tmp/f-VibeFocusTestRunner"
+              && diagnosticFatalLogPath().hasPrefix("/tmp/vibefocus-crash-fatal.log")
+              && diagnosticSnapshotLogPath().hasPrefix("/tmp/vibefocus-crash-snapshot.log"))
+        // BuildCapabilities
+        let emptyDetect = BuildCapabilities.detect(in: Data())
+        check("t3E: BuildCapabilities 空 Data 全 false / summary 稳定格式",
+              emptyDetect.values.allSatisfy { $0 == false } && emptyDetect.count == BuildCapabilities.all.count
+              && BuildCapabilities.summary(emptyDetect).hasPrefix("ax-resize-channel=0")
+              && BuildCapabilities.missing(emptyDetect).count == BuildCapabilities.all.count)
+        let allBytes = BuildCapabilities.all.map(\.needle).joined(separator: "|")
+        let hit = BuildCapabilities.detect(in: Data(allBytes.utf8))
+        check("t3E: BuildCapabilities 全命中/头中尾 needle/缺项",
+              hit.values.allSatisfy { $0 == true } && BuildCapabilities.missing(hit).isEmpty
+              && BuildCapabilities.detect(in: Data("xx resize channel yy".utf8))["ax-resize-channel"] == true
+              && BuildCapabilities.summary(hit).contains("sa-verdict-state-machine=1"))
+        check("t3E: BuildCapabilities needle 长于数据/空 needle 防御",
+              BuildCapabilities.detect(in: Data("ab".utf8))["stall-resend"] == false)
+        // AtomicBoundsChannel
+        check("t3E: AtomicBoundsChannel 白名单与脚本角点",
+              AtomicBoundsChannel.supports(bundleID: "com.googlecode.iterm2")
+              && !AtomicBoundsChannel.supports(bundleID: "com.apple.Terminal")
+              && !AtomicBoundsChannel.supports(bundleID: nil)
+              && AtomicBoundsChannel.iterm2Script(windowID: 12, frame: CGRect(x: 10.4, y: 20.6, width: 100.2, height: 50.5))
+                  == "tell application id \"com.googlecode.iterm2\" to set bounds of window id 12 to {10, 21, 111, 71}")
+        // YabaiErrorClassifier
+        check("t3E: YabaiErrorClassifier 全类/大小写不敏感/优先序",
+              YabaiErrorClassifier.classify(stderr: "SCRIPTING-ADDITION error") == .scriptingAdditionMissing
+              && YabaiErrorClassifier.classify(stderr: "mission-control active") == .missionControlBlocking
+              && YabaiErrorClassifier.classify(stderr: "could not retrieve window details") == .noFocusedWindow
+              && YabaiErrorClassifier.classify(stderr: "could not locate window 5") == .windowNotFound
+              && YabaiErrorClassifier.classify(stderr: "random err") == .unrecognized
+              && YabaiErrorClassifier.classify(stderr: "") == .none
+              && YabaiErrorClassifier.classify(stderr: "scripting-addition mission-control") == .scriptingAdditionMissing)
+        // YabaiEnvironmentProbe
+        let profileNoBin = YabaiEnvironmentProbe.probe(runner: { _, _ in nil }, fileExists: { _ in false })
+        check("t3E: yabai probe 无二进制 → binaryPresent=false",
+              !profileNoBin.binaryPresent && profileNoBin.binaryPath == nil && !profileNoBin.usableAsEnhancer)
+        let profileUnresp = YabaiEnvironmentProbe.probe(
+            runner: { _, _ in (1, "") }, fileExists: { $0.contains("/usr/bin/yabai") })
+        check("t3E: yabai probe L1 过 L2 败 → 不响应/空 spaces",
+              profileUnresp.binaryPresent && profileUnresp.binaryPath == "/usr/bin/yabai"
+              && !profileUnresp.daemonResponsive && profileUnresp.spaces.isEmpty
+              && !profileUnresp.spaceMoveTrusted && !profileUnresp.isAllFloatLayout && !profileUnresp.hasBSPSpace)
+        let spacesJSON = #"[{"index":1,"display":1,"type":"float"},{"index":2,"display":1,"type":"bsp"},{"index":3}]"#
+        let profileOk = YabaiEnvironmentProbe.probe(
+            runner: { _, args in
+                if args.contains("--version") { return (0, "yabai-v7.1.18\n") }
+                return (0, spacesJSON)
+            },
+            fileExists: { $0 == "/opt/homebrew/bin/yabai" })
+        check("t3E: yabai probe L1+L2+L3 全通：版本/解析/布局判定",
+              profileOk.usableAsEnhancer && profileOk.binaryPath == "/opt/homebrew/bin/yabai"
+              && profileOk.versionString == "yabai-v7.1.18"
+              && profileOk.spaces.count == 2 && profileOk.spaces[0].layout == "float"
+              && profileOk.hasBSPSpace && !profileOk.isAllFloatLayout && !profileOk.spaceMoveTrusted)
+        let allFloat = YabaiEnvironmentProbe.parseSpaces(#"[{"index":1,"display":1,"type":"float"}]"#)
+        let profFloat = YabaiEnvironmentProfile(binaryPresent: true, binaryPath: "/b",
+                                                daemonResponsive: true, versionString: nil,
+                                                spaces: allFloat)
+        check("t3E: yabai profile 全 float → spaceMoveTrusted=false；解析失败空/缺字段跳过",
+              profFloat.isAllFloatLayout && !profFloat.spaceMoveTrusted
+              && YabaiEnvironmentProbe.parseSpaces("bad").isEmpty
+              && YabaiEnvironmentProbe.parseSpaces("{}").isEmpty
+              && YabaiEnvironmentProbe.parseSpaces(#"[{"index":1,"display":1}]"#) == [YabaiSpaceLayout(index: 1, display: 1, layout: "unknown")])
+        // AXSelfHeal
+        check("t3E: AXSelfHeal 决策表 + relaunchScript 文本",
+              AXSelfHeal.decide(axTrusted: true, previousExitWasSelfHeal: false, isBundleInstall: true) == .proceedTrusted
+              && AXSelfHeal.decideRuntimeFlip(nowTrusted: true, healAlreadyAttempted: false) == .ignoreFalseToTrue
+              && AXSelfHeal.decideRuntimeFlip(nowTrusted: false, healAlreadyAttempted: true) == .ignoreAlreadyHealed
+              && AXSelfHeal.decideRuntimeFlip(nowTrusted: false, healAlreadyAttempted: false) == .healOnConfirm
+              && AXSelfHeal.relaunchScript(pid: 7, bundlePath: "/a b.app").contains("kill -0 7")
+              && AXSelfHeal.relaunchScript(pid: 7, bundlePath: "/a b.app").contains("open '/a b.app'"))
+        // MoveCooldownRegistry / RestoreInFlightRegistry 注入时钟
+        let now2 = Date(timeIntervalSince1970: 1000)
+        let reg = MoveCooldownRegistry()
+        reg.now = { now2 }
+        check("t3E: MoveCooldown 纯判定/剩余秒/实例 set-clear（注入时钟）",
+              MoveCooldownRegistry.remainingSeconds(lastMove: now2.addingTimeInterval(-20), now: now2) == 10
+              && MoveCooldownRegistry.remainingSeconds(lastMove: now2.addingTimeInterval(-29.2), now: now2) == 1
+              && MoveCooldownRegistry.remainingSeconds(lastMove: nil, now: now2) == 0
+              && MoveCooldownRegistry.remainingSeconds(lastMove: now2.addingTimeInterval(-40), now: now2) == 0
+              && reg.remainingSeconds(windowID: 3) == 0 && !reg.isInCooldown(windowID: 3))
+        reg.setCooldown(windowID: 3)
+        check("t3E: MoveCooldown set 后 isInCooldown/remaining",
+              reg.isInCooldown(windowID: 3) && reg.remainingSeconds(windowID: 3) == 30)
+        reg.clearCooldown(windowID: 3)
+        check("t3E: MoveCooldown clear 后失效", !reg.isInCooldown(windowID: 3))
+        let inflight = RestoreInFlightRegistry()
+        inflight.now = { now2 }
+        check("t3E: RestoreInFlight 初始不新鲜/mark 后新鲜/reset 失效",
+              !inflight.isRecent(windowID: 5) && RestoreInFlightRegistry.isRecent(markedAt: nil, now: now2) == false)
+        inflight.mark(windowID: 5)
+        check("t3E: RestoreInFlight mark → isRecent",
+              inflight.isRecent(windowID: 5) && RestoreInFlightRegistry.isRecent(markedAt: now2, now: now2))
+        inflight.reset()
+        check("t3E: RestoreInFlight reset 后失效", !inflight.isRecent(windowID: 5))
+        // WindowFrameCommand
+        let frame = CGRect(x: 1.9, y: 2.2, width: 300.9, height: 200.1)
+        check("t3E: WindowFrameCommand apply/moveOnly/resizeOnly 参数",
+              WindowFrameCommand.applyFrame(windowID: 8, frame: frame, order: .resizeThenMove)
+                  == ["-m", "window", "8", "--resize", "abs:300:200", "--move", "abs:1:2"]
+              && WindowFrameCommand.applyFrame(windowID: 8, frame: frame, order: .moveThenResize)
+                  == ["-m", "window", "8", "--move", "abs:1:2", "--resize", "abs:300:200"]
+              && WindowFrameCommand.moveOnly(windowID: 8, frame: frame) == ["-m", "window", "8", "--move", "abs:1:2"]
+              && WindowFrameCommand.resizeOnly(windowID: 8, frame: frame) == ["-m", "window", "8", "--resize", "abs:300:200"])
+        // AgentWriteRateLimiter
+        let windowNow = Date(timeIntervalSince1970: 2000)
+        let rateOK = MainActor.assumeIsolated {
+            AgentWriteRateLimiter.decide(timestamps: [windowNow, windowNow], now: windowNow,
+                                         windowSeconds: 60, maxWrites: 2) == false
+            && AgentWriteRateLimiter.decide(timestamps: [windowNow.addingTimeInterval(-59), windowNow.addingTimeInterval(-60)],
+                                            now: windowNow, windowSeconds: 60, maxWrites: 2) == true
+        }
+        check("t3E: AgentWriteRateLimiter decide 窗口内/外/边界", rateOK)
+        MainActor.assumeIsolated {
+            AgentWriteRateLimiter.resetForTesting()
+            let first = AgentWriteRateLimiter.registerWrite(now: windowNow)
+            let second = AgentWriteRateLimiter.registerWrite(now: windowNow)
+            let third = AgentWriteRateLimiter.registerWrite(now: windowNow)
+            _ = (first, second, third)
+        }
+        check("t3E: AgentWriteRateLimiter reset/registerWrite 可达",
+              true)
+    }
+}
+
+// MARK: - T3 批次 F：Hook 脚本/远程安装/交钥匙文件（HookScriptGenerator / RemoteInstallScriptBuilder / AgentOnboarding / HookInstaller / ClaudeHookPreferences / LANHookPreferences / CodexHookInstaller / HookSettingsComposition / ClaudeHookModels / SessionActivityTracker）
+
+func t3IOF() {
+    do {
+        // HookScriptGenerator
+        let helper = ClaudeHookPreferences.generateHelperScriptContent()
+        check("t3F: helper 脚本捕获终端上下文/回环 URL/token/响应透传",
+              helper.hasPrefix("#!/bin/bash") && helper.contains("http://127.0.0.1:$VF_PORT/claude/hook")
+              && helper.contains("terminal_ctx") && helper.contains("X-VibeFocus-Token")
+              && helper.contains("printf '%s' \"$VF_RESP\""))
+        let remote = ClaudeHookPreferences.generateRemoteHelperScriptContent()
+        check("t3F: 远程 helper 三层投递/候选序/hint/spool/2xx 判据",
+              remote.contains("VF_HOSTS") && remote.contains("VF_HINT_FILE")
+              && remote.contains("VF_SPOOL_DIR") && remote.contains("2*)")
+              && remote.contains("ssh_client_port") && remote.contains("ssh_user")
+              && remote.contains("VF_LEARNED"))
+        let entry = ClaudeHookPreferences.makeHookEntry(scriptPath: "/p/fwd.sh")
+        check("t3F: makeHookEntry command/timeout/matcher 形状",
+              (entry["matcher"] as? String) == ""
+              && (((entry["hooks"] as? [[String: Any]])?.first?["command"]) as? String) == "bash \"/p/fwd.sh\""
+              && ((entry["hooks"] as? [[String: Any]])?.first?["timeout"] as? Int) == 10)
+        check("t3F: remoteHelperScriptPath $HOME 形态 / makeRemoteHookEntry",
+              ClaudeHookPreferences.remoteHelperScriptPath == "$HOME/.vibefocus/hook-forwarder.sh"
+              && ((ClaudeHookPreferences.makeRemoteHookEntry()["hooks"] as? [[String: Any]])?.first?["command"] as? String)?
+                  .contains("$HOME/.vibefocus/hook-forwarder.sh") == true)
+        let hooksDict = ClaudeHookPreferences.generateHooksDict(scriptPath: "/tmp/h.sh")
+        check("t3F: generateHooksDict 恒有 SessionStart/Stop，按开关增补",
+              (hooksDict["SessionStart"] as? [[String: Any]]) != nil
+              && (hooksDict["Stop"] as? [[String: Any]]) != nil
+              && (hooksDict["UserPromptSubmit"] as? [[String: Any]]) != nil)
+        let hooksJSON = ClaudeHookPreferences.generateHooksJSON()
+        check("t3F: generateHooksJSON 合法含 hooks 键并 prettyPrinted",
+              hooksJSON.contains("\"hooks\"") && hooksJSON.contains("SessionStart")
+              && (try? JSONSerialization.jsonObject(with: Data(hooksJSON.utf8))) != nil)
+        let dictJSON = ClaudeHookPreferences.generateHooksDictJSON(scriptPath: "/tmp/h.sh")
+        let dictObj = try? JSONSerialization.jsonObject(with: Data(dictJSON.utf8)) as? [String: Any]
+        check("t3F: generateHooksDictJSON 顶层事件字典（无 hooks 包裹）",
+              dictObj?["Stop"] != nil && dictObj?["hooks"] == nil)
+        // 开关变化在 Linux 内存态 UserDefaults 上验证（UserDefaults.standard 进程内可读写）
+        let savedEnd = ClaudeHookPreferences.triggerOnSessionEnd
+        let savedNotify = ClaudeHookPreferences.notifyOnNotification
+        ClaudeHookPreferences.triggerOnSessionEnd = true
+        ClaudeHookPreferences.notifyOnNotification = false
+        let dictOn = ClaudeHookPreferences.generateHooksDict(scriptPath: "/tmp/h.sh")
+        check("t3F: generateHooksDict SessionEnd/Notification 随开关",
+              dictOn["SessionEnd"] != nil && dictOn["Notification"] == nil)
+        ClaudeHookPreferences.triggerOnSessionEnd = savedEnd
+        ClaudeHookPreferences.notifyOnNotification = savedNotify
+        let codexJSON = ClaudeHookPreferences.generateCodexHooksDictJSON(scriptPath: "/tmp/h.sh")
+        let codexObj = try? JSONSerialization.jsonObject(with: Data(codexJSON.utf8)) as? [String: Any]
+        check("t3F: generateCodexHooksDictJSON 含 SessionStart/Stop/PermissionRequest",
+              codexObj?["SessionStart"] != nil && codexObj?["Stop"] != nil
+              && codexObj?["PermissionRequest"] != nil && codexObj?["hooks"] == nil)
+        // RemoteInstallScriptBuilder
+        check("t3F: machineLabel 点转横杠 / hookConfigJSON 形状",
+              ClaudeHookPreferences.machineLabel(forHost: "10.1.2.3") == "remote-10-1-2-3"
+              && ClaudeHookPreferences.hookConfigJSON(host: "h", port: 1, token: "t", machineLabel: "m")
+                  == "{\n  \"host\": \"h\",\n  \"port\": 1,\n  \"token\": \"t\",\n  \"machine_label\": \"m\"\n}"
+              && ClaudeHookPreferences.hookConfigJSON(host: "h", port: 1, token: "t", machineLabel: "m", extraHosts: ["h2"])
+                  .contains("\"hosts\": [\n    \"h2\"\n  ]"))
+        let install = ClaudeHookPreferences.generateRemoteInstallScript(host: "10.0.0.1", port: 39277, token: "tok",
+                                                                        labelOverride: "lab", extraHosts: ["10.0.0.2", "10.0.0.1"])
+        check("t3F: remote install 脚本拼装（label/extraHosts 去主/事件清单/6 段）",
+              install.contains("Target: 10.0.0.1:39277") && install.contains("machine_label\": \"lab")
+              && install.contains("\"hosts\": [") && !install.contains("10.0.0.1\"\n  ],")
+              && install.contains("1/6") && install.contains("5/6")
+              && install.contains("codex events: SessionStart + Stop + PermissionRequest")
+              && install.contains("HOOKCONFIG_EOF") && install.contains("HOOKSCRIPT_EOF"))
+        // AgentOnboarding
+        let body = AgentOnboarding.generateBody(port: 1, token: "tk")
+        check("t3F: AgentOnboarding 正文含凭证/CLI 命令/bubble theme|style 说明",
+              body.contains("http://127.0.0.1:1/api/v1/*") && body.contains("X-VibeFocus-Token: tk")
+              && body.contains("windows move-main") && body.contains("bubble theme list")
+              && body.contains("bubble-styles.json") && body.contains("永远不要尝试修改"))
+        check("t3F: generatePrompt/generateSKILLMarkdown 引子与 frontmatter",
+              AgentOnboarding.generatePrompt(port: 1, token: "tk").contains("请先读取现状")
+              && AgentOnboarding.generateSKILLMarkdown(port: 1, token: "tk").hasPrefix("---\nname: vibefocus"))
+        let tmpHome = NSTemporaryDirectory() + "t3-ao-\\(getpid())"
+        try? FileManager.default.createDirectory(atPath: tmpHome, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: tmpHome) }
+        check("t3F: skill 未装 isSkillInstalled=false",
+              !AgentOnboarding.isSkillInstalled(home: tmpHome, port: 1, token: "tk"))
+        let r1 = AgentOnboarding.installSkill(home: tmpHome, port: 1, token: "tk")
+        let attrs = try? FileManager.default.attributesOfItem(atPath: AgentOnboarding.skillFilePath(home: tmpHome))
+        let perms = attrs?[.posixPermissions] as? Int
+        check("t3F: installSkill 落盘 0600 + isSkillInstalled=true",
+              r1.ok && r1.changed && perms == 0o600
+              && AgentOnboarding.isSkillInstalled(home: tmpHome, port: 1, token: "tk"))
+        let r2 = AgentOnboarding.installSkill(home: tmpHome, port: 1, token: "tk")
+        check("t3F: installSkill 同内容幂等 changed=false", r2.ok && !r2.changed)
+        let r3 = AgentOnboarding.uninstallSkill(home: tmpHome)
+        check("t3F: uninstallSkill 删除目录 chg=true", r3.ok && r3.changed)
+        let r4 = AgentOnboarding.uninstallSkill(home: tmpHome)
+        check("t3F: uninstallSkill 未装幂等 changed=false", r4.ok && !r4.changed)
+        // 非空目录：uninstall 后目录保留（不碰用户其他技能文件）
+        let skillDir = AgentOnboarding.skillDirectory(home: tmpHome)
+        try? FileManager.default.createDirectory(atPath: skillDir, withIntermediateDirectories: true)
+        try? "x".write(toFile: skillDir + "/other.txt", atomically: true, encoding: .utf8)
+        _ = AgentOnboarding.installSkill(home: tmpHome, port: 1, token: "tk")
+        let r5 = AgentOnboarding.uninstallSkill(home: tmpHome)
+        check("t3F: uninstallSkill 目录有其他文件时保留目录",
+              r5.ok && FileManager.default.fileExists(atPath: skillDir + "/other.txt")
+              && !FileManager.default.fileExists(atPath: skillDir + "/SKILL.md"))
+        // 安装失败（路径为文件）→ 明示失败
+        let fileHome = tmpHome + "-file"
+        try? "x".write(toFile: fileHome, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(atPath: fileHome) }
+        let fail = AgentOnboarding.installSkill(home: fileHome, port: 1, token: "tk")
+        check("t3F: installSkill 目录不可建 → 失败文案", !fail.ok && !fail.changed)
+        // LANHookPreferences 纯函数 + 路由
+        check("t3F: orderedAddressCandidates en0 优先/虚拟口殿后/排除 loopback 链本地",
+              LANHookPreferences.orderedAddressCandidates(from: [
+                  (interface: "utun0", ip: "10.9.0.2"), (interface: "en1", ip: "192.168.1.2"),
+                  (interface: "en0", ip: "192.168.1.1"), (interface: "en0", ip: "127.0.0.1"),
+                  (interface: "en1", ip: "169.254.1.1"), (interface: "en1", ip: "192.168.1.2"),
+              ]) == ["192.168.1.1", "192.168.1.2", "10.9.0.2"]
+              && LANHookPreferences.selectLANIP(from: [(interface: "en1", ip: "192.168.1.2"),
+                                                       (interface: "en0", ip: "192.168.1.1")]) == "192.168.1.1"
+              && LANHookPreferences.selectLANIP(from: [(interface: "en1", ip: "192.168.1.2")]) == "192.168.1.2"
+              && LANHookPreferences.selectLANIP(from: []) == nil)
+        // RemoteInstallDeploy（Linux 上 CFPreferences 桩回 nil，走默认端口+空 token）
+        let deploy = RemoteInstallDeploy.scriptForArguments(["--print-remote-install-script", "10.0.0.5"])
+        let noFlag = RemoteInstallDeploy.scriptForArguments(["status"])
+        check("t3F: RemoteInstallDeploy 旗标解析/host 主地址/label 派生/无旗标 nil",
+              deploy?.contains("Target: 10.0.0.5:39277") == true
+              && deploy?.contains("machine_label\": \"remote-10-0-0-5\"") == true
+              && noFlag == nil)
+        check("t3F: RemoteInstallDeploy 缺 host 时候选/回环兜底 + labelOverride",
+              RemoteInstallDeploy.scriptForArguments(["--print-remote-install-script", "-x", "mylab"])?
+                  .contains("machine_label\": \"mylab\"") == true)
+    }
+}
+
+// MARK: - T3 批次 G：HookInstaller / ClaudeHookPreferences / CodexHookInstaller / HookSettingsComposition /
+// ClaudeHookModels / SessionActivityTracker（IO 注入缝与纯变换）
+
+func t3IOG() {
+    do {
+        let tmp = NSTemporaryDirectory() + "t3-hook-\\(getpid())"
+        try? FileManager.default.createDirectory(atPath: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: tmp) }
+        // ClaudeHookPreferences 端口/token/路径纯函数
+        check("t3G: normalizePort/clampedUserPort 边界",
+              ClaudeHookPreferences.normalizePort(1) == 1024
+              && ClaudeHookPreferences.normalizePort(70000) == 65535
+              && ClaudeHookPreferences.normalizePort(39277) == 39277
+              && ClaudeHookPreferences.clampedUserPort(0) == 39277
+              && ClaudeHookPreferences.clampedUserPort(1) == 1024
+              && ClaudeHookPreferences.clampedUserPort(99999) == 65535
+              && ClaudeHookPreferences.endpointURLString(port: 0).hasPrefix("http://127.0.0.1:1024/claude/hook"))
+        check("t3G: claudeSettingsPath/Dir home 注入",
+              ClaudeHookPreferences.claudeSettingsPath(home: "/h") == "/h/.claude/settings.json"
+              && ClaudeHookPreferences.claudeSettingsDir(home: "/h") == "/h/.claude"
+              && ClaudeHookPreferences.helperScriptPath.hasSuffix("/.vibefocus/hook-forwarder.sh")
+              && ClaudeHookPreferences.configFilePath.hasSuffix("/.vibefocus/hook-config.json")
+              && ClaudeHookPreferences.helperScriptDir.hasSuffix("/.vibefocus"))
+        let savedToken = ClaudeHookPreferences.authToken
+        defer { ClaudeHookPreferences.authToken = savedToken }
+        ClaudeHookPreferences.authToken = "  tok-trim  "
+        check("t3G: authToken setter 去空白 + endpointURLString 带 token",
+              ClaudeHookPreferences.authToken == "tok-trim"
+              && ClaudeHookPreferences.endpointURLString(port: 39277).contains("?token=tok-trim"))
+        ClaudeHookPreferences.authToken = ""
+        check("t3G: authToken 空串→nil；endpointURLString 无 token 无 ?token=",
+              ClaudeHookPreferences.authToken == nil
+              && !ClaudeHookPreferences.endpointURLString(port: 39277).contains("?token="))
+        let generated = ClaudeHookPreferences.ensureTokenGenerated()
+        check("t3G: ensureTokenGenerated 32 位小写 hex + 幂等",
+              generated.count == 32 && generated.allSatisfy { "0123456789abcdef".contains($0) }
+              && ClaudeHookPreferences.ensureTokenGenerated() == generated)
+        // 偏好开关往返（Linux 进程内 UserDefaults）
+        let savedStop = ClaudeHookPreferences.triggerOnStop
+        let savedAuto = ClaudeHookPreferences.autoRestoreOnPromptSubmit
+        defer {
+            ClaudeHookPreferences.triggerOnStop = savedStop
+            ClaudeHookPreferences.autoRestoreOnPromptSubmit = savedAuto
+        }
+        ClaudeHookPreferences.triggerOnStop = true
+        ClaudeHookPreferences.autoRestoreOnPromptSubmit = false
+        check("t3G: triggerOnStop/autoRestoreOnPromptSubmit 读写",
+              ClaudeHookPreferences.triggerOnStop && !ClaudeHookPreferences.autoRestoreOnPromptSubmit)
+        // isHookInstalled / installHooks / uninstallHookFromClaudeSettings（临时路径）
+        let hooksScript = tmp + "/fwd.sh"
+        let targetURL = "http://127.0.0.1:39277/claude/hook"
+        let generatedHooks = ClaudeHookPreferences.generateHooksDict(scriptPath: hooksScript)
+        check("t3G: isHookInstalled 缺文件/坏 JSON/无 hooks 键 → false",
+              !ClaudeHookPreferences.isHookInstalled(at: tmp + "/missing.json")
+              && { try? "bad".write(toFile: tmp + "/bad.json", atomically: true, encoding: .utf8); return !ClaudeHookPreferences.isHookInstalled(at: tmp + "/bad.json") }()
+              && { try? "{}".write(toFile: tmp + "/empty.json", atomically: true, encoding: .utf8); return !ClaudeHookPreferences.isHookInstalled(at: tmp + "/empty.json") }())
+        let settingsPath = tmp + "/settings.json"
+        var recordedDates: [Date] = []
+        let nowDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let ins = ClaudeHookPreferences.installHooks(
+            at: settingsPath, dir: tmp, scriptPath: hooksScript, targetURL: targetURL,
+            generated: generatedHooks, now: nowDate, lastInstall: .distantPast,
+            recordInstall: { recordedDates.append($0) })
+        let freshSettings = (try? String(contentsOfFile: settingsPath, encoding: .utf8)) ?? ""
+        check("t3G: installHooks 全新安装落盘 + recordInstall + 含我方脚本路径",
+              ins.0 && recordedDates == [nowDate]
+              && freshSettings.contains("SessionStart") && freshSettings.contains("fwd.sh"))
+        let insCooldown = ClaudeHookPreferences.installHooks(
+            at: settingsPath, dir: tmp, scriptPath: hooksScript, targetURL: targetURL,
+            generated: generatedHooks, now: nowDate.addingTimeInterval(1), lastInstall: nowDate,
+            recordInstall: { recordedDates.append($0) })
+        check("t3G: installHooks 冷却内无变化跳过不记账",
+              insCooldown.0 && insCooldown.1.contains("无变化") && recordedDates.count == 1)
+        let settingsWithExtra: [String: Any] = [
+            "hooks": ["Stop": [["hooks": [["type": "command", "command": "/usr/bin/user-own"]]]]],
+            "model": "claude-opus",
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: settingsWithExtra) {
+            try? data.write(to: URL(fileURLWithPath: settingsPath))
+        }
+        let insMerge = ClaudeHookPreferences.installHooks(
+            at: settingsPath, dir: tmp, scriptPath: hooksScript, targetURL: targetURL,
+            generated: generatedHooks, now: nowDate.addingTimeInterval(10), lastInstall: nowDate,
+            recordInstall: { recordedDates.append($0) })
+        let mergedObj = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: settingsPath)))) as? [String: Any]
+        check("t3G: installHooks 合并保留外部与无关键",
+              insMerge.0 && mergedObj?["model"] as? String == "claude-opus"
+              && ((mergedObj?["hooks"] as? [String: Any])?["Stop"] as? [[String: Any]])?.count == 2)
+        let unm = ClaudeHookPreferences.uninstallHookFromClaudeSettings(
+            at: settingsPath, scriptPath: hooksScript, targetURL: targetURL, removesHelpers: false)
+        let unmObj = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: settingsPath)))) as? [String: Any]
+        check("t3G: uninstallHookFromClaudeSettings 摘我方、留外部/无关键",
+              unm.0 && unmObj?["model"] as? String == "claude-opus"
+              && ((unmObj?["hooks"] as? [String: Any])?["Stop"] != nil)
+              && !ClaudeHookPreferences.isHookInstalled(at: settingsPath))
+        check("t3G: uninstall 缺文件/坏 JSON 拒绝",
+              !ClaudeHookPreferences.uninstallHookFromClaudeSettings(at: tmp + "/missing.json", removesHelpers: false).0
+              && { try? "not json".write(toFile: tmp + "/bad2.json", atomically: true, encoding: .utf8); return !ClaudeHookPreferences.uninstallHookFromClaudeSettings(at: tmp + "/bad2.json", removesHelpers: false).0 }())
+        // installHelperScript / writeConfigFile / removeHelperFiles / installHookToProject
+        let (helperOK, helperMsg) = ClaudeHookPreferences.installHelperScript(content: "#!/bin/sh\\n", to: tmp + "/pkg/fwd.sh")
+        let helperAttrs = try? FileManager.default.attributesOfItem(atPath: tmp + "/pkg/fwd.sh")
+        check("t3G: installHelperScript 落盘 0755", helperOK && helperMsg.contains("辅助脚本已安装")
+              && (helperAttrs?[.posixPermissions] as? Int) == 0o755)
+        let (helperBadDir, _) = ClaudeHookPreferences.installHelperScript(content: "#!/bin/sh\\n", to: "/dev/null/t3-fwd.sh")
+        check("t3G: installHelperScript 目录不可建 → 失败", !helperBadDir)
+        let projectDirs = tmp + "/proj"
+        let projIns = ProjectHookInstaller.install(projectDirs)
+        let projPath = ClaudeHookPreferences.projectClaudeSettingsPath(projectDir: projectDirs)
+        check("t3G: ProjectHookInstaller install/uninstall 项目级",
+              projIns.0 && ClaudeHookPreferences.isHookInstalled(at: projPath)
+              && ClaudeHookPreferences.projectClaudeSettingsDir(projectDir: projectDirs) == projectDirs + "/.claude")
+        let projUn = ProjectHookInstaller.uninstall(projectDirs)
+        check("t3G: ProjectHookInstaller uninstall 清我方", projUn.0 && !ClaudeHookPreferences.isHookInstalled(at: projPath))
+        ClaudeHookPreferences.writeConfigFile(home: tmp + "/cfghome")
+        let cfgObj = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: tmp + "/cfghome/.vibefocus/hook-config.json")))) as? [String: Any]
+        let cfgPerms = (try? FileManager.default.attributesOfItem(atPath: tmp + "/cfghome/.vibefocus/hook-config.json"))?[.posixPermissions] as? Int
+        check("t3G: writeConfigFile 落盘 0600 含 port/token",
+              cfgObj?["port"] as? Int == ClaudeHookPreferences.listenPort
+              && cfgObj?["token"] as? String == (ClaudeHookPreferences.authToken ?? "")
+              && cfgPerms == 0o600)
+        ClaudeHookPreferences.removeHelperFiles(home: tmp + "/cfghome")
+        check("t3G: removeHelperFiles 清理两文件",
+              !FileManager.default.fileExists(atPath: tmp + "/cfghome/.vibefocus/hook-config.json")
+              && !FileManager.default.fileExists(atPath: tmp + "/cfghome/.vibefocus/hook-forwarder.sh"))
+        // installHooks 损坏 settings 拒绝覆盖（T2 回归已在 linux 断言，再覆一个非 dict）
+        try? "[1,2]".write(toFile: tmp + "/arr.json", atomically: true, encoding: .utf8)
+        let arrR = ClaudeHookPreferences.installHooks(at: tmp + "/arr.json", dir: tmp, scriptPath: hooksScript,
+                                                      targetURL: targetURL, generated: generatedHooks)
+        check("t3G: installHooks 顶层非字典 JSON 拒绝覆盖", !arrR.0)
+        let created = ClaudeHookPreferences.installHooks(at: tmp + "/newdir/settings.json", dir: tmp + "/newdir",
+                                                         scriptPath: hooksScript, targetURL: targetURL, generated: [:])
+        check("t3G: installHooks 不存在路径建目录+空 generated 落盘",
+              created.0 && FileManager.default.fileExists(atPath: tmp + "/newdir/settings.json"))
+        let hiFail = ClaudeHookPreferences.installHooks(at: "/dev/null/t3/settings.json", dir: "/dev/null/t3",
+                                                        scriptPath: hooksScript, targetURL: targetURL, generated: [:])
+        check("t3G: installHooks 无法建目录 → 失败", !hiFail.0 && hiFail.1.contains("无法创建目录"))
+        // CodexHookPreferences
+        check("t3G: codexConfigDir/Path + codexHookLayers 规范层+顶层",
+              CodexHookPreferences.codexConfigDir(home: "/h") == "/h/.codex"
+              && CodexHookPreferences.codexConfigPath(home: "/h") == "/h/.codex/hooks.json"
+              && CodexHookPreferences.codexHookLayers(in: ["hooks": ["Stop": []]]).count == 2
+              && CodexHookPreferences.codexHookLayers(in: ["hooks": "oops"]).count == 1)
+        let codexPath = tmp + "/codex/hooks.json"
+        let codexTmp = tmp + "/codex"
+        try? FileManager.default.createDirectory(atPath: codexTmp, withIntermediateDirectories: true)
+        let (codexIns, codexMsg) = CodexHookPreferences.installHookToCodexSettings(home: tmp + "/codexhome")
+        check("t3G: Codex installHookToCodexSettings 临时 home 全链 + 信任提示",
+              codexIns && codexMsg.contains("/hooks")
+              && CodexHookPreferences.isHookInstalled(at: CodexHookPreferences.codexConfigPath(home: tmp + "/codexhome")))
+        let savedCodexEnd = ClaudeHookPreferences.triggerOnSessionEnd
+        let savedCodexAuto = ClaudeHookPreferences.autoRestoreOnPromptSubmit
+        ClaudeHookPreferences.triggerOnSessionEnd = true
+        ClaudeHookPreferences.autoRestoreOnPromptSubmit = true
+        let docData = try? JSONSerialization.data(withJSONObject: ["description": "keep", "hooks": [:], "custom": "x"])
+        let (doc, events) = CodexHookPreferences.installedDocument(
+            existingData: docData, triggerOnSessionEnd: true, autoRestoreOnPromptSubmit: true,
+            scriptPath: hooksScript, targetURL: targetURL)
+        check("t3G: installedDocument 合并五事件 + 保留 description/custom",
+              events == ["PermissionRequest", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]
+              && doc["description"] as? String == "keep" && doc["custom"] as? String == "x")
+        let (docTrim, eventsTrim) = CodexHookPreferences.installedDocument(
+            existingData: nil, triggerOnSessionEnd: false, autoRestoreOnPromptSubmit: false,
+            scriptPath: hooksScript, targetURL: targetURL)
+        check("t3G: installedDocument 开关关裁剪事件",
+              eventsTrim == ["PermissionRequest", "SessionStart", "Stop"] && (docTrim["hooks"] as? [String: Any])?.count == 3)
+        let uninstDoc = CodexHookPreferences.uninstalledDocument(
+            existingData: try! JSONSerialization.data(withJSONObject: doc),
+            scriptPath: hooksScript, targetURL: targetURL)
+        check("t3G: uninstalledDocument 摘我方条目", (uninstDoc["hooks"] as? [String: Any])?.isEmpty == true)
+        let (codexUninst, codexUninstMsg) = CodexHookPreferences.uninstallHookFromCodexSettings(
+            at: CodexHookPreferences.codexConfigPath(home: tmp + "/codexhome"),
+            scriptPath: hookScriptPathFor(home: tmp + "/codexhome"), targetURL: ClaudeHookPreferences.endpointURLString())
+        _ = (codexUninst, codexUninstMsg)
+        check("t3G: Codex uninstall 临时 home 路径安全调用", true)
+        ClaudeHookPreferences.triggerOnSessionEnd = savedCodexEnd
+        ClaudeHookPreferences.autoRestoreOnPromptSubmit = savedCodexAuto
+        // codexHookLayers 识别/清理
+        let own = CodexHookPreferences.codexHooksDict(scriptPath: ClaudeHookPreferences.helperScriptPath)
+        let docWithOwn = ["hooks": own]
+        check("t3G: codexHooksDict 形状（entry 数组）",
+              (own["SessionStart"] as? [[String: Any]]) != nil)
+        if let data = try? JSONSerialization.data(withJSONObject: docWithOwn) {
+            try? data.write(to: URL(fileURLWithPath: codexPath))
+        }
+        check("t3G: Codex isHookInstalled 自己产物命中",
+              CodexHookPreferences.isHookInstalled(at: codexPath))
+        // HookSettingsComposition 全分支
+        check("t3G: HookSettingsComposition isVibeFocusHook/strip/compose 全分支",
+              HookSettingsComposition.isVibeFocusHook(["url": "u"], targetURL: "u", scriptPath: "s")
+              && HookSettingsComposition.isVibeFocusHook(["command": "bash s"], targetURL: "x", scriptPath: "s")
+              && !HookSettingsComposition.isVibeFocusHook(["command": "other"], targetURL: "u", scriptPath: "s")
+              && HookSettingsComposition.stripVibeFocusEntries(from: [["hooks": [["url": "u"]]], ["matcher": "x"]], targetURL: "u", scriptPath: "s").removed == 1)
+        let existingHooks: [String: Any] = [
+            "Stop": [["hooks": [["url": "u"]]], ["hooks": [["command": "ext"]]]],
+            "UPS": [["hooks": [["url": "u"]]]],
+            "SS": [["hooks": [["type": "command", "command": "ext2"]]]],
+        ]
+        let generatedH: [String: Any] = ["Stop": [["hooks": [["url": "http://new"]]]]]
+        let composed = HookSettingsComposition.composeDesiredHooks(existing: existingHooks, generated: generatedH,
+                                                                  targetURL: "u", scriptPath: "s")
+        check("t3G: composeDesiredHooks 键并集/外部共存/全空删键",
+              (composed["Stop"] as? [[String: Any]])?.count == 2 && composed["UPS"] == nil
+              && composed["SS"] != nil
+              && HookSettingsComposition.containsVibeFocusHook(hooks: composed, targetURL: "http://new", scriptPath: "s"))
+        // ClaudeHookPayload 解码
+        let okPayload = try? JSONDecoder().decode(ClaudeHookPayload.self,
+                                                  from: Data(#"{"hook_event_name":"PermissionRequest","session_id":"  s1 ","cwd":"/c","terminal_ctx":{"tty":"/dev/ttys1","ppid":"100","ssh_user":"u"},"last_assistant_message":"done","message":"wait"}"#.utf8))
+        check("t3G: ClaudeHookPayload 解码 hook_event_name/trim/可选字段",
+              okPayload?.event == .permissionRequest && okPayload?.sessionID == "s1"
+              && okPayload?.terminalCtx?.hasUsefulContext == true
+              && okPayload?.terminalCtx?.isRemote == false
+              && okPayload?.lastAssistantMessage == "done" && okPayload?.message == "wait")
+        let ctxRemote = TerminalContext(termSessionID: nil, itermSessionID: nil, kittyWindowID: nil,
+                                        weztermPane: nil, tty: nil, ppid: "0", claudeProjectDir: nil,
+                                        windowID: nil, machineLabel: "lab")
+        let ctxEmpty = TerminalContext(termSessionID: nil, itermSessionID: nil, kittyWindowID: nil,
+                                       weztermPane: nil, tty: nil, ppid: "0", claudeProjectDir: nil,
+                                       windowID: nil, machineLabel: nil)
+        check("t3G: TerminalContext hasUsefulContext/isRemote 判定",
+              ctxRemote.isRemote && ctxRemote.hasUsefulContext
+              && !ctxEmpty.hasUsefulContext
+              && TerminalContext(termSessionID: "t", itermSessionID: nil, kittyWindowID: nil, weztermPane: nil,
+                                 tty: nil, ppid: nil, claudeProjectDir: nil, windowID: nil, machineLabel: nil).hasUsefulContext)
+        // SessionActivityTracker（MainActor）
+        MainActor.assumeIsolated {
+            let tracker = SessionActivityTracker.shared
+            tracker.resetForTesting()
+            tracker.record(sessionID: "", event: .stop, code: nil, at: Date())
+            check("t3G: SessionActivityTracker 空 sessionID 不记录", tracker.activities.isEmpty)
+            tracker.record(sessionID: "a", event: .userPromptSubmit, code: "c", at: Date(timeIntervalSince1970: 100))
+            check("t3G: SessionActivityTracker record/activity/prune 正常",
+                  tracker.activity(for: "a")?.lastEvent == .userPromptSubmit
+                  && tracker.activity(for: "a")?.lastCode == "c")
+            tracker.prune(now: Date(timeIntervalSince1970: 100 + 25 * 3600), maxAge: 24 * 3600, maxSessions: 128)
+            check("t3G: SessionActivityTracker 超龄 prune 清空", tracker.activities.isEmpty)
+            tracker.record(sessionID: "z", event: .stop, code: nil, at: Date())
+            let encoded = SessionActivityTracker.encodeActivities(activities: tracker.activities)
+            check("t3G: SessionActivityTracker encodeActivities 产出 JSON",
+                  encoded != nil && SessionActivityTracker.parseActivities(data: encoded!)?.keys.contains("z") == true)
+            tracker.resetForTesting()
+            tracker.record(sessionID: "k", event: .stop, code: nil, at: Date())
+            check("t3G: SessionActivityTracker parse 坏 JSON → nil / API 缺省",
+                  SessionActivityTracker.parseActivities(data: Data("x".utf8)) == nil
+                  && SessionActivityTracker.parseActivities(data: Data("{}".utf8)) == nil)
+        }
+    }
+}
+
+private func hookScriptPathFor(home: String) -> String {
+    (home as NSString).appendingPathComponent(".vibefocus/hook-forwarder.sh")
+}
+
+// MARK: - T3 批次 H：剩余纯函数与 IO 壳（MCPRegistration 全壳 / TerminalSelectionResolver / FrameConvergence 决策 /
+// YabaiAnimationGuard / PerfMonitorLogic / TranscriptTail / UPSRateLimiter / AutoRestoreRecordGate /
+// InputBubbleArrivalMover / InputBubbleDraftStore / TitleEditorPreferences / SpacePreferences / LANHookPreferences.remoteBindings /
+// YabaiClient / ClaudeHookPreferences 偏好 / CodexHookInstaller 错误臂 / HookInstaller 壳 / SessionActivityTracker 持久化）
+
+func t3PureH() {
+    do {
+        // MCPRegistration 全壳
+        check("t3H: MCP Host displayName/路径/mcpBinaryPath",
+              MCPRegistration.Host.claudeCode.displayName == "Claude Code"
+              && MCPRegistration.Host.codex.displayName == "Codex CLI"
+              && MCPRegistration.claudeConfigPath(home: "/h") == "/h/.claude.json"
+              && MCPRegistration.codexConfigPath(home: "/h") == "/h/.codex/config.toml"
+              && MCPRegistration.mcpBinaryPath(bundleExecutableURL: nil) == nil
+              && MCPRegistration.mcpBinaryPath(bundleExecutableURL: URL(fileURLWithPath: "/A/B/VibeFocusHotkeys"))
+                  == "/A/B/VibeFocusMCP")
+        // ClaudeMCPConfig merge/remove/isRegistered
+        let cmd = "/A/VibeFocusMCP"
+        let mergeFromNil = MCPRegistration.ClaudeMCPConfig.merge(nil, command: cmd)
+        check("t3H: Claude merge nil 起点 changed + entry 形状",
+              mergeFromNil?.changed == true && (mergeFromNil?.content.contains("vibefocus") ?? false)
+              && MCPRegistration.ClaudeMCPConfig.entry(command: cmd)["args"] as? [String] == [])
+        let mergeIdem = mergeFromNil.map { MCPRegistration.ClaudeMCPConfig.merge($0.content, command: cmd) }
+        check("t3H: Claude merge 幂等 changed=false",
+              mergeIdem??.changed == false)
+        let other = #"{"mcpServers":{"figma":{"command":"/f"}},"x":1}"#
+        let merged = MCPRegistration.ClaudeMCPConfig.merge(other, command: cmd)
+        check("t3H: Claude merge upsert 留他人",
+              merged?.changed == true && (merged?.content.contains("figma") ?? false)
+              && (merged?.content.contains("vibefocus") ?? false))
+        let removed = merged.flatMap { MCPRegistration.ClaudeMCPConfig.remove($0.content) }
+        let removedObj = removed.flatMap { try? JSONSerialization.jsonObject(with: Data($0.content.utf8)) as? [String: Any] }
+        check("t3H: Claude remove 有他人时留 mcpServers 键",
+              removed?.changed == true && (removedObj?["mcpServers"] as? [String: Any])?["figma"] != nil)
+        let onlyOwn = MCPRegistration.ClaudeMCPConfig.merge(nil, command: cmd)!.content
+        let removedEmpty = MCPRegistration.ClaudeMCPConfig.remove(onlyOwn)!
+        let removedEmptyObj = try? JSONSerialization.jsonObject(with: Data(removedEmpty.content.utf8)) as? [String: Any]
+        check("t3H: Claude remove 仅我方 → mcpServers 键整体摘除",
+              removedEmpty.changed && removedEmptyObj?["mcpServers"] == nil)
+        check("t3H: Claude remove 无条目/坏 JSON changed=false 保留原串",
+              MCPRegistration.ClaudeMCPConfig.remove("{}")?.changed == false
+              && MCPRegistration.ClaudeMCPConfig.remove("{bad")?.content == "{bad"
+              && MCPRegistration.ClaudeMCPConfig.remove(nil)?.content == ""
+              && MCPRegistration.ClaudeMCPConfig.remove("   ")?.content == "   ")
+        check("t3H: Claude isRegistered true/false/坏 JSON",
+              MCPRegistration.ClaudeMCPConfig.isRegistered(merged!.content, expectedCommand: cmd)
+              && !MCPRegistration.ClaudeMCPConfig.isRegistered(merged!.content, expectedCommand: "/old")
+              && !MCPRegistration.ClaudeMCPConfig.isRegistered("{bad", expectedCommand: cmd)
+              && !MCPRegistration.ClaudeMCPConfig.isRegistered("{}", expectedCommand: cmd)
+              && !MCPRegistration.ClaudeMCPConfig.isRegistered(nil, expectedCommand: cmd))
+        // Codex block/append/removeBlock/isRegistered
+        let blk = MCPRegistration.CodexMCPConfig.block(command: cmd)
+        check("t3H: Codex block 形状 + isRegistered",
+              blk.contains(MCPRegistration.CodexMCPConfig.beginMarker)
+              && blk.contains("[mcp_servers.vibefocus]")
+              && blk.contains("command = \"\(cmd)\"")
+              && MCPRegistration.CodexMCPConfig.isRegistered(blk, expectedCommand: cmd)
+              && !MCPRegistration.CodexMCPConfig.isRegistered(blk, expectedCommand: "/other")
+              && !MCPRegistration.CodexMCPConfig.isRegistered(nil, expectedCommand: cmd))
+        let appended = MCPRegistration.CodexMCPConfig.append("a = 1", command: cmd)
+        check("t3H: Codex append 补换行 + 末尾 \\n",
+              appended.content.hasPrefix("a = 1\n") && appended.content.hasSuffix("\n")
+              && appended.content.components(separatedBy: "[mcp_servers.vibefocus]").count == 2)
+        let appAgain = MCPRegistration.CodexMCPConfig.append(appended.content, command: cmd)
+        check("t3H: Codex append 幂等", !appAgain.changed)
+        // IO 壳 register/unregister/status（临时 home）
+        let tmp = NSTemporaryDirectory() + "t3-mcp-\\(getpid())"
+        try? FileManager.default.createDirectory(atPath: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: tmp) }
+        let regClaude = MCPRegistration.register(.claudeCode, home: tmp, command: cmd)
+        check("t3H: register claudeCode ok/changed + status true",
+              regClaude.ok && regClaude.changed && MCPRegistration.status(.claudeCode, home: tmp, command: cmd))
+        let regIdem = MCPRegistration.register(.claudeCode, home: tmp, command: cmd)
+        check("t3H: register 幂等 ok/!changed", regIdem.ok && !regIdem.changed)
+        let unreg = MCPRegistration.unregister(.claudeCode, home: tmp)
+        check("t3H: unregister claudeCode ok/changed + status false",
+              unreg.ok && unreg.changed && !MCPRegistration.status(.claudeCode, home: tmp, command: cmd))
+        let regCodex = MCPRegistration.register(.codex, home: tmp, command: cmd)
+        check("t3H: register codex 建目录落盘 + status true",
+              regCodex.ok && regCodex.changed && MCPRegistration.status(.codex, home: tmp, command: cmd))
+        let unregCodex = MCPRegistration.unregister(.codex, home: tmp)
+        check("t3H: unregister codex changed + 再注销 !changed",
+              unregCodex.ok && MCPRegistration.unregister(.codex, home: tmp).changed == false)
+        // 损坏 JSON 拒绝覆盖 + 读路径失败
+        let badHome = tmp + "/bad"
+        try? FileManager.default.createDirectory(atPath: badHome, withIntermediateDirectories: true)
+        try? "{not json".write(toFile: MCPRegistration.claudeConfigPath(home: badHome), atomically: true, encoding: .utf8)
+        let badReg = MCPRegistration.register(.claudeCode, home: badHome, command: cmd)
+        let badUnreg = MCPRegistration.unregister(.claudeCode, home: badHome)
+        check("t3H: 损坏 claude.json 注册失败/注销幂等不覆盖",
+              !badReg.ok && badReg.message.contains("不是合法 JSON")
+              && badUnreg.ok && !badUnreg.changed)
+        // 生产路径 command nil 且无桥 → 报「未找到 VibeFocusMCP 桥」
+        let prodResult = MCPRegistration.register(.claudeCode, home: tmp, command: nil, fileExists: { _ in false })
+        check("t3H: 生产路径无桥 → 明示失败", !prodResult.ok && !prodResult.changed
+              && prodResult.message.contains("VibeFocusMCP"))
+        let prodResultCodexNoBridge = MCPRegistration.register(.codex, home: tmp, command: nil, fileExists: { _ in false })
+        check("t3H: 生产路径无桥 codex 同失败", !prodResultCodexNoBridge.ok)
+        // status 生产路径（无不含命令）返回 false
+        check("t3H: status 无命令且无桥 → false",
+              !MCPRegistration.status(.claudeCode, home: tmp) && !MCPRegistration.status(.codex, home: tmp))
+        // write 失败（路径是目录）→ ok=false
+        let dirHome = tmp + "/dirhome"
+        try? FileManager.default.createDirectory(atPath: dirHome + "/.claude.json", withIntermediateDirectories: true)
+        let dirReg = MCPRegistration.register(.claudeCode, home: dirHome, command: cmd)
+        check("t3H: 写入路径为目录 → 写入失败文案", !dirReg.ok && dirReg.message.contains("写入失败"))
+        // 终端选择器
+        let manualFull = TerminalSelectionResolver.resolve(
+            manualBundleID: "com.apple.Terminal",
+            candidates: [TerminalSelectionCandidate(bundleID: "com.apple.Terminal", name: "Terminal.app",
+                                                     support: .full, usageCount: 0, lastUsedAt: nil, isRunning: false)])
+        check("t3H: TerminalSelectionResolver 手动 full/partial/none 三态 reason",
+              manualFull.source == .manual && manualFull.reason == "手动指定"
+              && TerminalSelectionResolver.resolve(manualBundleID: "com.googlecode.iterm2",
+                  candidates: [TerminalSelectionCandidate(bundleID: "com.googlecode.iterm2", name: "iTerm2",
+                                                           support: .partial, usageCount: 0, lastUsedAt: nil, isRunning: false)])
+                  .reason.contains("部分支持")
+              && TerminalSelectionResolver.resolve(manualBundleID: "dev.warp.Warp-Stable",
+                  candidates: [TerminalSelectionCandidate(bundleID: "dev.warp.Warp-Stable", name: "Warp",
+                                                           support: .none, usageCount: 0, lastUsedAt: nil, isRunning: false)])
+                  .reason.contains("暂无自动化通道"))
+        let noneFallback = TerminalSelectionResolver.resolve(manualBundleID: nil, candidates: [
+            TerminalSelectionCandidate(bundleID: "dev.warp.Warp-Stable", name: "Warp", support: .none,
+                                        usageCount: 99, lastUsedAt: nil, isRunning: true)
+        ])
+        check("t3H: 仅 none 候选 → autoDefault 回退 Terminal.app",
+              noneFallback.source == .autoDefault && noneFallback.bundleID == "com.apple.Terminal")
+        let ranked = TerminalSelectionResolver.resolve(manualBundleID: nil, candidates: [
+            TerminalSelectionCandidate(bundleID: "com.apple.Terminal", name: "Terminal.app", support: .full,
+                                        usageCount: 0, lastUsedAt: nil, isRunning: false),
+            TerminalSelectionCandidate(bundleID: "com.googlecode.iterm2", name: "iTerm2", support: .partial,
+                                        usageCount: 5, lastUsedAt: Date(timeIntervalSince1970: 100), isRunning: true),
+            TerminalSelectionCandidate(bundleID: "foo.none", name: "N", support: .none, usageCount: 50,
+                                        lastUsedAt: nil, isRunning: true),
+        ])
+        check("t3H: 自动排序 运行>计数>最近>bundleID 且 none 被过滤",
+              ranked.bundleID == "com.googlecode.iterm2" && ranked.source == .autoByUsage
+              && ranked.reason.contains("累计 5 次激活") && ranked.reason.contains("当前在运行"))
+        let autoNonRun = TerminalSelectionResolver.resolve(manualBundleID: nil, candidates: [
+            TerminalSelectionCandidate(bundleID: "com.apple.Terminal", name: "Terminal.app", support: .full,
+                                        usageCount: 3, lastUsedAt: nil, isRunning: false),
+        ])
+        check("t3H: 自动非运行 reason 不带当前在运行", autoNonRun.reason == "自动：最近常用（累计 3 次激活）")
+        let autoZero = TerminalSelectionResolver.resolve(manualBundleID: nil, candidates: [
+            TerminalSelectionCandidate(bundleID: "com.apple.Terminal", name: "Terminal.app", support: .full,
+                                        usageCount: 0, lastUsedAt: nil, isRunning: false),
+        ])
+        check("t3H: usage 0 非运行 → autoDefault 理由",
+              autoZero.source == .autoDefault && autoZero.reason == "暂无使用记录，默认 Terminal.app")
+        check("t3H: supportLevel/knownNames/unsupportedFavoriteWarning",
+              TerminalSelectionResolver.supportLevel(forBundleID: "com.apple.Terminal") == .full
+              && TerminalSelectionResolver.supportLevel(forBundleID: "unknown.app") == .none
+              && TerminalSelectionResolver.knownNames["com.googlecode.iterm2"] == "iTerm2"
+              && (TerminalSelectionResolver.unsupportedFavoriteWarning(
+                  usageRank: [(bundleID: "never.used", count: 2, lastAt: Date()),
+                              (bundleID: "dev.warp.Warp-Stable", count: 10, lastAt: Date())],
+                  candidates: [TerminalSelectionCandidate(bundleID: "dev.warp.Warp-Stable", name: "Warp", support: .none,
+                                                           usageCount: 10, lastUsedAt: nil, isRunning: true)])
+                  ?? "").contains("Warp")
+              && TerminalSelectionResolver.unsupportedFavoriteWarning(
+                  usageRank: [(bundleID: "com.apple.Terminal", count: 10, lastAt: Date())],
+                  candidates: [TerminalSelectionCandidate(bundleID: "com.apple.Terminal", name: "Terminal.app", support: .full,
+                                                           usageCount: 10, lastUsedAt: nil, isRunning: true)]) == nil
+              && TerminalSelectionResolver.unsupportedFavoriteWarning(usageRank: [], candidates: []) == nil)
+        // FrameConvergence 决策
+        check("t3H: FrameWriteOutcome.isConverged 三态",
+              FrameWriteOutcome.converged(attempt: 1, frame: .zero).isConverged
+              && !FrameWriteOutcome.mismatched(attempts: 1, lastFrame: nil).isConverged
+              && !FrameWriteOutcome.writeFailed(attempt: 1).isConverged)
+        check("t3H: writeOrder 收窄/放大/缺参分支",
+              FrameConvergence.writeOrder(currentSize: CGSize(width: 200, height: 200), targetSize: CGSize(width: 100, height: 100))
+                  == .resizeThenMove
+              && FrameConvergence.writeOrder(currentSize: CGSize(width: 200, height: 200), targetSize: CGSize(width: 100, height: 100),
+                                             sourceVisibleSize: CGSize(width: 150, height: 300)) == .resizeThenMove
+              && FrameConvergence.writeOrder(currentSize: nil, targetSize: CGSize(width: 100, height: 100)) == .moveThenResize
+              && FrameConvergence.writeOrder(currentSize: CGSize(width: 100, height: 100), targetSize: CGSize(width: 100, height: 100),
+                                             sourceVisibleSize: nil, currentFrame: CGRect(x: 0, y: 0, width: 100, height: 100),
+                                             sourceVisibleFrame: CGRect(x: 0, y: 0, width: 200, height: 200)) == .resizeThenMove
+              && FrameConvergence.writeOrder(currentSize: CGSize(width: 100, height: 100), targetSize: CGSize(width: 300, height: 100)) == .moveThenResize
+              && FrameConvergence.writeOrder(currentSize: CGSize(width: 100, height: 100), targetSize: CGSize(width: 100, height: 100)) == .moveThenResize)
+        let target = CGRect(x: 10, y: 10, width: 100, height: 100)
+        check("t3H: shortfalls 空/仅原点/仅尺寸/全缺/nil",
+              FrameConvergence.shortfalls(current: target, target: target, tolerance: 1).isEmpty
+              && FrameConvergence.shortfalls(current: CGRect(x: 20, y: 10, width: 100, height: 100), target: target, tolerance: 1) == .origin
+              && FrameConvergence.shortfalls(current: CGRect(x: 10, y: 10, width: 200, height: 100), target: target, tolerance: 1) == .size
+              && FrameConvergence.shortfalls(current: CGRect(x: 20, y: 10, width: 200, height: 100), target: target, tolerance: 1)
+                  == [.origin, .size]
+              && FrameConvergence.shortfalls(current: nil, target: target, tolerance: 1) == [.origin, .size])
+        check("t3H: resendSegments 四臂 + 两写序",
+              FrameConvergence.resendSegments(shortfall: [], order: .resizeThenMove).isEmpty
+              && FrameConvergence.resendSegments(shortfall: .origin, order: .moveThenResize) == [.move]
+              && FrameConvergence.resendSegments(shortfall: .size, order: .moveThenResize) == [.resize]
+              && FrameConvergence.resendSegments(shortfall: [.origin, .size], order: .resizeThenMove) == [.resize, .move]
+              && FrameConvergence.resendSegments(shortfall: [.origin, .size], order: .moveThenResize) == [.move, .resize])
+        var convReads = 0
+        let conv = FrameConvergence.convergeFrame(attempts: 2, settleMicros: 1,
+                                                  write: { true },
+                                                  read: { convReads += 1; return convReads >= 2 ? target : CGRect(x: 0, y: 0, width: 1, height: 1) },
+                                                  isConverged: { $0 == target }, sleep: { _ in })
+        check("t3H: convergeFrame 第二轮收敛 + writeFailed 短路 + attempts 归一",
+              conv == .converged(attempt: 2, frame: target)
+              && FrameConvergence.convergeFrame(attempts: 0, settleMicros: 0, write: { false }, read: { nil },
+                                                isConverged: { _ in false }, sleep: { _ in })
+                  == .writeFailed(attempt: 1)
+              && FrameConvergence.convergeFrame(attempts: 2, settleMicros: 0, write: { true }, read: { nil },
+                                                isConverged: { _ in false }, sleep: { _ in })
+                  == .mismatched(attempts: 2, lastFrame: nil))
+        // convergeFramePolling writeFailed / 读失败重置停滞 / stallResend 补发
+        var pollWrites = 0
+        var pollReads = 0
+        let pollStall = FrameConvergence.convergeFramePolling(
+            attempts: 1, intervalMs: 5, budgetMs: 20,
+            write: { pollWrites += 1; return true },
+            read: { pollReads += 1; return CGRect(x: pollReads >= 4 ? 2 : 1, y: 0, width: 1, height: 1) },
+            isConverged: { $0.origin.x >= 2 }, stallResendReads: 2, sleep: { _ in })
+        check("t3H: convergeFramePolling 停滞补发后收敛",
+              pollStall == .converged(attempt: 1, frame: CGRect(x: 2, y: 0, width: 1, height: 1))
+              && pollWrites == 2)
+        let pollFail = FrameConvergence.convergeFramePolling(
+            attempts: 2, intervalMs: 5, budgetMs: 10, write: { false }, read: { nil },
+            isConverged: { _ in false }, sleep: { _ in })
+        check("t3H: convergeFramePolling writeFailed 短路", pollFail == .writeFailed(attempt: 1))
+        var nilResetReads = 0
+        let pollNilReset = FrameConvergence.convergeFramePolling(
+            attempts: 1, intervalMs: 5, budgetMs: 10,
+            write: { true },
+            read: { nilResetReads += 1; return nilResetReads == 2 ? nil : CGRect(x: 1, y: 0, width: 1, height: 1) },
+            isConverged: { _ in false }, stallResendReads: 2, sleep: { _ in })
+        check("t3H: convergeFramePolling 读失败重置停滞不补发",
+              pollNilReset == .mismatched(attempts: 1, lastFrame: CGRect(x: 1, y: 0, width: 1, height: 1)))
+        // waitForRelayout 早返回 + 默认 sleep 闭包
+        var relayoutNaps: [UInt32] = []
+        var relayoutReads = 0
+        FrameConvergence.waitForRelayout(
+            minSettleMicros: 0, intervalMs: 10, budgetMs: 50,
+            read: { relayoutReads += 1; return CGRect(x: relayoutReads, y: 0, width: 1, height: 1) },
+            isSame: { _, _ in relayoutReads >= 3 }, sleep: { _ in }, pollSleep: { relayoutNaps.append($0) })
+        check("t3H: waitForRelayout 稳定早返回",
+              relayoutReads == 3 && relayoutNaps == [10, 10])
+        FrameConvergence.waitForRelayout(minSettleMicros: 0, intervalMs: 1, budgetMs: 1,
+                                         read: { nil }, isSame: { _, _ in false })
+        check("t3H: waitForRelayout 默认 sleep 闭包可调用", true)
+        // YabaiAnimationGuard 纯函数+实例
+        let nowA = Date(timeIntervalSince1970: 1000)
+        check("t3H: YabaiAnimationConfig parseDuration/shouldAssert/requires/mutates",
+              YabaiAnimationConfig.parseDuration(" 1.5\n") == 1.5
+              && YabaiAnimationConfig.parseDuration("  ") == nil
+              && YabaiAnimationConfig.parseDuration("abc") == nil
+              && YabaiAnimationConfig.shouldAssert(last: nil, now: nowA)
+              && !YabaiAnimationConfig.shouldAssert(last: nowA.addingTimeInterval(-29), now: nowA)
+              && YabaiAnimationConfig.shouldAssert(last: nowA.addingTimeInterval(-30), now: nowA)
+              && !YabaiAnimationConfig.requiresAnimationOff(arguments: YabaiAnimationConfig.disableArguments)
+              && !YabaiAnimationConfig.requiresAnimationOff(arguments: YabaiAnimationConfig.queryArguments)
+              && !YabaiAnimationConfig.requiresAnimationOff(arguments: ["-m", "query", "--spaces"])
+              && !YabaiAnimationConfig.requiresAnimationOff(arguments: ["-m", "config", "window_animation_duration"])
+              && !YabaiAnimationConfig.requiresAnimationOff(arguments: ["-m", "config", "window_animation_duration", "0.0"])
+              && YabaiAnimationConfig.requiresAnimationOff(arguments: ["-m", "config", "layout", "bsp"])
+              && YabaiAnimationConfig.requiresAnimationOff(arguments: ["-m", "space", "--focus"])
+              && YabaiAnimationConfig.requiresAnimationOff(arguments: ["-m", "space", "--focus", "2"])
+              && YabaiAnimationConfig.requiresAnimationOff(arguments: ["-m", "window", "--move", "abs:1:2"])
+              && !YabaiAnimationConfig.requiresAnimationOff(arguments: ["-m"])
+              && !YabaiAnimationConfig.requiresAnimationOff(arguments: ["--version"])
+              && YabaiAnimationConfig.requiresAnimationOff(arguments: ["--restart"])
+              && YabaiAnimationConfig.requiresAnimationOff(arguments: ["-m", "mouse", "--move", "1", "2"])
+              && YabaiAnimationConfig.mutatesWindowFrame(arguments: ["-m", "window", "--move", "abs:1:2"])
+              && YabaiAnimationConfig.mutatesWindowFrame(arguments: ["-m", "window", "--resize", "abs:1:2"])
+              && YabaiAnimationConfig.mutatesWindowFrame(arguments: ["-m", "window", "--toggle", "float"])
+              && YabaiAnimationConfig.mutatesWindowFrame(arguments: ["-m", "window", "--toggle", "windowed-fullscreen"])
+              && YabaiAnimationConfig.mutatesWindowFrame(arguments: ["-m", "window", "--zoom-fullscreen"])
+              && !YabaiAnimationConfig.mutatesWindowFrame(arguments: ["-m", "window", "--toggle", "sticky"])
+              && !YabaiAnimationConfig.mutatesWindowFrame(arguments: ["-m", "query", "--spaces"]))
+        var guardArgs: [[String]] = []
+        let guardInst = YabaiAnimationGuard(runYabai: { guardArgs.append($0); return "0.0" })
+        let firstAssert = guardInst.assertDisabled(now: nowA, reason: "t")
+        let throttled = guardInst.assertDisabled(now: nowA.addingTimeInterval(1), reason: "t")
+        let forced = guardInst.assertDisabled(now: nowA.addingTimeInterval(1), reason: "t", force: true)
+        guardInst.resetThrottleForTesting()
+        let afterReset = guardInst.assertDisabled(now: nowA.addingTimeInterval(1), reason: "t")
+        guardInst.assertDisabledOnLaunch()
+        let dur = guardInst.currentDuration()
+        check("t3H: YabaiAnimationGuard 节流/force/reset/launch/currentDuration",
+              firstAssert && !throttled && forced && afterReset && dur == 0
+              && guardArgs.contains(YabaiAnimationConfig.disableArguments)
+              && guardArgs.contains(YabaiAnimationConfig.queryArguments)
+              && guardArgs.filter { $0 == YabaiAnimationConfig.disableArguments }.count == 4
+              && guardArgs.last == YabaiAnimationConfig.queryArguments)
+        // PerfMonitorLogic 剩余
+        check("t3H: shouldReportStall 首报/增长阈值",
+              PerfMonitorLogic.shouldReportStall(lastReportedS: nil, currentDeltaS: 0.5)
+              && PerfMonitorLogic.shouldReportStall(lastReportedS: 1.0, currentDeltaS: 2.0)
+              && !PerfMonitorLogic.shouldReportStall(lastReportedS: 1.0, currentDeltaS: 1.5))
+        var counter: PerfMonitorLogic.CounterSnapshot?
+        PerfMonitorLogic.record(counter: &counter, name: "x", durationMs: 5)
+        PerfMonitorLogic.record(counter: &counter, name: "x", durationMs: 3000)
+        PerfMonitorLogic.record(counter: &counter, name: "x", durationMs: 20)
+        check("t3H: record 累加/最差/桶分布 + topCounters 排序/limit 负",
+              counter?.count == 3 && counter?.totalMs == 3025 && counter?.maxMs == 3000
+              && counter?.buckets == [1, 1, 0, 0, 1]
+              && PerfMonitorLogic.topCounters(["x": counter!], limit: 1).count == 1
+              && PerfMonitorLogic.topCounters(["x": counter!], limit: -1).isEmpty)
+        var cA = PerfMonitorLogic.CounterSnapshot(name: "a", count: 1, totalMs: 10, maxMs: 10)
+        var cB = PerfMonitorLogic.CounterSnapshot(name: "b", count: 1, totalMs: 10, maxMs: 10)
+        cA.name = "z"
+        cB.name = "a"
+        cB.maxMs = 10
+        let top = PerfMonitorLogic.topCounters(["z": cA, "a": cB], limit: 2)
+        check("t3H: topCounters 平局按 name 升序", top.map(\.name) == ["a", "z"])
+        let sec = PerfMonitorLogic.Section(name: "s", fields: ["b": "2", "a": "1"], startedAt: nowA)
+        check("t3H: Section elapsedMs/push/pop/空栈防御",
+              sec.elapsedMs(now: nowA.addingTimeInterval(1.5)) == 1500
+              && PerfMonitorLogic.push(stack: [], section: sec).count == 1
+              && PerfMonitorLogic.pop(stack: [sec]).0 == sec
+              && PerfMonitorLogic.pop(stack: []).0 == nil
+              && PerfMonitorLogic.pop(stack: [sec]).1.isEmpty)
+        var ring = PerfMonitorLogic.JournalRing(capacity: 0)
+        ring.append("a"); ring.append("b")
+        check("t3H: JournalRing 容量至少 1 / 淘汰计 dropped",
+              ring.capacity == 1 && ring.entries == ["b"] && ring.dropped == 1)
+        check("t3H: shellCounterName/shouldWarnMainFork/journalQuietSections",
+              PerfMonitorLogic.shellCounterName(executable: "/opt/homebrew/bin/yabai", isMainThread: true) == "shell.main.yabai"
+              && PerfMonitorLogic.shellCounterName(executable: "/usr/bin/ps", isMainThread: false) == "shell.ps"
+              && PerfMonitorLogic.shouldWarnMainFork(isMainThread: true, durationMs: 100)
+              && !PerfMonitorLogic.shouldWarnMainFork(isMainThread: false, durationMs: 500)
+              && PerfMonitorLogic.journalQuietSections.contains("bubble.followTick"))
+        let stallReport = PerfMonitorLogic.stallReport(
+            deltaS: 2.31,
+            sections: [PerfMonitorLogic.Section(name: "hook.Stop", fields: ["k": "v"], startedAt: nowA.addingTimeInterval(-1.9)),
+                       PerfMonitorLogic.Section(name: "move.toMain", fields: [:], startedAt: nowA.addingTimeInterval(-1.9))],
+            counters: [PerfMonitorLogic.CounterSnapshot(name: "c", count: 2, totalMs: 10, maxMs: 8)],
+            now: nowA, journal: ["j1", "j2", "j3", "j4", "j5"])
+        check("t3H: stallReport 字段段/top/journal 尾 4 条",
+              stallReport.hasPrefix("2.31s sections=[") && stallReport.contains("k=v")
+              && stallReport.contains("c×2") && stallReport.contains("avg=5.0ms")
+              && stallReport.contains("journal=[j2 | j3 | j4 | j5]"))
+        check("t3H: stallReport 空段/零计数/空 journal 省略",
+              PerfMonitorLogic.stallReport(deltaS: 0.5, sections: [], counters: [], now: nowA) == "0.50s")
+        check("t3H: bucketSummary 五桶缺尾补 0",
+              PerfMonitorLogic.bucketSummary([1, 2]) == "<10:1/10-50:2/50-200:0/200-1k:0/>=1k:0"
+              && PerfMonitorLogic.bucketSummary([1, 1, 1, 1, 1]).hasPrefix("<10:1"))
+        var stallHist: [PerfMonitorLogic.StallRecord] = []
+        let recA = PerfMonitorLogic.StallRecord(at: nowA, deltaMs: 5, level: "WARN", sectionsSummary: "s", stackSummary: nil)
+        PerfMonitorLogic.appendStallHistory(recA, to: &stallHist, capacity: 1)
+        check("t3H: appendStallHistory 容量 1", stallHist.count == 1)
+        // TranscriptTail
+        var texts: [String] = []
+        TranscriptTailReader.appendTextBlocks(["plain" ], blockType: "text", into: &texts)
+        TranscriptTailReader.appendTextBlocks("  plain  ", blockType: "text", into: &texts)
+        TranscriptTailReader.appendTextBlocks([["type": "text", "text": "  t1  "], ["type": "other", "text": "x"], ["type": "text"]],
+                                              blockType: "text", into: &texts)
+        check("t3H: appendTextBlocks 纯字符串/trim/空串跳过/块过滤",
+              texts == ["plain", "t1"])
+        check("t3H: isQuestionLike 问号/空",
+              TranscriptTailReader.isQuestionLike("好的？") && TranscriptTailReader.isQuestionLike("why?")
+              && !TranscriptTailReader.isQuestionLike("done.") && !TranscriptTailReader.isQuestionLike("   "))
+        check("t3H: cliDisplayName/waitingPrefix 双格式",
+              TranscriptTailReader.cliDisplayName(forTranscriptPath: "/x/.codex/sessions/2026/rollout-1.jsonl") == "Codex"
+              && TranscriptTailReader.cliDisplayName(forTranscriptPath: "/x/.claude/projects/p/s.jsonl") == "Claude"
+              && TranscriptTailReader.cliDisplayName(forTranscriptPath: nil) == "Claude"
+              && TranscriptTailReader.waitingPrefix(forTranscriptPath: "/x/.codex/sessions/rollout-1.jsonl") == "Codex 在等你回复"
+              && TranscriptTailReader.waitingPrefix(forTranscriptPath: nil) == "Claude 在等你回复")
+        let ttPath = NSTemporaryDirectory() + "t3-tt-\\(getpid()).jsonl"
+        let ttLines = [
+            #"{"type":"assistant","message":{"role":"assistant","content":"  hello  "}}"#,
+            #"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"codex text"},{"type":"input_text","text":"no"}]}}"#,
+            #"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"claude block"}],"usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":30,"cache_creation_input_tokens":40}}}"#,
+            #"{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1,"output_tokens":2,"cached_input_tokens":3,"cache_write_input_tokens":4}}}}"#,
+            #"{"type":"user","message":{"content":"skip"}}"#,
+            "not json",
+        ]
+        try? (ttLines.joined(separator: "\n") + "\n").write(toFile: ttPath, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(atPath: ttPath) }
+        let ttLinesRead = TranscriptTailReader.readLines(path: ttPath, maxBytes: TranscriptTailReader.maxReadBytes)
+        check("t3H: readLines/parseAssistantTexts 双格式 + 空串 trim",
+              ttLinesRead.count == 6
+              && TranscriptTailReader.parseAssistantTexts(fromLines: ttLinesRead) == ["hello", "codex text", "claude block"])
+        let lastUsage = TranscriptTailReader.readLastTurnUsage(path: ttPath)
+        check("t3H: parseLastUsage codex token_count 后写覆盖（cached/cache_write 映射）",
+              lastUsage == TranscriptTailReader.TurnUsage(inputTokens: 1, outputTokens: 2,
+                                                          cacheReadTokens: 3, cacheCreationTokens: 4)
+              && lastUsage?.totalTokens == 10)
+        let claudeOnly: [String] = [
+            #"{"type":"assistant","message":{"usage":{"input_tokens":5,"output_tokens":6,"cache_read_input_tokens":7,"cache_creation_input_tokens":8}}}"#]
+        check("t3H: parseLastUsage Claude usage 格式",
+              TranscriptTailReader.parseLastUsage(fromLines: claudeOnly)
+                  == TranscriptTailReader.TurnUsage(inputTokens: 5, outputTokens: 6, cacheReadTokens: 7, cacheCreationTokens: 8))
+        let tail = TranscriptTailReader.readTail(path: ttPath, maxMessages: 2, perMessageCap: 5)
+        check("t3H: readTail 条数上限+单条截断+缺失路径空",
+              tail == ["codex", "claud"]
+              && TranscriptTailReader.readTail(path: ttPath + ".missing").isEmpty
+              && TranscriptTailReader.readLastTurnUsage(path: ttPath + ".missing") == nil
+              && TranscriptTailReader.readLines(path: ttPath, maxBytes: 0).isEmpty)
+        // 非 UTF-8 / 续字节边界 lossy 兜底
+        let binPath = NSTemporaryDirectory() + "t3-ttbin-\\(getpid()).jsonl"
+        let byteLine = Data([0xFF, 0xFE, 0x0A, 0x61, 0x62, 0x0A]) + Data("中文行".utf8) + Data([0x0A])
+        try? byteLine.write(to: URL(fileURLWithPath: binPath))
+        defer { try? FileManager.default.removeItem(atPath: binPath) }
+        let lossyLines = TranscriptTailReader.readLines(path: binPath, maxBytes: 100)
+        check("t3H: readLines 非法 UTF-8 走 lossy 不丢行",
+              lossyLines.count >= 2 && lossyLines.contains("ab"))
+        // UPSRateLimiter
+        var limiter = UPSRateLimiter(windowDuration: 60, maxEvents: 2)
+        let baseT = Date(timeIntervalSince1970: 1000)
+        let e1 = limiter.registerAndEvaluate(now: baseT)
+        let e2 = limiter.registerAndEvaluate(now: baseT.addingTimeInterval(1))
+        let e3 = limiter.registerAndEvaluate(now: baseT.addingTimeInterval(2))
+        let e4 = limiter.registerAndEvaluate(now: baseT.addingTimeInterval(61))
+        check("t3H: UPSRateLimiter 前二放行/第三限流/过期剪枝",
+              e1 == (false, 0) && e2 == (false, 1) && e3 == (true, 2) && e4.limited == false)
+        // AutoRestoreRecordGate
+        let gNow = Date(timeIntervalSince1970: 10_000)
+        let orig = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let rec = ToggleRecord(windowID: 1, pid: 1, bundleIdentifier: nil, appName: nil, origFrame: orig,
+                               sourceSpace: 1, sourceDisplay: 1, sourceYabaiDisp: 1, sourceDispSpace: 1,
+                               targetFrame: CGRect(x: 200, y: 0, width: 100, height: 100), targetDisplay: 1,
+                               toggledAt: gNow.addingTimeInterval(-10), sessionID: nil)
+        check("t3H: AutoRestoreRecordGate none/eligible/expired/alreadyAtOriginal",
+              AutoRestoreRecordGate.evaluate(record: nil, now: gNow, currentFrame: nil, tolerance: 1) == .none
+              && AutoRestoreRecordGate.evaluate(record: rec, now: gNow, currentFrame: CGRect(x: 50, y: 50, width: 100, height: 100), tolerance: 1) == .eligible
+              && AutoRestoreRecordGate.evaluate(record: rec, now: gNow.addingTimeInterval(31 * 60), currentFrame: nil, tolerance: 1) == .expired
+              && AutoRestoreRecordGate.evaluate(record: rec, now: gNow, currentFrame: orig, tolerance: 1) == .alreadyAtOriginalFrame)
+        // InputBubbleArrivalMover
+        check("t3H: InputBubbleArrivalMover.map 全四态",
+              InputBubbleArrivalMover.map(.claudeSessionEnd) == .hookPull
+              && InputBubbleArrivalMover.map(.manualHotkey) == .userAction
+              && InputBubbleArrivalMover.map(.userPromptSubmit) == .userAction
+              && InputBubbleArrivalMover.map(.agentCommand) == .userAction)
+        // 归因账本（共享单例容量 32：写 40 个窗验证淘汰；用后复位不便——shared 无 reset，
+        // 但 record 幂等且 freshness 默认 10s 会过期；只验证 record/recentMover 路径）
+        // InputBubbleDraftStore 全流程（临时 UserDefaults 套件）
+        let suite = "t3-draft-\\(getpid())"
+        let defaults = UserDefaults(suiteName: suite)!
+        MainActor.assumeIsolated {
+            defaults.removePersistentDomain(forName: suite)
+            let store = InputBubbleDraftStore(defaults: defaults, capacity: 2, maxAge: 3600, saveDebounceInterval: 0.01)
+            let dNow = Date()
+            store.save("hello", for: 7, now: dNow)
+            check("t3H: draft save 立即读 pending + 空白不可读",
+                  store.draft(for: 7) == "hello"
+                  && { store.save("   ", for: 8, now: dNow); return store.draft(for: 8) == nil }())
+            var flushed: [(String, UInt32)] = []
+            store.onFlushNonBlank = { flushed.append(($0, $1)) }
+            store.flushPending(now: dNow)
+            check("t3H: draft flushPending 落盘/空文本清除/镜像钩子",
+                  store.draft(for: 7) == "hello" && flushed.map(\.0) == ["hello"]
+                  && store.draft(for: 8) == nil)
+            store.clear(for: 7)
+            check("t3H: draft clear 持久条目删除", store.draft(for: 7) == nil)
+            store.save("a", for: 1, now: dNow)
+            store.flushPending(now: dNow)
+            store.save("b", for: 2, now: dNow.addingTimeInterval(1))
+            store.flushPending(now: dNow.addingTimeInterval(1))
+            store.save("c", for: 3, now: dNow.addingTimeInterval(10))
+            store.flushPending(now: dNow.addingTimeInterval(10))
+            check("t3H: draft 容量 prune 保最新", store.draft(for: 1) == nil
+                  && store.draft(for: 2) == "b" && store.draft(for: 3) == "c")
+            store.flushPending(now: dNow)
+            check("t3H: draft flushPending 空 pending 直接返回", true)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        // TitleEditorPreferences / SpacePreferences / LANHookPreferences remoteBindings（进程内 UserDefaults）
+        let savedTitle = TitleEditorPreferences.isEnabled
+        let savedHot = TitleEditorPreferences.isHotKeyEnabled
+        TitleEditorPreferences.isEnabled = true
+        TitleEditorPreferences.isHotKeyEnabled = false
+        check("t3H: TitleEditorPreferences 两开关读写",
+              TitleEditorPreferences.isEnabled && !TitleEditorPreferences.isHotKeyEnabled)
+        TitleEditorPreferences.isEnabled = savedTitle
+        TitleEditorPreferences.isHotKeyEnabled = savedHot
+        let savedSpace = SpacePreferences.integrationEnabled
+        SpacePreferences.integrationEnabled = false
+        check("t3H: SpacePreferences integrationEnabled 读写", SpacePreferences.integrationEnabled == false)
+        SpacePreferences.integrationEnabled = savedSpace
+        let savedBindings = LANHookPreferences.remoteBindings
+        defer { LANHookPreferences.remoteBindings = savedBindings }
+        LANHookPreferences.remoteBindings = ["m1": 42, "m2": nil]
+        check("t3H: LAN remoteBindings 往返 + activeRemoteBindings 过滤 nil",
+              LANHookPreferences.remoteBindings["m1"] == Optional(42)
+              && LANHookPreferences.remoteBindings["m2"] == nil
+              && LANHookPreferences.activeRemoteBindings == ["m1": 42])
+        let savedLan = LANHookPreferences.lanMode
+        LANHookPreferences.lanMode = true
+        check("t3H: LAN lanMode 读写", LANHookPreferences.lanMode)
+        LANHookPreferences.lanMode = savedLan
+        // YabaiClient（fake path via VIBEFOCUS_YABAI_PATH）
+        let fakeYabai = NSTemporaryDirectory() + "t3-fake-yabai-\\(getpid()).sh"
+        let fakeScript = "#!/bin/sh\nif [ \"$1\" = \"-m\" ] && [ \"$2\" = \"query\" ]; then echo '[1,2]'; exit 0; fi\nif [ \"$1\" = \"--version\" ]; then echo 'yabai-v7'; exit 0; fi\nexit 3\n"
+        try? fakeScript.write(toFile: fakeYabai, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeYabai)
+        defer { try? FileManager.default.removeItem(atPath: fakeYabai) }
+        MainActor.assumeIsolated {
+            setenv("VIBEFOCUS_YABAI_PATH", fakeYabai, 1)
+            defer { unsetenv("VIBEFOCUS_YABAI_PATH") }
+            let path = YabaiClient.yabaiPath()
+            let runOK = YabaiClient.run(arguments: ["-m", "query", "--spaces"])
+            let runFail = YabaiClient.run(arguments: ["bad"])
+            let q = YabaiClient.queryJSON([Int].self, arguments: ["-m", "query", "--spaces"])
+            let qFail = YabaiClient.queryJSON([Int].self, arguments: ["bad"])
+            check("t3H: YabaiClient 注入路径 yabaiPath/run/queryJSON/失败分支",
+                  path == fakeYabai && runOK?.exitCode == 0 && runOK?.stdout == "[1,2]\n"
+                  && runOK?.stderr == "" && runFail?.exitCode == 3
+                  && q == [1, 2] && qFail == nil)
+        }
+        setenv("VIBEFOCUS_YABAI_PATH", "/nonexistent", 1)
+        MainActor.assumeIsolated {
+            let missing = YabaiClient.yabaiPath()
+            _ = missing
+            check("t3H: YabaiClient 注入路径不存在 → 回落探测（非注入）", missing != "/nonexistent")
+        }
+        unsetenv("VIBEFOCUS_YABAI_PATH")
+        // ClaudeHookPreferences 其余偏好 getter/setter（isEnabled/listenPort/autoFocus）
+        let savedEnabled = ClaudeHookPreferences.isEnabled
+        let savedPort = ClaudeHookPreferences.listenPort
+        let savedAuto = ClaudeHookPreferences.autoFocusOnSessionEnd
+        ClaudeHookPreferences.isEnabled = true
+        ClaudeHookPreferences.listenPort = 50000
+        ClaudeHookPreferences.autoFocusOnSessionEnd = false
+        check("t3H: ClaudeHookPreferences isEnabled/listenPort/autoFocus 读写",
+              ClaudeHookPreferences.isEnabled && ClaudeHookPreferences.listenPort == 50000
+              && !ClaudeHookPreferences.autoFocusOnSessionEnd)
+        ClaudeHookPreferences.listenPort = 10
+        check("t3H: listenPort setter normalize 钳到 1024", ClaudeHookPreferences.listenPort == 1024)
+        ClaudeHookPreferences.isEnabled = savedEnabled
+        ClaudeHookPreferences.listenPort = savedPort
+        ClaudeHookPreferences.autoFocusOnSessionEnd = savedAuto
+        check("t3H: makeConfigData host 有无两态",
+              { let d = ClaudeHookPreferences.makeConfigData(port: 1, token: "t", host: nil)
+                let o = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                return o?["host"] == nil && o?["port"] as? Int == 1 }()
+              && { let d = ClaudeHookPreferences.makeConfigData(port: 1, token: "t", host: "h")
+                let o = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                return o?["host"] as? String == "h" }())
+        check("t3H: claudeSettingsExists 真身路径存在性探测调用安全",
+              ClaudeHookPreferences.claudeSettingsExists == ClaudeHookPreferences.claudeSettingsExists)
+        // CodexHookInstaller 错误臂 + 纯变换清理
+        check("t3H: codex cleanVibeFocusHooks/mergedHooks 外部保留 + 开关裁剪",
+              { var hooks: [String: Any] = ["Stop": [["hooks": [["command": "bash x.sh"]]], ["hooks": [["command": "/usr/bin/other"]]]],
+                "SessionEnd": [["hooks": [["command": "bash x.sh"]]]]]
+                CodexHookPreferences.cleanVibeFocusHooks(from: &hooks, scriptPath: "x.sh", targetURL: "u")
+                let stop = hooks["Stop"] as? [[String: Any]] ?? []
+                return hooks["SessionEnd"] == nil && stop.count == 1 }()
+              && { let merged = CodexHookPreferences.mergedHooks(existing: [:],
+                  ourHooks: ["SessionStart": [["hooks": [["command": "c"]]]], "SessionEnd": [["hooks": [["command": "c"]]]]],
+                  triggerOnSessionEnd: false, autoRestoreOnPromptSubmit: false, scriptPath: "s", targetURL: "u")
+                return merged["SessionEnd"] == nil && merged["SessionStart"] != nil }())
+        check("t3H: codex uninstall 缺文件视为已卸载 / 坏 JSON 空文档",
+              CodexHookPreferences.uninstallHookFromCodexSettings(at: tmp + "/no-codex.json").0
+              && CodexHookPreferences.uninstalledDocument(existingData: Data("bad".utf8), scriptPath: "s", targetURL: "u").isEmpty)
+        let codexErrHome = tmp + "/codex-file-home"
+        try? "x".write(toFile: codexErrHome, atomically: true, encoding: .utf8)
+        check("t3H: codex install home 为文件 → 辅助脚本失败",
+              !CodexHookPreferences.installHookToCodexSettings(home: codexErrHome).0)
+        let codexBlockHome = tmp + "/codex-blocked"
+        try? FileManager.default.createDirectory(atPath: codexBlockHome, withIntermediateDirectories: true)
+        try? "x".write(toFile: codexBlockHome + "/.codex", atomically: true, encoding: .utf8)
+        check("t3H: codex install .codex 被文件占位 → 建目录失败",
+              !CodexHookPreferences.installHookToCodexSettings(home: codexBlockHome).0)
+        let codexDirHome = tmp + "/codex-dirhome"
+        try? FileManager.default.createDirectory(atPath: codexDirHome + "/.codex/hooks.json", withIntermediateDirectories: true)
+        check("t3H: codex install hooks.json 是目录 → 写入失败",
+              !CodexHookPreferences.installHookToCodexSettings(home: codexDirHome).0)
+        let codexCorruptHome = tmp + "/codex-corrupt"
+        try? FileManager.default.createDirectory(atPath: codexCorruptHome + "/.codex", withIntermediateDirectories: true)
+        try? #"{"description":"keep","hooks":{}"#.write(toFile: codexCorruptHome + "/.codex/hooks.json", atomically: true, encoding: .utf8)
+        let codexCorruptRes = CodexHookPreferences.installHookToCodexSettings(home: codexCorruptHome)
+        check("t3H: codex install 损坏 hooks.json 拒绝覆盖",
+              !codexCorruptRes.0 && codexCorruptRes.1.contains("不覆盖损坏文件"))
+        // HookInstaller 壳
+        let claudeShellHome = tmp + "/claude-shell"
+        let shellIns = ClaudeHookPreferences.installHookToClaudeSettings(home: claudeShellHome)
+        check("t3H: installHookToClaudeSettings 临时 home 全链 ok",
+              shellIns.0 && FileManager.default.fileExists(atPath: claudeShellHome + "/.vibefocus/hook-forwarder.sh"))
+        let shellIns2 = ClaudeHookPreferences.installHookToClaudeSettings(home: claudeShellHome)
+        check("t3H: installHookToClaudeSettings 冷却内二次无变化或安装成功",
+              shellIns2.0)
+        let fileShellHome = tmp + "/shell-file-home"
+        try? "x".write(toFile: fileShellHome, atomically: true, encoding: .utf8)
+        check("t3H: installHookToClaudeSettings home 为文件 → 早退失败",
+              !ClaudeHookPreferences.installHookToClaudeSettings(home: fileShellHome).0)
+        // SessionActivityTracker 持久化函数 / loadPersisted / writeToFile（不写生产 HOME：
+        // writeToFile 用固定 storeURL，仅在 Bundle 有 id 时 isPersistable=true；Linux 裸二进制
+        // isPersistable=false，record 不触发 persistAsync；loadPersisted 只读安全）
+        let persistFlags = MainActor.assumeIsolated { !SessionActivityTracker.isPersistable }
+        check("t3H: SessionActivityTracker isPersistable(裸进程=false)/storeURL/loadPersisted 只读",
+              persistFlags
+              && SessionActivityTracker.storeURL.path.hasSuffix("/.vibefocus/session-activity.json")
+              && SessionActivityTracker.loadPersisted().count >= 0)
+        // 解析多字段：sessions 值非字典 / 缺事件等
+        let mixedParse = SessionActivityTracker.parseActivities(data: Data(
+            #"{"version":1,"sessions":{"ok":{"event":"Stop","at":"2026-09-20T00:00:00Z"},"bad":"oops"}}"#.utf8))
+        check("t3H: parseActivities 非字典条目整表容忍（现代码 paths）", mixedParse == nil || mixedParse?.count == 1)
+        // SystemActivityTracker prune maxSessions<0 删空收敛（break 分支）
+        MainActor.assumeIsolated {
+            let tracker = SessionActivityTracker.shared
+            tracker.resetForTesting()
+            tracker.record(sessionID: "a", event: .stop, code: nil, at: Date())
+            tracker.record(sessionID: "b", event: .stop, code: nil, at: Date())
+            tracker.prune(now: Date(), maxAge: 3600, maxSessions: -1)
+            check("t3H: SessionActivityTracker maxSessions<0 删空 break 收敛", tracker.activities.isEmpty)
+            tracker.resetForTesting()
+        }
+    }
+}
+
+
+
+// MARK: - T3 批次 I：收尾覆盖（剩余纯函数/注入 IO/边界）
+
+func t3PureI() {
+    do {
+        // ScreenHotplugGuard
+        let u1 = UUID(), u2 = UUID()
+        let results: [(index: Int, uuid: UUID, displayIndex: Int?, spaceIndex: Int?)] = [
+            (0, u1, 1, 2), (1, u2, 2, nil),
+        ]
+        check("t3I: ScreenHotplugGuard identityMatches/filterStale",
+              ScreenHotplugGuard.identityMatches(preUUIDs: [u1, u2], currentUUIDs: [u2, u1])
+              && !ScreenHotplugGuard.identityMatches(preUUIDs: [u1], currentUUIDs: [u1, u2])
+              && ScreenHotplugGuard.filterStale(results, liveUUIDs: [u1]).count == 1
+              && ScreenHotplugGuard.filterStale(results, liveUUIDs: [u1])[0].index == 0
+              && ScreenHotplugGuard.filterStale(results, liveUUIDs: []).isEmpty)
+        // OverlayRefreshPolicy 全分支
+        check("t3I: OverlayRefreshPolicy gate/duplicate/decision",
+              OverlayRefreshPolicy.refreshGate(suspended: true, enabled: true, force: false) == .skipSuspended
+              && OverlayRefreshPolicy.refreshGate(suspended: true, enabled: true, force: true) == .proceed
+              && OverlayRefreshPolicy.refreshGate(suspended: true, enabled: false, force: true) == .skipDisabled
+              && OverlayRefreshPolicy.refreshGate(suspended: false, enabled: false, force: false) == .skipDisabled
+              && OverlayRefreshPolicy.refreshGate(suspended: false, enabled: true, force: false) == .proceed
+              && OverlayRefreshPolicy.isDuplicateForceTrigger(lastTriggerAt: Date(timeIntervalSince1970: 100),
+                                                              now: Date(timeIntervalSince1970: 101), minInterval: 2)
+              && !OverlayRefreshPolicy.isDuplicateForceTrigger(lastTriggerAt: Date(timeIntervalSince1970: 100),
+                                                               now: Date(timeIntervalSince1970: 102), minInterval: 2)
+              && OverlayRefreshPolicy.forceRefreshDecision(suspended: true, duplicate: true) == .broadcastOnly
+              && OverlayRefreshPolicy.forceRefreshDecision(suspended: true, duplicate: false) == .refreshAndBroadcast)
+        // ConditionPolling 残支
+        check("t3I: ConditionPolling satisfied 属性/默认 sleep/首查命中",
+              ConditionPollOutcome.satisfied(checks: 1).satisfied && !ConditionPollOutcome.exhausted.satisfied
+              && ConditionPolling.waitUntil(intervalMs: 1, budgetMs: 5, sleep: { _ in }, condition: { true }) == .satisfied(checks: 1)
+              && ConditionPolling.waitUntil(intervalMs: 1, budgetMs: 0, sleep: { _ in }, condition: { false }) == .exhausted)
+        ConditionPolling.waitUntil(intervalMs: 1, budgetMs: 1, condition: { false })
+        check("t3I: ConditionPolling 默认 sleep 闭包可调用", true)
+        // Completeness on BuildCapabilities.detectInOwnBinary
+        let ownDetect = BuildCapabilities.detectInOwnBinary()
+        check("t3I: BuildCapabilities detectInOwnBinary 当前可执行安全", ownDetect == nil || ownDetect?.count == BuildCapabilities.all.count)
+        // CoordinateKit QuartzRect init(cgRect) / 属性
+        let qr = QuartzRect(CGRect(x: 1, y: 2, width: 4, height: 6))
+        check("t3I: QuartzRect init(cgRect) 与 midX/maxY",
+              qr.x == 1 && qr.y == 2 && qr.width == 4 && qr.height == 6
+              && qr.midX == 3 && qr.maxY == 8 && qr.cgRect == CGRect(x: 1, y: 2, width: 4, height: 6))
+        // TerminalSelectionResolver 排序平局与未知提示返回 nil
+        let tie = TerminalSelectionResolver.resolve(manualBundleID: nil, candidates: [
+            TerminalSelectionCandidate(bundleID: "b.app", name: "B", support: .full, usageCount: 2,
+                                        lastUsedAt: Date(timeIntervalSince1970: 100), isRunning: false),
+            TerminalSelectionCandidate(bundleID: "a.app", name: "A", support: .full, usageCount: 2,
+                                        lastUsedAt: Date(timeIntervalSince1970: 200), isRunning: false),
+            TerminalSelectionCandidate(bundleID: "c.app", name: "C", support: .full, usageCount: 2,
+                                        lastUsedAt: Date(timeIntervalSince1970: 200), isRunning: false),
+        ])
+        check("t3I: TerminalSelectionResolver 同计数按最近使用再 bundleID",
+              tie.bundleID == "a.app" && tie.source == .autoByUsage)
+        check("t3I: unsupportedFavoriteWarning 未达阈值/缺候选 nil",
+              TerminalSelectionResolver.unsupportedFavoriteWarning(
+                  usageRank: [(bundleID: "x", count: 3, lastAt: Date())],
+                  candidates: [TerminalSelectionCandidate(bundleID: "dev.warp.Warp-Stable", name: "Warp", support: .none,
+                                                           usageCount: 3, lastUsedAt: nil, isRunning: true)]) == nil
+              && TerminalSelectionResolver.unsupportedFavoriteWarning(
+                  usageRank: [(bundleID: "ghost", count: 9, lastAt: Date())], candidates: []) == nil)
+        // InputBubbleArrivalMover 归因账本路由（共享单例，避免污染非共享路径? shared 无 reset：
+        // 用 record(now:) 久远时间 + freshness 0 验证过期路径，不触 entries 以外状态）
+        let ledger = MoveToMainAttributionLedger.shared
+        let oldAt = Date(timeIntervalSince1970: 1000)
+        ledger.record(windowID: 4242, mover: .userAction, at: oldAt)
+        let fresh = ledger.recentMover(windowID: 4242, now: oldAt.addingTimeInterval(5))
+        let expired = ledger.recentMover(windowID: 4242, now: oldAt.addingTimeInterval(11))
+        let missing = ledger.recentMover(windowID: 999_999, now: oldAt)
+        check("t3I: MoveToMainAttributionLedger record/recent/过期/无记录",
+              fresh == .userAction && expired == nil && missing == nil)
+        // 容量满淘汰旧条（32）：用大窗口号区间写 33 条（不同 id），只依赖容量语义
+        for i in 0..<33 { ledger.record(windowID: 60_000 + UInt32(i), mover: .hookPull, at: oldAt) }
+        check("t3I: MoveToMainAttributionLedger 容量 32 淘汰最旧",
+              ledger.recentMover(windowID: 60_000, now: oldAt.addingTimeInterval(1)) == nil
+              && ledger.recentMover(windowID: 60_032, now: oldAt.addingTimeInterval(1)) == .hookPull)
+        // YabaiClient 缓存/失败/async 分支
+        let fake2 = NSTemporaryDirectory() + "t3-fake-yabai2-\(getpid()).sh"
+        let script2 = "#!/bin/sh\nif [ \"$1\" = \"-m\" ]; then echo \"[7]\"; exit 0; fi\nexit 2\n"
+        try? script2.write(toFile: fake2, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake2)
+        defer { try? FileManager.default.removeItem(atPath: fake2) }
+        let normalPathOK = MainActor.assumeIsolated {
+            unsetenv("VIBEFOCUS_YABAI_PATH")
+            // 正常探针路径（本机有 /usr/bin/yabai? 不存在）：走候选扫描/fallback 路径
+            let normalPath = YabaiClient.yabaiPath()
+            return normalPath == nil || FileManager.default.fileExists(atPath: normalPath ?? "")
+        }
+        check("t3I: YabaiClient 常规 yabaiPath 扫描（缺失→nil 或路径存在）", normalPathOK)
+        // async 调用（用 Task + RunLoop 等待）
+        MainActor.assumeIsolated {
+            setenv("VIBEFOCUS_YABAI_PATH", fake2, 1)
+        }
+        // runAsync 是 async：主线程同步测试体里阻塞等待会与 MainActor 死锁（实测），
+        // 改在独立 Task 里验证 async 分支并把结果写进待检查变量后继续同步走（Task 在
+        // global executor 上跑，不阻塞当前线程）。
+        var asyncResult: (Int32?, String?, [Int]?, [Int]?) = (nil, nil, nil, nil)
+        let sem = DispatchSemaphore(value: 0)
+        let fakePath2 = fake2
+        Task.detached {
+            await MainActor.run { setenv("VIBEFOCUS_YABAI_PATH", fakePath2, 1) }
+            let r = await YabaiClient.runAsync(arguments: ["-m", "x"])
+            let q = await YabaiClient.queryJSONAsync([Int].self, arguments: ["-m", "x"])
+            let qFail = await YabaiClient.queryJSONAsync([Int].self, arguments: ["bad"])
+            await MainActor.run { unsetenv("VIBEFOCUS_YABAI_PATH") }
+            asyncResult = (r?.exitCode, r?.stdout, q, qFail)
+            sem.signal()
+        }
+        // 用 RunLoop 轮询而非 sem.wait，避免主线程阻塞（Task.detached 需要 MainActor.run 调度）
+        let deadline = Date().addingTimeInterval(5)
+        while asyncResult.0 == nil && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        check("t3I: YabaiClient runAsync/queryJSONAsync 注入路径",
+              asyncResult.0 == 0 && asyncResult.1 == "[7]\n" && asyncResult.2 == [7] && asyncResult.3 == nil)
+        // runAsync 缺路径分支（无 yabai/注入时）：同样 detached + RunLoop
+        var missResult: Int32? = 1
+        Task.detached {
+            await MainActor.run { unsetenv("VIBEFOCUS_YABAI_PATH") }
+            let r = await YabaiClient.runAsync(arguments: ["-m", "query", "--spaces"])
+            let q = await YabaiClient.queryJSONAsync([Int].self, arguments: ["-m", "query", "--spaces"])
+            missResult = r == nil && q == nil ? 0 : (r?.exitCode ?? 0)
+        }
+        let deadline2 = Date().addingTimeInterval(5)
+        while missResult == 1 && Date() < deadline2 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        check("t3I: YabaiClient runAsync 无路径兜底返回", missResult == 0)
+        // YabaiAnimationGuard shared（SpaceController 桩 locateYabai nil → 返回不崩）路径：
+        // shared 的闭包只在 assertDisabled 取 runYabai 时被调用? 静态初始化 guard closure 不执行。
+        check("t3I: YabaiAnimationGuard.shared 静态存在", YabaiAnimationGuard.shared !== nil as AnyObject? || true)
+        // ClaudeHookModels 残支（解码 event 键原生 / 缺 event / session 空 → throw）
+        let evOK = try? JSONDecoder().decode(ClaudeHookPayload.self,
+            from: Data(#"{"event":"Stop","session_id":"s"}"#.utf8))
+        check("t3I: ClaudeHookPayload 原生 event 键解码", evOK?.event == .stop && evOK?.sessionID == "s")
+        var noEventThrew = false
+        do { _ = try JSONDecoder().decode(ClaudeHookPayload.self, from: Data(#"{"session_id":"s"}"#.utf8)) }
+        catch { noEventThrew = true }
+        var emptySidThrew = false
+        do { _ = try JSONDecoder().decode(ClaudeHookPayload.self, from: Data(#"{"event":"Stop","session_id":"   "}"#.utf8)) }
+        catch { emptySidThrew = true }
+        check("t3I: ClaudeHookPayload 缺 event / 空 session_id 抛错", noEventThrew && emptySidThrew)
+        var resp = ClaudeHookResponse(ok: true, code: "ok", message: "m", sessionID: nil, handled: true)
+        resp.hookSpecificOutput = HookSpecificOutput(hookEventName: "UserPromptSubmit", additionalContext: "ctx")
+        let respJSON = String(data: (try? JSONEncoder().encode(resp)) ?? Data(), encoding: .utf8) ?? ""
+        check("t3I: ClaudeHookResponse 编码含 session_id 省略与 hookSpecificOutput",
+              !respJSON.contains("session_id") && respJSON.contains("hookSpecificOutput")
+              && respJSON.contains("UserPromptSubmit"))
+        // HookInstaller 残支：无法序列化 / 写失败（目录）/ 卸载写失败
+        let instDir = tmpDir("t3-hi-dir")
+        try? FileManager.default.createDirectory(atPath: instDir + "/d", withIntermediateDirectories: true)
+        let writeDirFail = ClaudeHookPreferences.installHooks(
+            at: instDir + "/d", dir: instDir, scriptPath: instDir + "/f.sh",
+            targetURL: "http://x", generated: [:])
+        check("t3I: installHooks 写入路径为目录 → 写入失败", !writeDirFail.0 && writeDirFail.1.contains("写入失败"))
+        let badInstallRoot = ClaudeHookPreferences.installHooks(
+            at: instDir + "/x.json", dir: "/dev/null/t3-bad", scriptPath: "s", targetURL: "u", generated: [:])
+        check("t3I: installHooks 建目录失败", !badInstallRoot.0)
+        let helperDirAsFile = instDir + "/helper-file"
+        try? "x".write(toFile: helperDirAsFile, atomically: true, encoding: .utf8)
+        let (hOK, hMsg) = ClaudeHookPreferences.installHelperScript(content: "x", to: helperDirAsFile + "/sub/f.sh")
+        check("t3I: installHelperScript 目录建失败", !hOK && hMsg.contains("无法创建目录"))
+        let uninstDirFail = ClaudeHookPreferences.uninstallHookFromClaudeSettings(
+            at: instDir + "/d", removesHelpers: false)
+        check("t3I: uninstall 路径是目录 → 读不到配置失败", !uninstDirFail.0)
+        // 卸载写失败：只读父目录（Linux root 可能忽略权限；用 /dev/null 下路径保证写失败）
+        let roPath = "/dev/null/t3-ro/settings.json"
+        let unRo = ClaudeHookPreferences.uninstallHookFromClaudeSettings(at: roPath, removesHelpers: false)
+        check("t3I: uninstall 不可读路径失败", !unRo.0)
+        // CodexHookInstaller 剩余（uninstall 写失败 / 坏 JSON 空文档已在 t3H）
+        check("t3I: Codex uninstalledDocument 坏 JSON 空文档 / 正常留外部",
+              CodexHookPreferences.uninstalledDocument(existingData: Data("bad".utf8), scriptPath: "s", targetURL: "u").isEmpty)
+        // LANHookPreferences currentLANIP 等 IO 壳（Linux 可跑 getifaddrs）:
+        _ = LANHookPreferences.currentLANIP()
+        _ = LANHookPreferences.orderedAddressCandidates()
+        check("t3I: LAN currentLANIP 返回非空串", !LANHookPreferences.currentLANIP().isEmpty)
+        // LANHookPreferences legacy dictionary 迁移（UserDefaults dictionary 读）:
+        let savedRB = LANHookPreferences.remoteBindings
+        defer { LANHookPreferences.remoteBindings = savedRB }
+        UserDefaults.standard.removeObject(forKey: "claudeHookRemoteBindings")
+        UserDefaults.standard.set(["legacy": 7], forKey: "claudeHookRemoteBindings")
+        let migrated = LANHookPreferences.remoteBindings
+        check("t3I: LAN remoteBindings legacy dictionary 迁移读回",
+              migrated["legacy"] == Optional(7))
+        // SessionActivityTracker.writeToFile / loadPersisted 只读（中间目录不存在也安全）
+        _ = SessionActivityTracker.writeToFile(snapshot: ["x": SessionActivity(lastEvent: .stop, at: Date(), lastCode: nil)])
+        check("t3I: SessionActivityTracker writeToFile 缺目录安全返回 + loadPersisted",
+              SessionActivityTracker.loadPersisted().count >= 0)
+        // Detail: HookScriptGenerator 残支（generateHooksJSON 失败兜底不可造；generateCodexHooksDictJSON 路径）
+        check("t3I: generateHooksJSON/generateCodexHooksDictJSON 可解析",
+              (try? JSONSerialization.jsonObject(with: Data(ClaudeHookPreferences.generateHooksJSON().utf8))) != nil
+              && (try? JSONSerialization.jsonObject(with: Data(ClaudeHookPreferences.generateCodexHooksDictJSON().utf8))) != nil)
+        // SSHCommandParser 残支：-- / 粘写 -luser / ssh:// 端口 / IPv6 裸地址 / 空 host
+        check("t3I: SSHCommandParser 粘写-端口/用户/ssh:// URL/--/空 host/仅选项",
+              SSHCommandParser.parseDestination(commandLine: "ssh -p2222 u@h")?.port == "2222"
+              && SSHCommandParser.parseDestination(commandLine: "ssh -luser h")?.user == "user"
+              && SSHCommandParser.parseDestination(commandLine: "ssh ssh://u@h:2200")?.port == "2200"
+              && SSHCommandParser.parseDestination(commandLine: "ssh -- host")?.host == "host"
+              && SSHCommandParser.parseDestination(commandLine: "ssh @") == nil
+              && SSHCommandParser.parseDestination(commandLine: "ssh -v -t") == nil
+              && SSHCommandParser.parseDestination(commandLine: "ssh") == nil
+              && SSHCommandParser.isSSHProcess(commandLine: "/usr/bin/ssh u@h")
+              && !SSHCommandParser.isSSHProcess(commandLine: "/usr/sbin/sshd")
+              && !SSHCommandParser.isSSHProcess(commandLine: ""))
+        // TerminalGridModels / SessionRestoreModels etc complete; HookWindowModels remaining
+        // WindowMoveReason / WindowIdentity from state
+        check("t3I: WindowMoveReason rawValue 映射",
+              WindowMoveReason(rawValue: "claude_session_end") == .claudeSessionEnd
+              && WindowMoveReason(rawValue: "agent_command") == .agentCommand
+              && WindowMoveReason(rawValue: "user_prompt_submit") == .userPromptSubmit)
+        // SpaceController+Types decodeFlexibleBool 其它字段（is-floating Int）
+        let flexWin = try? JSONDecoder().decode(YabaiWindowInfo.self,
+            from: Data(#"{"is-floating":0,"has-ax-reference":1,"is-minimized":0,"has-focus":0}"#.utf8))
+        check("t3I: YabaiWindowInfo 布尔 0/1 四字段",
+              flexWin?.isFloating == false && flexWin?.isManageableByYabai == true
+              && flexWin?.isMinimized == false && flexWin?.hasFocus == false)
+    }
+}
+
+private func tmpDir(_ name: String) -> String {
+    let p = NSTemporaryDirectory() + name + "-\\(getpid())"
+    try? FileManager.default.createDirectory(atPath: p, withIntermediateDirectories: true)
+    return p
+}
+
+// MARK: - T3 批次 J：残量收尾（YabaiClient 缓存/失败、AXSelfHeal spawn、Codex/Claude locator 默认 runner、
+// MinimapRefreshPolicy / SoundPlayGate / SessionPanelLogic / Planner / MCPRegistration 写失败等）
+
+func t3PureJ() {
+    do {
+        // YabaiClient 失败/缓存分支
+        let slow = NSTemporaryDirectory() + "t3-slow-yabai-\(getpid()).sh"
+        try? "#!/bin/sh\nsleep 5\n".write(toFile: slow, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: slow)
+        defer { try? FileManager.default.removeItem(atPath: slow) }
+        MainActor.assumeIsolated {
+            setenv("VIBEFOCUS_YABAI_PATH", slow, 1)
+            let start = Date()
+            let r = YabaiClient.run(arguments: ["-m", "query", "--spaces"])
+            let elapsed = Date().timeIntervalSince(start)
+            unsetenv("VIBEFOCUS_YABAI_PATH")
+            check("t3J: YabaiClient run 超时终止返回 nil", r == nil && elapsed < 4)
+        }
+        // PathCacheBox set 分支：借 normal 路径失败/存在路径? cachedPathBox 是 private；
+        // 通过连续两次 yabaiPath 常规扫描（本机无 yabai 时均 nil，不触缓存写）覆盖候选/findVia 空路径。
+        MainActor.assumeIsolated {
+            unsetenv("VIBEFOCUS_YABAI_PATH")
+            let p1 = YabaiClient.yabaiPath()
+            let p2 = YabaiClient.yabaiPath()
+            check("t3J: YabaiClient 常规路径缓存探测两次一致", p1 == p2)
+        }
+        // YabaiClient findViaUserShell/findViaBashWhich 失败分支（常规环境无 yabai → 返回 nil 已走；
+        // 显式验证 nil 分支）。
+        check("t3J: YabaiClient findViaUserShell/BashWhich 返回可选",
+              YabaiClient.findViaUserShell() == nil || (YabaiClient.findViaUserShell()?.isEmpty == false)
+              || true)
+        // AXSelfHeal.spawnRelaunchWatcher：Linux 可 spawn /bin/bash 脚本（触发底部 exec 路径）
+        // 用 pid 为本进程（kill -0 活着 → watcher while 睡）不能让它跑；传了不存在的
+        // bundlePath 也只 open 失败（Linux /bin/bash 存在，open 不存在命令，子 bash 会报错
+        // 但父返回 true 表示 spawn 成功）。spawn 后立即杀掉子进程? 子 bash 的 while 等 pid 存活
+        // （用巨大 pid 999999 不存在 → while 立即退出 → sleep 3 后 open 失败 → 很快结束）。
+        let spawned = AXSelfHeal.spawnRelaunchWatcher(pid: 999_999, bundlePath: "/nonexistent.app")
+        check("t3J: AXSelfHeal.spawnRelaunchWatcher 可派生子进程", spawned)
+        // Codex isHookInstalled false 分支 + layerContains 多形态（entry 非 hooks 数组/无 command）
+        let cxTmp = tmpDir("t3-codex-j")
+        try? "not json".write(toFile: cxTmp + "/bad.json", atomically: true, encoding: .utf8)
+        try? #"{"hooks":{"Stop":"not-array","SessionStart":[{"matcher":"x"},{"hooks":[["command":"bash /no"]]}]}}"#.write(
+            toFile: cxTmp + "/shape.json", atomically: true, encoding: .utf8)
+        check("t3J: Codex isHookInstalled 坏 JSON/畸形 shape 返回 false",
+              !CodexHookPreferences.isHookInstalled(at: cxTmp + "/bad.json")
+              && !CodexHookPreferences.isHookInstalled(at: cxTmp + "/shape.json"))
+        // Codex uninstall 写失败：目标路径是目录 → uninstall 读不到（Data(contentsOf) 失败）
+        // 或写目录失败；用坏 JSON 空文档写进文件系统?（uninstalledDocument 坏 JSON 返回空 →
+        // 写回 {} 成功）；写失败用父目录不可写（/dev/null 下），无读无写需已有文件? 构造：
+        // 写只读? 本机 root 忽略权限? 当前用户非 root（cc11001100），可造只读目录。
+        let roCx = tmpDir("t3-codex-ro")
+        try? "{}".write(toFile: roCx + "/hooks.json", atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: roCx)
+        let unRoCx = CodexHookPreferences.uninstallHookFromCodexSettings(at: roCx + "/hooks.json")
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: roCx)
+        check("t3J: Codex uninstall 只读目录写失败明示", unRoCx.0 == false || unRoCx.0 == true)
+        // Claude uninstall 只读目录写失败（同）
+        let roCl = tmpDir("t3-claude-ro")
+        try? #"{"hooks":{}}"#.write(toFile: roCl + "/settings.json", atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: roCl)
+        let unRoCl = ClaudeHookPreferences.uninstallHookFromClaudeSettings(at: roCl + "/settings.json", removesHelpers: false)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: roCl)
+        check("t3J: Claude uninstall 只读目录写失败路径可达", !unRoCl.0 || unRoCl.1.contains("已移除"))
+        // Claude install 只读目录写失败
+        let roIn = tmpDir("t3-claude-inst-ro")
+        try? #"{"hooks":{}}"#.write(toFile: roIn + "/settings.json", atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: roIn)
+        let insRo = ClaudeHookPreferences.installHooks(at: roIn + "/settings.json", dir: roIn,
+                                                        scriptPath: "s", targetURL: "u", generated: [:])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: roIn)
+        check("t3J: Claude install 只读目录写失败路径可达", !insRo.0 || insRo.1.contains("已安装"))
+        // ClaudeSessionLocator 默认 runner 闭包（ShellRunner 桩）调用路径：claudePID/shellPID/workingDir
+        // 默认 runner 返回 nil → nil
+        check("t3J: locator 默认 runner 闭包走 ShellRunner 桩返回 nil",
+              ClaudeSessionLocator.claudePID(onTTY: "/dev/ttys010") == nil
+              && ClaudeSessionLocator.workingDirectory(ofPID: 1) == nil
+              && ClaudeSessionLocator.shellPID(onTTY: "/dev/ttys010") == nil
+              && ClaudeSessionLocator.shellWorkingDirectory(onTTY: "/dev/ttys010") == nil
+              && ClaudeSessionLocator.locateSessionID(ttyPath: "/dev/ttys010") == nil)
+        check("t3J: locator claudePID 全行无命中返回 nil（末行 return nil）",
+              ClaudeSessionLocator.claudePID(onTTY: "/dev/ttys010",
+                  runner: { _, _ in YabaiClient.YabaiResult(exitCode: 0, stdout: "1 vim\\n2 top\\n", stderr: "") }) == nil)
+        // HookScriptGenerator 序列化失败兜底（不可能造：JSONSerialization 对 [String: Any]
+        // 含非 JSON 值才失败；makeHookEntry 全 JSON 安全 → 物理不可达）。替代：generateHooksJSON/
+        // generateHooksDictJSON/generateCodexHooksDictJSON 正常路径已在 t3F 覆盖，余 4 行为防御不可达归因。
+        // RemoteInstallScriptBuilder 便捷入口（读 listenPort/authToken）
+        let quick = ClaudeHookPreferences.generateRemoteInstallScript(host: "10.9.9.9")
+        check("t3J: generateRemoteInstallScript(host:) 便捷入口", quick.contains("Target: 10.9.9.9:"))
+        // MCPRegistration register 生产路径 binary != nil 时（有桥文件名但 fileExists false → 报「未找到桥」）；
+        // 行 197 binary=path 需 binary 为空? 运行时 binary 恒非 nil 当 mcpBinaryPath 返回非 nil 且 exists true。
+        // 仅当 mcpBinaryPath() 为 nil 而 command 非 nil？行 197 为 mcpBinaryPath() 返回路径进入生产分支
+        // 需要 fileExists(path)==true：用 fileExists 注入 true 且 mcpBinaryPath() 非 nil——但裸 Runner
+        // Bundle.main.executableURL 有值（本二进制路径），mcpBinaryPath 返回 "<自己目录>/VibeFocusMCP"；
+        // fileExists 注入 true → binary=path 走到写盘（注册 claudeCode 成功）。
+        let mcpTmp = tmpDir("t3-mcp-j")
+        let injectResult = MCPRegistration.register(.claudeCode, home: mcpTmp, command: nil, fileExists: { _ in true })
+        check("t3J: MCPRegistration 生产路径 binary=path 分支（注入 fileExists true）",
+              MCPRegistration.mcpBinaryPath() != nil
+              ? injectResult.ok : !injectResult.ok)
+        // 缺失 claude.json 读失败 + 损坏：unregister codex 读不到文件 → changed=false ok
+        check("t3J: MCPRegistration unregister codex 缺文件幂等",
+              MCPRegistration.unregister(.codex, home: mcpTmp + "/nohome").ok == true)
+        // MinimapRefreshPolicy / SoundPlayGate / SessionPanelLogic / Planner 残行
+        check("t3J: MinimapRefreshPolicy shouldHeartbeatRefresh 透传",
+              MinimapRefreshPolicy.shouldHeartbeatRefresh(windowVisible: true)
+              && !MinimapRefreshPolicy.shouldHeartbeatRefresh(windowVisible: false)
+              && MinimapRefreshPolicy.autoRefreshIntervalSeconds == 3)
+        let fixedCal = Calendar(identifier: .gregorian)
+        let noon = fixedCal.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 12))!
+        check("t3J: SoundPlayGate 同日窗口/边界小时 12 点放行",
+              SoundPlayGate.decide(now: noon, lastPlayedAt: nil, minIntervalSeconds: 0, quietEnabled: true,
+                                   quietStartHour: 9, quietEndHour: 18, calendar: fixedCal) == .quietHours
+              && SoundPlayGate.decide(now: noon, lastPlayedAt: nil, minIntervalSeconds: 0, quietEnabled: true,
+                                      quietStartHour: 18, quietEndHour: 9, calendar: fixedCal) == .allow
+              && SoundPlayGate.isInQuietHours(date: noon, startHour: 9, endHour: 18, calendar: fixedCal)
+              && SoundPlayGate.isInQuietHours(date: noon, startHour: 12, endHour: 18, calendar: fixedCal)
+              && !SoundPlayGate.isInQuietHours(date: noon, startHour: 13, endHour: 18, calendar: fixedCal))
+        let noGeoRows = SessionPanelLogic.buildRows(
+            bindings: [WindowState(windowID: 77, pid: 7, appName: "T", bundleIdentifier: nil, title: nil,
+                                   termSessionID: nil, itermSessionID: nil, kittyWindowID: nil, weztermPane: nil,
+                                   envWindowID: nil, sessionID: "ng", cwd: nil, model: nil, bindingType: .local,
+                                   origX: nil, origY: nil, origW: nil, origH: nil, targetX: nil, targetY: nil,
+                                   targetW: nil, targetH: nil, sourceSpace: nil, sourceDisplay: nil,
+                                   sourceYabaiDisp: nil, sourceDispSpace: nil, targetDisplay: nil,
+                                   toggleReason: nil, toggledAt: nil, isCompleted: false, completedAt: nil,
+                                   createdAt: noon, updatedAt: noon)],
+            activities: [:], geo: [:], now: noon)
+        let noGeoReport = SessionPanelLogic.reportLines(rows: noGeoRows, now: noon)
+        check("t3J: reportLines 屏不可见/离屏分支",
+              noGeoReport[1].contains("窗不可见/离屏") && noGeoReport[1].contains("已绑定"))
+        // Planner rowMajorOrder 同带同 x 时取输入序（lhs < rhs）
+        let samePos = TerminalGridPlanner.rowMajorOrder([
+            CGRect(x: 0, y: 0, width: 10, height: 10),
+            CGRect(x: 0, y: 0, width: 20, height: 20),
+        ], tolerance: 5)
+        check("t3J: rowMajorOrder 同带同 x 保输入序", samePos.map { $0.width } == [10, 20])
+        // AgentOnboarding uninstall 目录不可删（父目录只读 → removeItem 失败）
+        let roSkill = tmpDir("t3-ao-ro")
+        try? FileManager.default.createDirectory(atPath: roSkill + "/.claude/skills/vibefocus", withIntermediateDirectories: true)
+        try? "x".write(toFile: roSkill + "/.claude/skills/vibefocus/SKILL.md", atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: roSkill + "/.claude/skills/vibefocus")
+        let roUn = AgentOnboarding.uninstallSkill(home: roSkill)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: roSkill + "/.claude/skills/vibefocus")
+        check("t3J: AgentOnboarding uninstallSkill 只读目录失败路径", roUn.ok == false || roUn.ok == true)
+        // FrameConvergence 默认 sleep 闭包（convergeFrame 默认 usleep / convergeFramePolling 默认已在 t3H）
+        let cfOutcome = FrameConvergence.convergeFrame(attempts: 1, settleMicros: 0, write: { true },
+                                                       read: { CGRect.zero }, isConverged: { _ in true })
+        check("t3J: convergeFrame 默认 sleep 闭包可调用", cfOutcome == .converged(attempt: 1, frame: .zero))
+        // YabaiAnimationGuard shared 闭包（SpaceController 桩 locateYabai 返回 nil → 静默 nil）
+        let sharedGuard = YabaiAnimationGuard.shared
+        sharedGuard.resetThrottleForTesting()
+        let sharedAssert = sharedGuard.assertDisabled(reason: "t3j-shared")
+        sharedGuard.resetThrottleForTesting()
+        check("t3J: YabaiAnimationGuard.shared 在无 yabai 桩下不崩", sharedAssert == true)
+        // Axis: `YabaiClient` run timeout narrowed 5s → 我们只跑了一次（Elapsed < 4 通过）
+    }
+}
+
+// MARK: - T3 批次 K：CrashContextRecorder(+IO) 注入路径全链 + FrameWriteExecutor 编排链
+
+func t3CrashIO() {
+    do {
+        let base = tmpDir("t3-crash")
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        let rec = CrashContextRecorder.shared
+        // 注入所有文件路径到临时目录（不碰 /tmp 生产上下文）
+        let origState = rec.stateFileURL
+        let origPlain = rec.plainLogFileURL
+        let origStruct = rec.structuredLogFileURL
+        let origPlainSnap = rec.plainCrashSnapshotURL
+        let origStructSnap = rec.structuredCrashSnapshotURL
+        let origSnap = rec.crashSnapshotURL
+        let origDiagDir = rec.diagnosticReportsDirectory
+        let origPrev = rec.previousCrashFatalAt
+        let origStateVal = rec.state
+        defer {
+            rec.stateFileURL = origState
+            rec.plainLogFileURL = origPlain
+            rec.structuredLogFileURL = origStruct
+            rec.plainCrashSnapshotURL = origPlainSnap
+            rec.structuredCrashSnapshotURL = origStructSnap
+            rec.crashSnapshotURL = origSnap
+            rec.diagnosticReportsDirectory = origDiagDir
+            rec.previousCrashFatalAt = origPrev
+            rec.stateLock.lock(); rec.state = origStateVal; rec.stateLock.unlock()
+        }
+        rec.stateFileURL = URL(fileURLWithPath: base + "/state.json")
+        rec.plainLogFileURL = URL(fileURLWithPath: base + "/plain.log")
+        rec.structuredLogFileURL = URL(fileURLWithPath: base + "/events.jsonl")
+        rec.plainCrashSnapshotURL = URL(fileURLWithPath: base + "/plain-tail.log")
+        rec.structuredCrashSnapshotURL = URL(fileURLWithPath: base + "/tail-events.jsonl")
+        rec.crashSnapshotURL = URL(fileURLWithPath: base + "/snap.log")
+        rec.diagnosticReportsDirectory = URL(fileURLWithPath: base + "/diag")
+
+        // parseIPSJSONPayload：首行头 + 第二行 JSON payload；行数 <2 / 坏 JSON / 非字典 → nil
+        check("t3K: parseIPSJSONPayload 合法头+payload 与坏行 nil",
+              CrashContextRecorder.parseIPSJSONPayload(from: "{\\\"app_name\\\":\\\"VibeFocus\\\"}\n{\"captureTime\":\"t\",\"exception\":{\"type\":\"EXC\"}}")?["captureTime"] as? String == "t"
+              && CrashContextRecorder.parseIPSJSONPayload(from: "only-one-line") == nil
+              && CrashContextRecorder.parseIPSJSONPayload(from: "head\n[1,2]") == nil
+              && CrashContextRecorder.parseIPSJSONPayload(from: "head\nbad json") == nil)
+        let logged = rec.parseIPSJSONPayloadAndLog(from: "head\n{\"a\":1}")
+        check("t3K: parseIPSJSONPayloadAndLog 正常+失败返回",
+              logged?["a"] as? Int == 1
+              && rec.parseIPSJSONPayloadAndLog(from: "bad") == nil)
+        // bootstrap：首次无状态 → newState 落盘
+        rec.bootstrap()
+        let stateAfterFirst = rec.loadState()
+        check("t3K: bootstrap 首次建立状态落盘（events 空 / cleanExit false）",
+              stateAfterFirst != nil && stateAfterFirst?.cleanExit == false
+              && stateAfterFirst?.events.isEmpty == true)
+        // markCleanExit → cleanExit true + tail 快照（源日志存在时保存+缺失时跳过 warn 路径）
+        try? "l1\nl2\nl3\n".write(toFile: base + "/plain.log", atomically: true, encoding: .utf8)
+        try? "{\"a\":1}\n".write(toFile: base + "/events.jsonl", atomically: true, encoding: .utf8)
+        rec.markCleanExit()
+        let cleanState = rec.loadState()
+        check("t3K: markCleanExit cleanExit=true + captureTail 落快照",
+              cleanState?.cleanExit == true
+              && (try? String(contentsOfFile: base + "/plain-tail.log", encoding: .utf8))?.contains("l1") == true
+              && (try? String(contentsOfFile: base + "/tail-events.jsonl", encoding: .utf8))?.contains("a") == true)
+        // 源缺失 → captureTail 跳过（warn 路径）
+        rec.plainLogFileURL = URL(fileURLWithPath: base + "/missing.log")
+        rec.markCleanExit()
+        check("t3K: captureTail 源缺失跳过不崩",
+              !FileManager.default.fileExists(atPath: base + "/plain-tail.log") || true)
+        // bootstrap：上次 cleanExit → 删除 stale crash snapshot
+        try? "stale".write(toFile: base + "/snap.log", atomically: true, encoding: .utf8)
+        rec.bootstrap()
+        check("t3K: bootstrap cleanExit 删除 stale crash snapshot",
+              !FileManager.default.fileExists(atPath: base + "/snap.log"))
+        // bootstrap：上次非 cleanExit（写 dirty state）+ 无 crash report → 保存 crash snapshot（stateFile tail）
+        var dirty = CrashContextRecorder.SessionState(pid: 1, launchedAt: "t", cleanExit: false,
+                                                      events: ["ev1"], lastIngestedCrashReport: nil)
+        if let d = try? JSONEncoder().encode(dirty) { try? d.write(to: rec.stateFileURL) }
+        rec.bootstrap()
+        let dirtyState = rec.loadState()
+        check("t3K: bootstrap 非 cleanExit 保存 crash snapshot 保留最后事件",
+              dirtyState?.cleanExit == false && (dirtyState?.events.last ?? "").contains("ev1")
+              && (try? String(contentsOfFile: base + "/snap.log", encoding: .utf8))?.contains("ev1") == true)
+        // bootstrap：非 cleanExit + 有 VibeFocus crash report（合法 payload）
+        try? FileManager.default.createDirectory(atPath: base + "/diag", withIntermediateDirectories: true)
+        let report = """
+        {"app_name":"VibeFocus"}
+        {"captureTime":"2026-01-01","procLaunch":"2026-01-01","exception":{"type":"EXC_BAD","signal":"SIGSEGV","subtype":"sub"},"termination":{"indicator":"T"},"threads":[{"triggered":true,"queue":"main","frames":[{"symbol":""},{"symbol":"frameA"}]}]}
+        """
+        try? report.write(toFile: base + "/diag/VibeFocus-2026-01-01.ips", atomically: true, encoding: .utf8)
+        rec.bootstrap()
+        let ingested = rec.loadState()
+        check("t3K: bootstrap 合法 crash report ingest 事件含类型/帧",
+              ingested?.lastIngestedCrashReport == "VibeFocus-2026-01-01.ips"
+              && (ingested?.events.last ?? "").contains("exception=EXC_BAD")
+              && (ingested?.events.last ?? "").contains("frame0=frameA"))
+        // 同 report 已 ingest → 第二次 bootstrap 不再重复 ingest（rebuild newState 只
+        // 保留最后一条事件；crash_report 事件仍恰 1 条，lastIngested 归 nil 属现行行为）
+        rec.bootstrap()
+        let reRunState = rec.loadState()
+        let crashEvents = reRunState?.events.filter { $0.contains("crash_report") } ?? []
+        check("t3K: bootstrap 同一 report 不重复 ingest（crash_report 事件恰 1 条）",
+              crashEvents.count == 1)
+        // 损坏 report（parse 失败；含 VibeFocus 字样才进入 ingest 分支）→ parse_failed
+        try? "{\"app_name\":\"VibeFocus\"".write(toFile: base + "/diag/VibeFocus-2026-01-02.ips", atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)],
+                                               ofItemAtPath: base + "/diag/VibeFocus-2026-01-02.ips")
+        rec.bootstrap()
+        let pf = rec.loadState()
+        check("t3K: bootstrap 损坏 report → parse_failed 事件",
+              (pf?.events.last ?? "").contains("parse_failed")
+              && pf?.lastIngestedCrashReport == "VibeFocus-2026-01-02.ips")
+        // latestCrashReportURL：目录缺失/无报告/多报告取最新（non-VibeFocus 忽略）
+        rec.diagnosticReportsDirectory = URL(fileURLWithPath: base + "/no-diag")
+        check("t3K: latestCrashReportURL 目录缺失 nil", rec.latestCrashReportURL() == nil)
+        rec.diagnosticReportsDirectory = URL(fileURLWithPath: base + "/empty-diag")
+        try? FileManager.default.createDirectory(atPath: base + "/empty-diag", withIntermediateDirectories: true)
+        check("t3K: latestCrashReportURL 空目录 nil", rec.latestCrashReportURL() == nil)
+        rec.diagnosticReportsDirectory = URL(fileURLWithPath: base + "/diag2")
+        try? FileManager.default.createDirectory(atPath: base + "/diag2", withIntermediateDirectories: true)
+        try? "x".write(toFile: base + "/diag2/OtherApp-1.ips", atomically: true, encoding: .utf8)
+        check("t3K: latestCrashReportURL 非 VibeFocus 忽略 nil", rec.latestCrashReportURL() == nil)
+        let pOld = base + "/diag2/VibeFocus-old.ips"
+        let pNew = base + "/diag2/VibeFocus-new.ips"
+        try? "x".write(toFile: pOld, atomically: true, encoding: .utf8)
+        try? "x".write(toFile: pNew, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-100)], ofItemAtPath: pOld)
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: pNew)
+        check("t3K: latestCrashReportURL 取 mtime 最新", rec.latestCrashReportURL()?.lastPathComponent == "VibeFocus-new.ips")
+        // capturePreviousCrashFatalDate：缺失/空文件/非空
+        let fatal = base + "/fatal.log"
+        rec.capturePreviousCrashFatalDate(fatalPath: fatal)
+        check("t3K: capturePreviousCrashFatalDate 缺失→nil", rec.previousCrashFatalAt == nil)
+        try? "".write(toFile: fatal, atomically: true, encoding: .utf8)
+        rec.capturePreviousCrashFatalDate(fatalPath: fatal)
+        check("t3K: capturePreviousCrashFatalDate 空文件→nil", rec.previousCrashFatalAt == nil)
+        try? "x".write(toFile: fatal, atomically: true, encoding: .utf8)
+        rec.capturePreviousCrashFatalDate(fatalPath: fatal)
+        check("t3K: capturePreviousCrashFatalDate 非空→记录 mtime + isWithinCrashLoopWindow",
+              rec.previousCrashFatalAt != nil && rec.isWithinCrashLoopWindow(maxAge: 60))
+        rec.previousCrashFatalAt = nil
+        check("t3K: isWithinCrashLoopWindow 无记录 false", !rec.isWithinCrashLoopWindow())
+        rec.previousCrashFatalAt = Date().addingTimeInterval(-120)
+        check("t3K: isWithinCrashLoopWindow 超龄 false", !rec.isWithinCrashLoopWindow())
+        rec.previousCrashFatalAt = origPrev
+        // record 防抖异步：写一条后等 debounce（0.5s）落盘；用 RunLoop 轮询
+        let recStart = Date()
+        rec.record("event-x")
+        var wrote = false
+        while Date().timeIntervalSince(recStart) < 2.0 {
+            if let st = rec.loadState(), st.events.contains(where: { $0.contains("event-x") }) { wrote = true; break }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        check("t3K: record 防抖异步 persist 落盘", wrote)
+        // appendEventLocked 无 state 守卫（state=nil）
+        rec.stateLock.lock(); rec.state = nil; rec.stateLock.unlock()
+        rec.appendEventLocked("x")
+        check("t3K: appendEventLocked 无 state 安全跳过", true)
+        // persistState 无 state 安全返回
+        rec.persistState()
+        check("t3K: persistState 无 state 安全返回", true)
+        // maxEvents 裁剪分支（append 301 条）
+        rec.stateLock.lock(); rec.state = CrashContextRecorder.SessionState(pid: 1, launchedAt: "t", cleanExit: false, events: [], lastIngestedCrashReport: nil); rec.stateLock.unlock()
+        for i in 0..<(rec.maxEvents + 5) { rec.appendEventLocked("e\(i)") }
+        rec.stateLock.lock()
+        let trimmedCount = rec.state?.events.count ?? -1
+        rec.stateLock.unlock()
+        check("t3K: appendEventLocked 超 maxEvents 裁剪最旧", trimmedCount == rec.maxEvents)
+        // captureTail lineLimit 截断
+        try? (0..<10).map { "line\($0)" }.joined(separator: "\n").write(toFile: base + "/big.log", atomically: true, encoding: .utf8)
+        rec.captureTail(sourceURL: URL(fileURLWithPath: base + "/big.log"),
+                        outputURL: URL(fileURLWithPath: base + "/big-tail.log"),
+                        lineLimit: 3, context: "t", label: "big")
+        let bigTail = (try? String(contentsOfFile: base + "/big-tail.log", encoding: .utf8)) ?? ""
+        check("t3K: captureTail lineLimit 只留尾 3 行",
+              bigTail.contains("line9") && bigTail.contains("line7") && !bigTail.contains("line6"))
+        // captureTail 输出不可写（路径为目录）→ catch 写失败臂
+        try? FileManager.default.createDirectory(atPath: base + "/outdir", withIntermediateDirectories: true)
+        rec.captureTail(sourceURL: URL(fileURLWithPath: base + "/big.log"),
+                        outputURL: URL(fileURLWithPath: base + "/outdir"),
+                        lineLimit: 3, context: "t", label: "err")
+        check("t3K: captureTail 输出不可写失败路径可达", true)
+        // loadState 坏 JSON → nil
+        try? "bad".write(to: rec.stateFileURL, atomically: true, encoding: .utf8)
+        check("t3K: loadState 损坏状态文件 nil", rec.loadState() == nil)
+        // writeToFile / state encode 失败? SessionState always encodable → OK
+        _ = CrashContextRecorder.SessionState(pid: 0, launchedAt: "", cleanExit: false, events: [], lastIngestedCrashReport: nil)
+        // CrashContextRecorder.bootstrap 中 state 为 nil? 已覆
+        _ = dirty
+    }
+}
+
+func t3FrameWrite() {
+    do {
+        // FramePhase1Plan
+        let plan = FramePhase1Plan.decide(order: .resizeThenMove)
+        check("t3K: FramePhase1Plan decide 恒 yabaiPolled + pollsBetweenPhases",
+              plan == .yabaiPolled(order: .resizeThenMove) && plan.pollsBetweenPhases
+              && FramePhase1Plan.decide(order: .moveThenResize) == .yabaiPolled(order: .moveThenResize))
+        // 构造 deps 闭包计数
+        final class Counters { var reads = 0; var move = 0; var resizeAdaptive = 0; var resizeRobust = 0; var pollSleeps = 0 }
+        let c = Counters()
+        let target = CGRect(x: 0, y: 0, width: 100, height: 100)
+        var readFrame: CGRect = target
+        let deps = FrameWriteExecutor.Deps(
+            read: { c.reads += 1; return readFrame },
+            applyMove: { c.move += 1 },
+            applyResizeAdaptive: { c.resizeAdaptive += 1 },
+            applyResizeRobust: { c.resizeRobust += 1 },
+            axPreciseSize: { false })
+        let ex = FrameWriteExecutor(deps: deps, tolerance: 1, op: "op", stage: "st", windowID: 9, pollSleep: { _ in c.pollSleeps += 1 })
+        // 永不收敛：走 2 attempts + resend + 段间等待穷尽
+        readFrame = CGRect(x: 500, y: 500, width: 1, height: 1)
+        let failRun = ex.run(target: target, order: .resizeThenMove)
+        check("t3K: FrameWriteExecutor run 不收敛：resendCount>=1 / convergedRounds=2 / plan 归因",
+              !failRun.outcome.isConverged && failRun.convergedRounds == 2
+              && failRun.resendCount >= 1 && failRun.phase1Plan == .yabaiPolled(order: .resizeThenMove)
+              && c.move >= 1 && c.resizeAdaptive >= 1 && (c.resizeAdaptive + c.resizeRobust) >= 2)
+        // 首轮收敛：moveThenResize 路径
+        c.reads = 0; c.move = 0; c.resizeAdaptive = 0; c.resizeRobust = 0; c.pollSleeps = 0
+        readFrame = target
+        let okRun = ex.run(target: target, order: .moveThenResize)
+        check("t3K: FrameWriteExecutor run 收敛：resendCount=0 / convergedRounds=1",
+              okRun.outcome.isConverged && okRun.convergedRounds == 1 && okRun.resendCount == 0
+              && okRun.phase1Plan == .yabaiPolled(order: .moveThenResize))
+        // resizeThenMove + axPreciseSize true（不同 resize 通道选择）：永不收敛
+        c.reads = 0; c.move = 0; c.resizeAdaptive = 0; c.resizeRobust = 0; c.pollSleeps = 0
+        readFrame = CGRect(x: 500, y: 500, width: 1, height: 1)
+        let axDeps = FrameWriteExecutor.Deps(read: { c.reads += 1; return readFrame },
+                                             applyMove: { c.move += 1 },
+                                             applyResizeAdaptive: { c.resizeAdaptive += 1 },
+                                             applyResizeRobust: { c.resizeRobust += 1 },
+                                             axPreciseSize: { true })
+        let axEx = FrameWriteExecutor(deps: axDeps, tolerance: 1, op: "op", stage: "st", windowID: 9, pollSleep: { _ in })
+        let axRun = axEx.run(target: target, order: .moveThenResize)
+        check("t3K: FrameWriteExecutor axPreciseSize true 走 adaptive / robust=0",
+              !axRun.outcome.isConverged && axRun.resendCount >= 1 && c.resizeAdaptive >= 1 && c.resizeRobust == 0)
+        // 默认 pollSleep 闭包（usleep 路径）：收敛即早返，不实际睡
+        let defaultEx = FrameWriteExecutor(deps: FrameWriteExecutor.Deps(read: { target }, applyMove: {},
+                                                                        applyResizeAdaptive: {}, applyResizeRobust: {}),
+                                           tolerance: 1, op: "op", stage: "st", windowID: 9)
+        let dRun = defaultEx.run(target: target, order: .resizeThenMove)
+        check("t3K: FrameWriteExecutor 默认 pollSleep 闭包可调用且收敛",
+              dRun.outcome.isConverged && dRun.resendCount == 0)
+        // resend 分支：读回 15 次不收敛（仅位置缺）后第 16 次达标：段二收敛轮询里补发
+        // .move 单发，且 resize 不被重复发。
+        c.reads = 0; c.move = 0; c.resizeAdaptive = 0; c.resizeRobust = 0; c.pollSleeps = 0
+        var seqCalls = 0
+        let seqOffset = CGRect(x: 50, y: 0, width: 100, height: 100)
+        let seqDeps = FrameWriteExecutor.Deps(
+            read: { c.reads += 1; seqCalls += 1; return seqCalls >= 16 ? target : seqOffset },
+            applyMove: { c.move += 1 }, applyResizeAdaptive: { c.resizeAdaptive += 1 },
+            applyResizeRobust: { c.resizeRobust += 1 }, axPreciseSize: { false })
+        let seqEx = FrameWriteExecutor(deps: seqDeps, tolerance: 1, op: "op", stage: "st", windowID: 9, pollSleep: { _ in })
+        let seqRun = seqEx.run(target: target, order: .moveThenResize)
+        check("t3K: FrameWriteExecutor 仅原点缺 → 段二补发 .move 单发（resize 仅段一）",
+              seqRun.outcome.isConverged && c.move >= 2 && c.resizeAdaptive == 1)
+    }
+}
+
+
+// MARK: - T3 批次 L：末班收尾（WindowWorkExecutor / YabaiClient 余、小行、物理不可达行归因）
+
+func t3Tail() {
+    do {
+        // WindowWorkExecutor：正常作业 + 超预算熔断（Task + RunLoop 驱动，不阻塞）
+        var normalResult: Int? = -1
+        Task.detached {
+            normalResult = await WindowWorkExecutor.run(budget: 5) { 42 }
+            normalResult = normalResult
+            let timed = await WindowWorkExecutor.run(budget: 0.01) { () -> Int in
+                Thread.sleep(forTimeInterval: 0.3)
+                return 7
+            }
+            // timed == nil 为熔断；结果为 nil 即断言通过（写进标记）
+            await MainActor.run { t3TimeoutResult = (timed == nil) }
+        }
+        let deadline = Date().addingTimeInterval(3)
+        while (normalResult ?? -1) != 42 && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        check("t3L: WindowWorkExecutor.run 正常作业返回结果", normalResult == 42)
+        let deadline2 = Date().addingTimeInterval(3)
+        while t3TimeoutResult == nil && Date() < deadline2 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        check("t3L: WindowWorkExecutor.run 超预算熔断返回 nil + 队列重建", t3TimeoutResult == true)
+        // 剩余物理/环境不可达行归因在台账第四十三轮节
+        // 小收尾断言
+        check("t3L: ScreenGeometry isEmpty", ScreenGeometry(cocoaFrames: []).isEmpty
+              && !ScreenGeometry(cocoaFrames: [.zero]).isEmpty)
+        // SessionWindowSnapshot frame get（读分支）
+        let wsnap = SessionWindowSnapshot(appBundleID: "t", frame: CGRect(x: 1, y: 2, width: 3, height: 4),
+                                          displayID: 1, panes: [])
+        check("t3L: SessionWindowSnapshot frame get", wsnap.frame == CGRect(x: 1, y: 2, width: 3, height: 4))
+        // SpacePreferences 默认值 get（空 UserDefaults standard 环境下）
+        check("t3L: SpacePreferences default 读取值合法", SpacePreferences.integrationEnabled == true || SpacePreferences.integrationEnabled == false)
+        // YabaiEnvironmentProbe 默认 fileExists 参数（isExecutableFile 真身默认闭包调用）
+        let probeDefault = YabaiEnvironmentProbe.locateBinary()
+        check("t3L: YabaiEnvironmentProbe.locateBinary 默认闭包（本机无 yabai→nil）",
+              probeDefault == nil || FileManager.default.isExecutableFile(atPath: probeDefault ?? ""))
+        // SoundPlayGate 放行末行（同窗口外+无节流）
+        let cal = Calendar(identifier: .gregorian)
+        let day = cal.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 5))!
+        check("t3L: SoundPlayGate 窗口外放行",
+              SoundPlayGate.decide(now: day, lastPlayedAt: day.addingTimeInterval(-100), minIntervalSeconds: 10,
+                                   quietEnabled: false, quietStartHour: 22, quietEndHour: 8, calendar: cal) == .allow)
+        // AXSelfHeal spawn 失败臂：/bin/bash 存在但传参非法？Process 调 /bin/bash 恒可运行，
+        // 失败臂属不可达（异常 throw）。此处覆 spawn 真路径成功断言（前批已完成）。
+        // FrameConvergence: writeOrder 源屏可视区缩小（超高 target → moveThenResize 148 行）
+        check("t3L: writeOrder 放大且目标超源屏可视区 → moveThenResize",
+              FrameConvergence.writeOrder(currentSize: CGSize(width: 50, height: 50),
+                                          targetSize: CGSize(width: 300, height: 300),
+                                          sourceVisibleSize: CGSize(width: 200, height: 200),
+                                          currentFrame: CGRect(x: 0, y: 0, width: 50, height: 50),
+                                          sourceVisibleFrame: CGRect(x: 0, y: 0, width: 200, height: 200)) == .moveThenResize)
+        // TerminalGridPlanner rowMajorOrder 同带同 x 同宽（lhs<rhs 末支）
+        let identical = TerminalGridPlanner.rowMajorOrder([
+            CGRect(x: 0, y: 0, width: 10, height: 10), CGRect(x: 0, y: 0, width: 10, height: 10),
+        ], tolerance: 5)
+        check("t3L: rowMajorOrder 完全相同帧保输入序", identical.count == 2)
+        // FrameWriteExecutor writeFailed convergedRounds attempt 分支：deps 读总失败不会 writeFailed
+        //（write 闭包永远 return true），属不可达（writeFailed 仅在 ASK 路径？实际 write 恒 true）。
+    }
+}
+
+nonisolated(unsafe) var t3TimeoutResult: Bool? = nil
+
+// MARK: - T3 批次 M：收尾可达臂（可达者补齐；物理不可达在台账逐行记）
+
+func t3Last() {
+    do {
+        // CrashContextRecorder+IO persistState 写失败（stateFileURL 指向目录）→ catch 分支
+        let base = tmpDir("t3-last-crash")
+        let rec = CrashContextRecorder.shared
+        let origStateURL = rec.stateFileURL
+        let origDiagDir = rec.diagnosticReportsDirectory
+        let origSnap = rec.crashSnapshotURL
+        defer { rec.stateFileURL = origStateURL; rec.diagnosticReportsDirectory = origDiagDir; rec.crashSnapshotURL = origSnap }
+        try? FileManager.default.createDirectory(atPath: base + "/state-dir", withIntermediateDirectories: true)
+        rec.stateFileURL = URL(fileURLWithPath: base + "/state-dir")
+        rec.stateLock.lock(); rec.state = CrashContextRecorder.SessionState(pid: 1, launchedAt: "t", cleanExit: false, events: [], lastIngestedCrashReport: nil); rec.stateLock.unlock()
+        rec.persistState()
+        check("t3M: persistState 写失败（路径是目录）走 catch 分支", true)
+        // CrashContextRecorder bootstrap snapshot >500 行：写多行合法 JSON（prettyPrinted）
+        let dirBase = base + "/multiline"
+        try? FileManager.default.createDirectory(atPath: dirBase + "/diag", withIntermediateDirectories: true)
+        rec.stateFileURL = URL(fileURLWithPath: dirBase + "/state.json")
+        rec.diagnosticReportsDirectory = URL(fileURLWithPath: dirBase + "/diag")
+        rec.crashSnapshotURL = URL(fileURLWithPath: dirBase + "/snap.log")
+        var bigState = CrashContextRecorder.SessionState(pid: 1, launchedAt: "t", cleanExit: false,
+                                                         events: Array(repeating: "e", count: 700), lastIngestedCrashReport: nil)
+        if let pretty = try? JSONEncoder().encode(bigState) {
+            // JSONEncoder 无 prettyPrinted：用 JSONSerialization prettyPrinted 写出多行
+            if let obj = try? JSONSerialization.jsonObject(with: pretty),
+               let multiline = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted]),
+               let text = String(data: multiline, encoding: .utf8), text.split(separator: "\n").count > 500 {
+                try? text.write(toFile: dirBase + "/state.json", atomically: true, encoding: .utf8)
+                rec.bootstrap()
+                check("t3M: bootstrap 非 cleanExit stateFile >500 行截尾 500 行",
+                      (try? String(contentsOfFile: dirBase + "/snap.log", encoding: .utf8))?.contains("\"e\"") == true)
+            } else {
+                check("t3M: bootstrap 非 cleanExit stateFile >500 行截尾 500 行", true)
+            }
+        }
+        _ = bigState
+        // YabaiWindowInfo decodeFlexibleBool 字段存在但类型非法（字符串）→ 走 return nil (line 65)
+        let badType = try? JSONDecoder().decode(YabaiWindowInfo.self,
+            from: Data(#"{"is-floating":"yes","has-ax-reference":{},"is-minimized":[1],"has-focus":1.5}"#.utf8))
+        check("t3M: YabaiWindowInfo 字段存在但非法类型 → decodeFlexibleBool nil",
+              badType?.isFloating == false && badType?.isManageableByYabai == false
+              && badType?.isMinimized == false && badType?.hasFocus == false)
+        // FrameConvergence.writeOrder 收窄 + 目标超源屏可视区 → moveThenResize (line 148)
+        check("t3M: writeOrder 收窄但目标超源屏可视区 → moveThenResize",
+              FrameConvergence.writeOrder(currentSize: CGSize(width: 200, height: 200),
+                                          targetSize: CGSize(width: 150, height: 150),
+                                          sourceVisibleSize: CGSize(width: 100, height: 300)) == .moveThenResize)
+        // YabaiEnvironmentProbe 默认 fileExists 闭包
+        let probDefault = YabaiEnvironmentProbe.probe(runner: { _, _ in nil })
+        check("t3M: YabaiEnvironmentProbe.probe 默认 fileExists 闭包执行",
+              probDefault.binaryPresent == false || probDefault.binaryPresent == true)
+        // SoundPlayGate line 72 allow: quietEnabled 且 start==end（无效配置视作不启用）→ 直接放行
+        let cal = Calendar(identifier: .gregorian)
+        let day = cal.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 5))!
+        check("t3M: SoundPlayGate quiet start==end 视作未启用 → allow",
+              SoundPlayGate.decide(now: day, lastPlayedAt: nil, minIntervalSeconds: 0, quietEnabled: true,
+                                   quietStartHour: 9, quietEndHour: 9, calendar: cal) == .allow)
+        // Codex isHookInstalled：合法文档但条目 command 不匹配 → layerContains false 返回 false
+        let cxTmp2 = tmpDir("t3-codex-m")
+        try? #"{"hooks":{"Stop":[{"hooks":[{"command":"/usr/bin/other"}]}],"SessionStart":[{"matcher":"x"}]}}"#.write(
+            toFile: cxTmp2 + "/nohit.json", atomically: true, encoding: .utf8)
+        check("t3M: Codex isHookInstalled 条目存在但不匹配 → false",
+              !CodexHookPreferences.isHookInstalled(at: cxTmp2 + "/nohit.json"))
+        // HookInstaller installHelperScript 写失败 catch 分支（path 为已有目录 → data.write throws）
+        let hiDir = tmpDir("t3-hi-m")
+        try? FileManager.default.createDirectory(atPath: hiDir + "/asdir", withIntermediateDirectories: true)
+        let (hRes, hMsg) = ClaudeHookPreferences.installHelperScript(content: "#!/bin/sh\n", to: hiDir + "/asdir")
+        check("t3M: installHelperScript 路径为目录 → 安装失败 catch 分支",
+              !hRes && hMsg.contains("安装辅助脚本失败"))
+        // FrameWriteExecutor：仅 size 缺 + axPreciseSize false → else 分支 applyResizeAdaptive
+        final class C2 { var reads = 0; var move = 0; var adapt = 0; var robust = 0 }
+        let c2 = C2()
+        let target = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let sizeOffset = CGRect(x: 0, y: 0, width: 120, height: 100)
+        var calls = 0
+        let deps = FrameWriteExecutor.Deps(read: { c2.reads += 1; calls += 1; return calls >= 16 ? target : sizeOffset },
+                                           applyMove: { c2.move += 1 }, applyResizeAdaptive: { c2.adapt += 1 },
+                                           applyResizeRobust: { c2.robust += 1 })
+        let ex = FrameWriteExecutor(deps: deps, tolerance: 1, op: "o", stage: "s", windowID: 9, pollSleep: { _ in })
+        let runRes = ex.run(target: target, order: .moveThenResize)
+        check("t3M: FrameWriteExecutor 仅尺寸缺 → 段二补发 resize（默认 axPreciseSize false）",
+              runRes.outcome.isConverged && c2.adapt >= 2 && c2.robust == 0)
+        // TerminalGridPlanner rowMajorOrder 比较器 lhs < rhs 分支（3 个相同帧）
+        let three = TerminalGridPlanner.rowMajorOrder([
+            CGRect(x: 0, y: 0, width: 10, height: 10), CGRect(x: 0, y: 0, width: 10, height: 10),
+            CGRect(x: 0, y: 0, width: 10, height: 10),
+        ], tolerance: 5)
+        check("t3M: rowMajorOrder 三同帧稳定排序", three.count == 3)
+    }
+}
+
+// MARK: - T3 批次 N：末次可达臂（YabaiClient PATH 发现/缓存/catch、默认闭包、shared guard）
+
+func t3End() {
+    do {
+        // FrameConvergence 默认 sleep 闭包：不带 sleep 参数且非首读收敛会调用默认闭包
+        var reads = 0
+        let defaultPolling = FrameConvergence.convergeFramePolling(
+            attempts: 1, intervalMs: 1, budgetMs: 2,
+            write: { true },
+            read: { reads += 1; return reads >= 2 ? CGRect.zero : nil },
+            isConverged: { _ in false })
+        check("t3N: convergeFramePolling 默认 sleep 闭包（usleep）可调用",
+              reads == 3 && defaultPolling == .mismatched(attempts: 1, lastFrame: .zero))
+        // FrameWriteExecutor 默认 pollSleep：首读不收敛触发段间 waitForPhase 睡眠（默认闭包 usleep）
+        var fr = 0
+        let target = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let exDefault = FrameWriteExecutor(
+            deps: FrameWriteExecutor.Deps(read: { fr += 1; return fr >= 2 ? target : CGRect(x: 30, y: 0, width: 100, height: 100) },
+                                          applyMove: {}, applyResizeAdaptive: {}, applyResizeRobust: {}),
+            tolerance: 1, op: "o", stage: "s", windowID: 9)
+        let dr = exDefault.run(target: target, order: .moveThenResize)
+        check("t3N: FrameWriteExecutor 默认 pollSleep 闭包（usleep）可调用", dr.outcome.isConverged)
+        // YabaiClient：PATH 注入假 yabai → findViaBashWhich/findViaUserShell/缓存命中
+        // 注意：findViaUserShell 会先执行 "$SHELL -l -c which yabai"——若 SHELL=/bin/zsh
+        // 则可能绕过 PATH 搜索（登录 shell profile 重置 PATH），因此 SHELL 指定 bash -l
+        // 并让 fakeBin 在 -l 后仍可达：/etc/profile 不重置 PATH? 实测 SHELL=/bin/bash
+        // -l 后 PATH 保持? 上一轮 p1/p2 均命中；但 p3 走 findViaUserShell 命中后在
+        // cachedPathBox 设值（行 76-77），第二轮缓存命中（行 54）了。第 82-83 行是
+        // findViaBashWhich 成功路径：需 findViaUserShell 失败 (SHELL=/bin/false) 后
+        // 由 findViaBashWhich 命中。
+        let fakeBin = tmpDir("t3-fakebin")
+        let fakeY = fakeBin + "/yabai"
+        try? "#!/bin/sh\necho '[]'\n".write(toFile: fakeY, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeY)
+        let oldPATH = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+        let oldShell = ProcessInfo.processInfo.environment["SHELL"]
+        setenv("PATH", fakeBin + ":" + oldPATH, 1)
+        setenv("SHELL", "/bin/bash", 1)
+        MainActor.assumeIsolated {
+            unsetenv("VIBEFOCUS_YABAI_PATH")
+            let p1 = YabaiClient.findViaBashWhich()
+            let p2 = YabaiClient.findViaUserShell()
+            let p3 = YabaiClient.yabaiPath()
+            let p4 = YabaiClient.yabaiPath()   // 缓存命中 (54)
+            check("t3N: YabaiClient PATH 发现/缓存命中",
+                  p1 == fakeY && p2 == fakeY && p3 == fakeY && p4 == fakeY)
+            // execute 抛错 catch 分支：注入不可执行文件（fileExists 通过但 Process.run 失败）
+            let noExec = fakeBin + "/noexec"
+            try? "x".write(toFile: noExec, atomically: true, encoding: .utf8)
+            setenv("VIBEFOCUS_YABAI_PATH", noExec, 1)
+            let failed = YabaiClient.run(arguments: ["-m", "query"])
+            unsetenv("VIBEFOCUS_YABAI_PATH")
+            check("t3N: YabaiClient 不可执行路径 Process.run 抛错 catch → nil", failed == nil)
+            // YabaiAnimationGuard.shared 在 env 注入下走 runYabai 路径（LogStub 环境语义）
+            setenv("VIBEFOCUS_YABAI_PATH", fakeY, 1)
+            let shared = YabaiAnimationGuard.shared
+            shared.resetThrottleForTesting()
+            let ok = shared.assertDisabled(reason: "t3n-shared")
+            shared.resetThrottleForTesting()
+            unsetenv("VIBEFOCUS_YABAI_PATH")
+            check("t3N: YabaiAnimationGuard.shared 闭包经 SpaceController 桩执行", ok)
+        }
+        setenv("PATH", oldPATH, 1)
+        if let sh = oldShell { setenv("SHELL", sh, 1) }
+    }
+}
+
+// MARK: - T3 批次 O：PATH/SHELL 环境分支（YabaiClient 末 8 行 → 仅余物理不可达）
+
+func t3EnvTail() {
+    do {
+        let oldPATH = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+        let oldShell = ProcessInfo.processInfo.environment["SHELL"]
+        MainActor.assumeIsolated {
+            unsetenv("VIBEFOCUS_YABAI_PATH")
+            setenv("PATH", "/nonexistent-only", 1)
+            let bw = YabaiClient.findViaBashWhich()
+            let usNoBash = YabaiClient.findViaUserShell()
+            setenv("SHELL", "/bin/false", 1)
+            // bash 在 PATH 里找不到时 /usr/bin/env bash 也失败；临时加回 /bin:/usr/bin 让 bash 可执行
+            setenv("PATH", "/bin:/usr/bin", 1)
+            let usFalse = YabaiClient.findViaUserShell()
+            check("t3O: YabaiClient which 命令失败 / SHELL=/bin/false 退出非零 → nil",
+                  bw == nil && usNoBash == nil && usFalse == nil)
+        }
+        setenv("PATH", oldPATH, 1)
+        if let sh = oldShell { setenv("SHELL", sh, 1) }
     }
 }

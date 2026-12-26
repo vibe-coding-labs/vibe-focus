@@ -24,10 +24,19 @@ func elapsedMilliseconds(since startAt: Date) -> Int {
 // YabaiAnimationGuard，不碰 shared 的真实发令）。
 final class SpaceController {
     static let shared = SpaceController()
-    func locateYabai() -> String? { nil }
+    /// 2026-12-27 T3：与生产一致——环境注入 VIBEFOCUS_YABAI_PATH 时视为 yabai 可定位；
+    /// 未注入时返回 nil（保持测试默认「无 yabai」语义，YabaiAnimationGuard.shared 静默）。
+    func locateYabai() -> String? {
+        let p = ProcessInfo.processInfo.environment["VIBEFOCUS_YABAI_PATH"]
+        return (p?.isEmpty == false) ? p : nil
+    }
     nonisolated func runYabai(
         arguments: [String],
         operation: String? = nil,
         operationID: String? = nil
-    ) -> YabaiClient.YabaiResult? { nil }
+    ) -> YabaiClient.YabaiResult? {
+        guard let p = ProcessInfo.processInfo.environment["VIBEFOCUS_YABAI_PATH"],
+              !p.isEmpty else { return nil }
+        return YabaiClient.YabaiResult(exitCode: 0, stdout: "0.0", stderr: "")
+    }
 }
