@@ -425,6 +425,9 @@ extension RunnerHarness {
         }
         let capacityPruned = InputBubbleDraftStore.prune(aged, now: now, maxAge: 7 * 24 * 3600, capacity: 32)
         check("prune: 容量裁剪保留最新 32 条", capacityPruned.count == 32 && capacityPruned["39"] != nil && capacityPruned["7"] == nil)
+        // T2 回归锁（2026-12-27）：负 capacity 此前 prefix(负) 触发 Swift Fatal error。
+        let negCapacityPruned = InputBubbleDraftStore.prune(aged, now: now, maxAge: 7 * 24 * 3600, capacity: -1)
+        check("prune: 负 capacity 钳制为 0 条不崩", negCapacityPruned.isEmpty)
 
         // --- B308 粘贴→Return 顺序竞速治理（「文字进框但不发送」回归锁）---
         // 根因：Cmd+V 在终端侧是异步分块粘贴作业，Return 键事件盲等 80ms 不构成

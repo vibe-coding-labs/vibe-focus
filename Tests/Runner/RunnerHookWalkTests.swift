@@ -2191,6 +2191,19 @@ extension RunnerHarness {
         let (unwritableOK, unwritableMsg) = CodexHookPreferences.installHookToCodexSettings(home: unwritableHome)
         check("hookHome: hooks.json 不可写 → 写入失败并如实返回",
               !unwritableOK && unwritableMsg.contains("写入失败"))
+
+        // E4. T2 回归锁（2026-12-27）：已有 hooks.json 损坏（非法 JSON）→ 此前被
+        //     当作 nil 起点覆盖写回，静默抹掉用户其它字段；现明示失败且不改写。
+        let corruptHome = (NSTemporaryDirectory() as NSString)
+            .appendingPathComponent("vf-homin-corrupt-\(UUID().uuidString)")
+        try? fm.createDirectory(atPath: corruptHome + "/.codex", withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: corruptHome) }
+        let corruptBody = "{\"description\":\"keep\",\"hooks\":{}"
+        fm.createFile(atPath: corruptHome + "/.codex/hooks.json", contents: Data(corruptBody.utf8))
+        let (corruptOK, corruptMsg) = CodexHookPreferences.installHookToCodexSettings(home: corruptHome)
+        let corruptAfter = fm.contents(atPath: corruptHome + "/.codex/hooks.json").flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        check("hookHome: 损坏 hooks.json 拒绝覆盖且内容原样",
+              !corruptOK && corruptMsg.contains("不覆盖损坏文件") && corruptAfter == corruptBody)
     }
 }
 

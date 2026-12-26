@@ -172,14 +172,17 @@ enum PerfMonitorLogic {
 
     /// 停顿历史环追加（B329 从 PerfMonitor 抽出的纯逻辑，调用方持锁）：
     /// 超出容量时丢弃最旧记录，保留最近 `capacity` 条。
+    /// 2026-12-27 T2 修复：capacity < 0 时 history.count - capacity 变负数，
+    /// removeFirst(负) 触发 Swift Fatal error（SIGILL）；按容量至少 0 钳制。
     static func appendStallHistory(
         _ record: StallRecord,
         to history: inout [StallRecord],
         capacity: Int = 8
     ) {
         history.append(record)
-        if history.count > capacity {
-            history.removeFirst(history.count - capacity)
+        let effectiveCapacity = max(0, capacity)
+        if history.count > effectiveCapacity {
+            history.removeFirst(history.count - effectiveCapacity)
         }
     }
 

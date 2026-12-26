@@ -85,6 +85,16 @@ extension RunnerHarness {
             check("lanPrefs: 非数值垃圾跳过", parsed["garbage"] == nil && parsed["double"] == nil)
             check("lanPrefs: 空表解析为空",
                   LANHookPreferences.parseLegacyBindings(from: [:]).isEmpty)
+            // T2 回归锁（2026-12-27）：负 Int / 超 UInt32 范围此前直接 UInt32(id)
+            // 触发 Swift Fatal error（SIGILL）；越界值按垃圾值跳过。
+            let outOfRange = LANHookPreferences.parseLegacyBindings(from: [
+                "neg": -1,
+                "huge": Int.max,
+                "ok": 5,
+            ])
+            check("lanPrefs: 负 Int/超上界跳过（不再崩溃）",
+                  outOfRange["neg"] == nil && outOfRange["huge"] == nil
+                  && outOfRange["ok"] == Optional(Optional(UInt32(5))))
         }
 
         // ===== LANHookPreferences：lanMode 三态 + remoteBindings 旧格式迁移写回 =====

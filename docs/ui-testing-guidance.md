@@ -487,3 +487,13 @@ TITLE/HOTKEY/BUBBLE_PANEL/SESSION_RESTORE/AXWRITE/OVERLAY）。发布验收口�
   −1.29pp 主要是口径差非真实倒退。**ratchet 基线自此切换为本机口径**
   （90.89% 为新基线，后续轮次在同口径内棘轮）；同口径 CI 数字已 dispatch
   `coverage-verify.yml`，出数后补记对照。
+
+
+- 2026-12-27 第四十三轮（Linux 纯逻辑通道扩展 + 未覆盖行审计）：`Tests/Linux/pure_logic_files.txt`
+  40→62，新增 `Tests/Linux/PlatformShims.swift` 与 `shims/{CoreGraphics,Darwin}Shim.swift`，
+  新增 `scripts/linux_pure_logic_coverage.sh` 产出 Linux 口径 LCOV；基于未覆盖行清单逐文件审计
+  复现并修复 6 处真缺陷（`LANHookPreferences.parseLegacyBindings` 越界 `UInt32` 崩溃、
+  `HookInstaller.installHooks` 损坏 settings 覆盖写、`MCPRegistration.CodexMCPConfig.removeBlock`
+  CRLF 不剥块、`FrameConvergence` 两轮询 interval=0 死循环、`draft prune`/`appendStallHistory`
+  负 capacity 崩溃、`CodexHookInstaller` 损坏 hooks.json 安装覆盖写）。Linux 通道 73→83 checks
+  全过；台账见 `docs/coverage-exemption-ledger.md` 第四十三轮节。

@@ -103,8 +103,11 @@ enum FrameConvergence {
         sleep(minSettleMicros)
         var waitedMs: UInt32 = 0
         var prev = read()
+        // 2026-12-27 T2 修复：intervalMs=0 时 nap=0 → waitedMs 永不推进死循环
+        // （与 ConditionPolling 2026-12-25 同款修复，此处同族漏修）。按 1ms 节拍兜底。
+        let effectiveInterval = max(intervalMs, 1)
         while waitedMs < budgetMs {
-            let nap = min(intervalMs, budgetMs - waitedMs)
+            let nap = min(effectiveInterval, budgetMs - waitedMs)
             pollSleep(nap)
             waitedMs += nap
             let current = read()
@@ -280,7 +283,10 @@ enum FrameConvergence {
                     stalledReads = 0
                 }
                 if waitedMs >= budgetMs { break }
-                let nap = min(intervalMs, budgetMs - waitedMs)
+                // 2026-12-27 T2 修复：intervalMs=0 时 nap=0 → waitedMs 永不推进死循环
+                // （轮询内无真实睡眠即 CPU 空转）。按 1ms 节拍兜底推进。
+                let effectiveInterval = max(intervalMs, 1)
+                let nap = min(effectiveInterval, budgetMs - waitedMs)
                 sleep(nap)
                 waitedMs += nap
             }

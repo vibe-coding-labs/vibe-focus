@@ -155,7 +155,15 @@ enum CodexHookPreferences {
 
         // 文档变换提纯（B130）：installInstalledDocument 纯字典变换，测试直测；
         // 本函数只负责真实 IO（读旧文档 → 变换 → 原子写）。
+        // 2026-12-27 T2 修复：既有 hooks.json 损坏（非法 JSON）时旧代码把 existingData
+        // 当 nil 继续并原子覆盖写回，静默抹掉用户其它配置——现与 Claude 侧对称拒绝写。
         let existingData = try? Data(contentsOf: URL(fileURLWithPath: path))
+        if let existingData,
+           !existingData.allSatisfy({ $0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 }),
+           (try? JSONSerialization.jsonObject(with: existingData) as? [String: Any]) == nil {
+            log("[CodexHookPreferences] install failed: existing hooks.json is not a valid JSON object", level: .error)
+            return (false, "无法解析已存在的 Codex hooks.json（JSON 非法），不覆盖损坏文件")
+        }
         let (document, hookEvents) = installedDocument(
             existingData: existingData,
             triggerOnSessionEnd: ClaudeHookPreferences.triggerOnSessionEnd,

@@ -2619,3 +2619,35 @@ LANSettingsView/C6、SARecoveryAdmin/C3、SessionStart/C5+C7 等）与第 33 轮
   按文件输出未覆盖行号（与 `coverage_report.py` 同口径归一化，含 5 项单测）。
 - CI 口径新一轮水位留待下一次全量 coverage-verify 复核后再刷新本表；
   本轮测试新增只应让上述文件的 missed 下降，不应影响分母。
+
+
+## 2026-12-27 覆盖率收口第四十三轮（Linux 纯逻辑通道扩展 + 未覆盖行审计 6 处真缺陷修复）
+
+> 背景：T1 把 `Tests/Linux/pure_logic_files.txt` 从 40 扩到 62（PlatformShims + CoreGraphics/Darwin
+> 模块垫片，见 `scripts/linux_pure_logic_tests.sh`），并新增 `scripts/linux_pure_logic_coverage.sh`
+> 产出 Linux 口径 LCOV（`coverage_report.py`/`missed_lines.py` 同口径可读）。基于 Linux 未覆盖行
+> 清单逐文件审计纯逻辑源文件，复现并修复 6 处真缺陷。
+
+### 本轮修复的真缺陷（均带 Linux 复现输入 + Linux/Runner 回归断言）
+
+| # | 文件 | 缺陷（复现） | 修复 |
+|---|---|---|---|
+| 1 | `Sources/Hook/LANHookPreferences.swift` | `parseLegacyBindings` 对负 `Int` / `Int.max` 直接 `UInt32(id)` → `Fatal error` SIGILL（legacy UserDefaults 被垃圾值写坏即整进程崩） | 校验 `id >= 0 && id <= Int(UInt32.max)`，越界按垃圾值跳过 |
+| 2 | `Sources/Hook/HookInstaller.swift` | `installHooks` 遇损坏 `settings.json`（非法 JSON/非字典顶层）`try?` 吞错回退空字典并原子覆盖写回 → 静默清空用户 `permissions`/hooks 全配置 | 存在但不合法且非空白 → 明示失败「不覆盖损坏文件」；空文件仍按全新安装 |
+| 3 | `Sources/Api/MCPRegistration.swift` | `CodexMCPConfig.removeBlock` 在 CRLF `config.toml` 上 `components(separatedBy: "\n")` 不切行（Character 视图把 `\r\n` 合成单字符）→ 标记块永久残留、`append` 重复堆块 | 按 LF Unicode 标量切行 + `trimmingCharacters(in: .whitespacesAndNewlines)` 比标记，保留行原字节 |
+| 4 | `Sources/Support/FrameConvergence.swift` | `convergeFramePolling` 与 `waitForRelayout` 遇 `intervalMs = 0`：`nap = 0` → `waitedMs` 永不推进死循环（同族 `ConditionPolling` 2026-12-25 已修但此处漏修） | `effectiveInterval = max(intervalMs, 1)` |
+| 5 | `Sources/Bubble/InputBubbleDraftStore.swift` + `Sources/Support/PerfMonitorLogic.swift` | `prune(capacity: -1)` 的 `prefix(负)`、`appendStallHistory(capacity: -1)` 的 `removeFirst(负)` 触发 Swift Fatal error SIGILL | `effectiveCapacity = max(0, capacity)` 钳制 |
+| 6 | `Sources/Hook/CodexHookInstaller.swift` | `installHookToCodexSettings` 遇损坏 `hooks.json`（非法 JSON）把 `existingData` 当 nil 继续并原子写回 → 静默抹掉用户 `description` 等其它字段 | 存在但不合法且非空白 → 明示失败「不覆盖损坏文件」（与 Claude 侧对称）；纯变换 `installedDocument` 语义不动 |
+
+回归断言：`Tests/Linux/PureLogicTests.swift` 新增 `t2RegressionTests` 10 checks（Linux 共 83/83 全过）；
+`Tests/Runner/` 在 RunnerHookPrefsSweep / RunnerMCPRegistration / RunnerInputBubble /
+RunnerPerfMonitor / RunnerPureSweepA / RunnerRestoreOrchestration / RunnerHookWalk 七文件各补对应断言
+（第 6 项 Codex 损坏 hooks 回归在 RunnerHookWalkTests 的 hookHome E4，与既有 E3 写入失败臂同块）。
+
+### Linux 通道水位（本轮 T1+T2 后）
+
+- `bash scripts/linux_pure_logic_coverage.sh`（Linux 口径，仅 62 个纯逻辑源文件 + 平台垫片）：
+  59 个文件被命中、行 **740 / 4562 = 16.22%**（T1 前 516 / 4532 = 11.39%）；函数 120 / 798。
+  这是纯逻辑子集口径，与 macOS Runner 全量口径不可互相 ratchet，仅作 Linux 快速反馈层定位洼地。
+- 0% 覆盖的 42 个文件在 Linux 通道三档定位：纯函数可直测（下一轮 T3 补测）、IO 壳/真机通道
+  （macOS Runner 已覆盖 100% 的 36 个文件见下方 CI 口径）、真实 E2E 依赖（依 C1–C7 豁免）。

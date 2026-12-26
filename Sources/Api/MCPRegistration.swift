@@ -130,13 +130,28 @@ enum MCPRegistration {
         }
 
         /// 只剥标记块之间的内容（含标记行），其余字节原样保留。
+        /// 2026-12-27 T2 修复：CRLF 文件里 `components(separatedBy: "\n")` 不切行——
+        /// Swift 的 Character 视图把 `\r\n` 合成单个 grapheme，「\n」永不匹配 CRLF，
+        /// 标记块整段残留且 append 重复堆积。现按 Unicode 标量 LF 切行、trim 掉行尾
+        /// `\r\n` 再比标记；保留行按原字节（含其 `\r`）拼回，不破坏未涉及行。
         static func removeBlock(_ existing: String?) -> Outcome {
             guard let existing else { return Outcome(content: "", changed: false) }
+            var lines: [String] = []
+            var current = String.UnicodeScalarView()
+            for scalar in existing.unicodeScalars {
+                if scalar == "\n" {
+                    lines.append(String(current))
+                    current = String.UnicodeScalarView()
+                } else {
+                    current.append(scalar)
+                }
+            }
+            lines.append(String(current))
             var out: [String] = []
             var inBlock = false
             var removed = false
-            for line in existing.components(separatedBy: "\n") {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
+            for line in lines {
+                let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
                 if trimmed == beginMarker { inBlock = true; removed = true; continue }
                 if trimmed == endMarker { inBlock = false; continue }
                 if !inBlock { out.append(line) }

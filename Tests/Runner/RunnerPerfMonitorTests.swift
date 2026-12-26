@@ -297,6 +297,10 @@ extension RunnerHarness {
         var tiny: [PerfMonitorLogic.StallRecord] = []
         for i in 0..<5 { PerfMonitorLogic.appendStallHistory(record(i), to: &tiny, capacity: 3) }
         check("perf: 历史环自定义容量生效", tiny.map(\.deltaMs) == [2, 3, 4])
+        // T2 回归锁（2026-12-27）：负 capacity 此前 removeFirst(负) 触发 Fatal error。
+        var negRing: [PerfMonitorLogic.StallRecord] = []
+        PerfMonitorLogic.appendStallHistory(record(1), to: &negRing, capacity: -1)
+        check("perf: 历史环负 capacity 钳制为 0 条不崩", negRing.isEmpty)
     }
 }
 

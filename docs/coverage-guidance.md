@@ -86,6 +86,23 @@ python3 scripts/check_runner_registration.py --root .
 `runWorkspaceAndSessionRenderTests` 重复且从未注册）。该检查已随 `Tests/run_all_tests.sh`
 进入门禁，新增域忘登记会直接挡下。
 
+## 3.2 Linux 纯逻辑子集覆盖率通道（2026-12-27 新增）
+
+`scripts/linux_pure_logic_coverage.sh` 给 Linux 快速反馈通道插桩（`-profile-generate
+-profile-coverage-mapping`），导出 `.build-linux-pure/coverage.lcov`（与 macOS
+`scripts/coverage_test_runner.sh` 同 LCOV 格式）。`coverage_report.py` 与 `missed_lines.py`
+可直接消费：
+
+```bash
+bash scripts/linux_pure_logic_coverage.sh                     # 产出 + 顺带打印报告
+python3 scripts/missed_lines.py .build-linux-pure/coverage.lcov --root . --lines
+```
+
+口径边界：只覆盖 `Tests/Linux/pure_logic_files.txt` 内 62 个可独立编译的纯逻辑源文件
+（叠加 `Tests/Linux/PlatformShims.swift` 与 `shims/{CoreGraphics,Darwin}Shim.swift` 最小
+垫片），**不是**全仓覆盖率，与 macOS Runner 口径不可互相 ratchet；用途是 Linux 会话秒级
+看「这批纯逻辑文件哪些行还没走」，据此安排补测优先级。
+
 ## 4. CI 接入
 
 `.github/workflows/coverage-verify.yml` 在覆盖率采集之后新增 **Coverage guidance** 步骤：

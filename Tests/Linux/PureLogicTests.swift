@@ -58,6 +58,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     axSelfHealTests()
     perfMonitorLogicTests()
     moveRollbackAndCooldownTests()
+    t2RegressionTests()
     return LinuxCheck.summary()
 }
 
@@ -428,3 +429,99 @@ func moveRollbackAndCooldownTests() {
     }
 }
 
+
+// MARK: - T2 回归锁（2026-12-27）：纯逻辑未覆盖行审计抓到的 5 处真缺陷
+
+func t2RegressionTests() {
+    // 1. LANHookPreferences.parseLegacyBindings：负 Int / 超 UInt32 范围此前触发
+    //    Swift Fatal error（SIGILL）；越界值应按垃圾值跳过。
+    do {
+        let parsed = LANHookPreferences.parseLegacyBindings(from: [
+            "neg": -1,
+            "huge": Int.max,
+            "ok": 9,
+            "u32": UInt32(7),
+        ])
+        check("t2: legacyBindings 负 Int/超上界跳过，合法保留",
+              parsed["neg"] == nil && parsed["huge"] == nil
+              && parsed["ok"] == Optional(Optional(UInt32(9)))
+              && parsed["u32"] == Optional(Optional(UInt32(7))))
+    }
+    // 2. MCPRegistration.CodexMCPConfig.removeBlock：CRLF 文件此前
+    //    components(separatedBy: "\n") 不切行 → 标记块残留 + append 重复。
+    do {
+        let crlf = "# BEGIN vibe-focus managed (mcp)\r\n[mcp_servers.vibefocus]\r\ncommand = \"/x\"\r\n# END vibe-focus managed (mcp)\r\nuser = 1\r\n"
+        let stripped = MCPRegistration.CodexMCPConfig.removeBlock(crlf)
+        check("t2: codex removeBlock CRLF 正剥块且保留其余行",
+              stripped.changed && !stripped.content.contains("mcp_servers.vibefocus")
+              && stripped.content.contains("user = 1"))
+        let appended = MCPRegistration.CodexMCPConfig.append(crlf, command: "/x")
+        let markers = appended.content.components(separatedBy: "BEGIN vibe-focus").count - 1
+        check("t2: codex append CRLF 不重复堆块", markers == 1 && appended.changed)
+        let again = MCPRegistration.CodexMCPConfig.append(appended.content, command: "/x")
+        check("t2: codex append CRLF 幂等", again.changed == false)
+    }
+    // 3. HookInstaller.installHooks：损坏 settings.json 此前被静默覆盖写回，
+    //    现明示失败且不改写损坏文件；空文件仍按全新安装处理。
+    do {
+        let tmp = NSTemporaryDirectory() + "t2-install-\(getpid())-"
+        try? FileManager.default.createDirectory(atPath: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: tmp) }
+        let corruptPath = tmp + "/corrupt.json"
+        let corruptBody = "{\"permissions\":{\"allow\":[\"Bash\"]}"
+        try? corruptBody.write(toFile: corruptPath, atomically: true, encoding: .utf8)
+        let generated = ClaudeHookPreferences.generateHooksDict(scriptPath: tmp + "/fwd.sh")
+        let r = ClaudeHookPreferences.installHooks(
+            at: corruptPath, dir: tmp, scriptPath: tmp + "/fwd.sh",
+            targetURL: "http://127.0.0.1:39277/claude/hook", generated: generated)
+        let after = (try? String(contentsOfFile: corruptPath, encoding: .utf8)) ?? ""
+        check("t2: installHooks 损坏 JSON 拒绝覆盖（内容原样）",
+              !r.0 && after == corruptBody)
+        let emptyPath = tmp + "/empty.json"
+        try? "".write(toFile: emptyPath, atomically: true, encoding: .utf8)
+        let r2 = ClaudeHookPreferences.installHooks(
+            at: emptyPath, dir: tmp, scriptPath: tmp + "/fwd.sh",
+            targetURL: "http://127.0.0.1:39277/claude/hook", generated: generated)
+        check("t2: installHooks 空文件仍可全新安装", r2.0)
+    }
+    // 4. FrameConvergence 两轮询：intervalMs=0 此前 nap=0 → waitedMs 不推进死循环。
+    do {
+        var sleeps: [UInt32] = []
+        var reads = 0
+        let outcome = FrameConvergence.convergeFramePolling(
+            attempts: 1, intervalMs: 0, budgetMs: 10,
+            write: { true },
+            read: { reads += 1; return nil },
+            isConverged: { _ in false },
+            sleep: { sleeps.append($0) })
+        check("t2: convergeFramePolling intervalMs=0 按 1ms 节拍推进不卡死",
+              outcome == .mismatched(attempts: 1, lastFrame: nil)
+              && reads == 11 && sleeps.count == 10 && sleeps.allSatisfy { $0 == 1 })
+        var naps: [UInt32] = []
+        var relayoutReads = 0
+        FrameConvergence.waitForRelayout(
+            minSettleMicros: 0, intervalMs: 0, budgetMs: 10,
+            read: { relayoutReads += 1; return nil },
+            isSame: { _, _ in false }, sleep: { _ in }, pollSleep: { naps.append($0) })
+        check("t2: waitForRelayout intervalMs=0 按 1ms 节拍推进不卡死",
+              relayoutReads == 11 && naps.count == 10 && naps.allSatisfy { $0 == 1 })
+    }
+    // 5. InputBubbleDraftStore.prune / PerfMonitorLogic.appendStallHistory：
+    //    负 capacity 此前 prefix(负)/removeFirst(负) 触发 Swift Fatal error。
+    do {
+        let entries = ["a": InputBubbleDraftEntry(text: "x", at: Date())]
+        let neg = MainActor.assumeIsolated {
+            InputBubbleDraftStore.prune(entries, now: Date(), maxAge: 100, capacity: -1)
+        }
+        let zero = MainActor.assumeIsolated {
+            InputBubbleDraftStore.prune(entries, now: Date(), maxAge: 100, capacity: 0)
+        }
+        check("t2: draft prune 负/零 capacity 钳制为 0 条不崩",
+              neg.isEmpty && zero.isEmpty)
+        var history: [PerfMonitorLogic.StallRecord] = []
+        let rec = PerfMonitorLogic.StallRecord(
+            at: Date(), deltaMs: 1, level: "WARN", sectionsSummary: "", stackSummary: nil)
+        PerfMonitorLogic.appendStallHistory(rec, to: &history, capacity: -1)
+        check("t2: appendStallHistory 负 capacity 钳制为 0 条不崩", history.isEmpty)
+    }
+}

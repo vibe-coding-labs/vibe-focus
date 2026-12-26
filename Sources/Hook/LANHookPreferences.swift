@@ -38,12 +38,15 @@ enum LANHookPreferences {
 
     /// 旧格式（UserDefaults dictionary，Int/UInt32 混态）→ 绑定映射解析。
     /// B83 测试缝提纯：逻辑原内联在 remoteBindings getter 的迁移分支；非数值垃圾值跳过。
+    /// 2026-12-27 T2 修复：负 Int / 超 UInt32 范围的 Int 此前直接 UInt32(id) —— Swift
+    /// 整数转换触发 Fatal error（SIGILL，legacy UserDefaults 被垃圾值写坏即整进程崩）。
+    /// 现在越界值按「非数值垃圾值跳过」同口径丢弃（窗口 ID 恒非负）。
     static func parseLegacyBindings(from raw: [String: Any]) -> [String: UInt32?] {
         var result: [String: UInt32?] = [:]
         for (key, value) in raw {
             if let id = value as? UInt32 {
                 result[key] = id
-            } else if let id = value as? Int {
+            } else if let id = value as? Int, id >= 0, id <= Int(UInt32.max) {
                 result[key] = UInt32(id)
             }
         }

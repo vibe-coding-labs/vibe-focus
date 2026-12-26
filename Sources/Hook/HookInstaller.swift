@@ -231,10 +231,18 @@ extension ClaudeHookPreferences {
         }
 
         var settings: [String: Any] = [:]
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
-           let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            settings = existing
-            log("[ClaudeHookPreferences] read existing settings, keys: \(settings.keys.sorted().joined(separator: ","))")
+        let settingsURL = URL(fileURLWithPath: path)
+        if let data = try? Data(contentsOf: settingsURL) {
+            if let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                settings = existing
+                log("[ClaudeHookPreferences] read existing settings, keys: \(settings.keys.sorted().joined(separator: ","))")
+            } else if !data.allSatisfy({ $0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 }) {
+                // 2026-12-27 T2 修复：文件存在但损坏（非法 JSON / 非字典顶层）时，旧实现
+                // try? 吞错回退空字典并原子覆盖写回——静默清掉用户 permissions/hooks 等
+                // 全部配置。现与卸载侧对称：明示失败且不改写损坏文件。
+                log("[ClaudeHookPreferences] install failed: existing settings is not a valid JSON object", level: .error)
+                return (false, "无法解析已存在的配置（JSON 非法），不覆盖损坏文件")
+            }
         }
 
         let existingHooks = (settings["hooks"] as? [String: Any]) ?? [:]

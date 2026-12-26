@@ -936,6 +936,25 @@ extension RunnerHarness {
               r4.0 == true && j4?["model"] as? String == "claude-opus"
               && stopEntries?.count == 2
               && stopEntries?.allSatisfy({ ($0["hooks"] as? [[String: Any]]) != nil }) == true)
+
+        // ⑤ T2 回归锁（2026-12-27）：既有 settings.json 损坏（非法 JSON）此前被
+        //    try? 吞错回退空字典并原子覆盖写回——静默清空用户全部配置。现明示
+        //    失败且不改写损坏文件（与卸载侧对称）；空文件仍可全新安装。
+        let corruptPath = home + "/.claude/corrupt.json"
+        let corruptBody = #"{"permissions":{"allow":["Bash"]}"#
+        try? corruptBody.write(toFile: corruptPath, atomically: true, encoding: .utf8)
+        let r5 = ClaudeHookPreferences.installHooks(
+            at: corruptPath, dir: home + "/.claude", scriptPath: script, targetURL: url,
+            generated: gen(["SessionStart"]), now: t0, lastInstall: .distantPast)
+        let corruptAfter = (try? String(contentsOfFile: corruptPath, encoding: .utf8)) ?? ""
+        check("installSeam: 损坏 JSON 拒绝覆盖且内容原样",
+              r5.0 == false && corruptAfter == corruptBody)
+        let emptyPath = home + "/.claude/empty.json"
+        try? "".write(toFile: emptyPath, atomically: true, encoding: .utf8)
+        let r6 = ClaudeHookPreferences.installHooks(
+            at: emptyPath, dir: home + "/.claude", scriptPath: script, targetURL: url,
+            generated: gen(["SessionStart"]), now: t0, lastInstall: .distantPast)
+        check("installSeam: 空文件仍可全新安装", r6.0 == true)
     }
 
     // MARK: SettingsUI 拆分前置（真实实现——B34：34 @State 枢纽的决策逻辑提纯为可测纯类型）

@@ -651,6 +651,31 @@ extension RunnerHarness {
             sleep: { _ in })
         check("停滞重发: 默认关闭 → 单轮仅 1 次写（行为兼容）", writes == 1)
     }
+    do {
+        // T2 回归锁（2026-12-27）：intervalMs=0 此前 nap=0 → waitedMs 永不推进死循环
+        // （同族 ConditionPolling 2026-12-25 已修，此处同族漏修）。现按 1ms 节拍兜底。
+        var zeroSleeps: [UInt32] = []
+        var reads = 0
+        let outcome = FrameConvergence.convergeFramePolling(
+            attempts: 1, intervalMs: 0, budgetMs: 10,
+            write: { true },
+            read: { reads += 1; return nil },
+            isConverged: { _ in false },
+            sleep: { zeroSleeps.append($0) })
+        check("轮询收敛: intervalMs=0 按 1ms 节拍推进不卡死",
+              outcome == .mismatched(attempts: 1, lastFrame: nil)
+              && reads == 11 && zeroSleeps.count == 10 && zeroSleeps.allSatisfy { $0 == 1 })
+    }
+    do {
+        var zeroNaps: [UInt32] = []
+        var reads = 0
+        FrameConvergence.waitForRelayout(
+            minSettleMicros: 0, intervalMs: 0, budgetMs: 10,
+            read: { reads += 1; return nil },
+            isSame: { _, _ in false }, sleep: { _ in }, pollSleep: { zeroNaps.append($0) })
+        check("重摆等待: intervalMs=0 按 1ms 节拍推进不卡死",
+              reads == 11 && zeroNaps.count == 10 && zeroNaps.allSatisfy { $0 == 1 })
+    }
 
     // MARK: FrameConvergence.writeOrder 放大序源屏先行（真实实现——2026-09-06 水波修复）
 

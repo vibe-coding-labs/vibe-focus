@@ -131,8 +131,12 @@ final class InputBubbleDraftStore {
         capacity: Int
     ) -> [String: InputBubbleDraftEntry] {
         let alive = entries.filter { now.timeIntervalSince($0.value.at) < maxAge }
-        guard alive.count > capacity else { return alive }
+        // 2026-12-27 T2 修复：capacity < 0 时 prefix(负) 触发 Swift Fatal error（SIGILL）。
+        // 按「容量至少 0」钳制（与同族 HistoryStore/VoiceAnnouncementQueuePolicy 的
+        // 防御口径一致：负容量视为 0 条保留）。
+        let effectiveCapacity = max(0, capacity)
+        guard alive.count > effectiveCapacity else { return alive }
         let sorted = alive.sorted { $0.value.at > $1.value.at }
-        return Dictionary(uniqueKeysWithValues: sorted.prefix(capacity).map { ($0.key, $0.value) })
+        return Dictionary(uniqueKeysWithValues: sorted.prefix(effectiveCapacity).map { ($0.key, $0.value) })
     }
 }

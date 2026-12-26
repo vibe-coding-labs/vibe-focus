@@ -78,6 +78,20 @@ extension RunnerHarness {
             let stale = MCPRegistration.CodexMCPConfig.isRegistered(
                 fromNil.content, expectedCommand: "/old/path/VibeFocusMCP")
             check("mcpReg: codex 路径漂移→isRegistered=false", stale == false)
+
+            // T2 回归锁（2026-12-27）：CRLF config.toml 此前因 Character 视图把
+            // \r\n 合成单字符、components(separatedBy: "\n") 不切行 → 标记块永
+            // 剥不掉且 append 重复堆积。现按 LF 标量切行并 trim 行尾换行再比标记。
+            let crlf = "# BEGIN vibe-focus managed (mcp)\r\n[mcp_servers.vibefocus]\r\ncommand = \"/x\"\r\n# END vibe-focus managed (mcp)\r\nuser = 1\r\n"
+            let crlfStripped = MCPRegistration.CodexMCPConfig.removeBlock(crlf)
+            check("mcpReg: codex removeBlock CRLF 正剥块且保留其余行",
+                  crlfStripped.changed && !crlfStripped.content.contains("mcp_servers.vibefocus")
+                      && crlfStripped.content.contains("user = 1"))
+            let crlfAppended = MCPRegistration.CodexMCPConfig.append(crlf, command: cmd)
+            let crlfMarkers = crlfAppended.content.components(separatedBy: "BEGIN vibe-focus").count - 1
+            check("mcpReg: codex append CRLF 不重复堆块且幂等",
+                  crlfAppended.changed && crlfMarkers == 1
+                      && MCPRegistration.CodexMCPConfig.append(crlfAppended.content, command: cmd).changed == false)
         }
 
         // MARK: C. IO 壳临时 home 全链回环
