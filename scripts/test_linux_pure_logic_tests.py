@@ -28,11 +28,19 @@ class LinuxPureLogicTests(unittest.TestCase):
         for entry in entries:
             self.assertTrue((ROOT / entry).is_file(), f"清单源文件不存在: {entry}")
 
-    def test_script_exists_and_is_executable(self):
+    def test_script_exists_and_mentions_swiftc_and_shims(self):
         self.assertTrue(SCRIPT.is_file())
-        self.assertIn("swiftc", SCRIPT.read_text(encoding="utf-8"))
+        body = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("swiftc", body)
+        self.assertIn("PlatformShims.swift", body)
+        for mod in ("CoreGraphics", "Darwin"):
+            self.assertIn(mod, body)
+        self.assertIn("Shim.swift", body)
+        for mod in ("CoreGraphics", "Darwin"):
+            self.assertTrue((ROOT / "Tests" / "Linux" / "shims" / f"{mod}Shim.swift").is_file())
+        self.assertTrue((ROOT / "Tests" / "Linux" / "PlatformShims.swift").is_file())
 
-    def test_runner_reports_missing_compiler_cleanly(self):
+    def test_runner_with_bad_explicit_compiler_does_not_succeed(self):
         result = subprocess.run(
             ["bash", str(SCRIPT)],
             cwd=ROOT,
@@ -40,7 +48,8 @@ class LinuxPureLogicTests(unittest.TestCase):
             capture_output=True,
             text=True,
         )
-        self.assertEqual(result.returncode, 3, result.stderr)
+        # 非 Linux 宿主会先以 2 跳过；Linux 上显式坏编译器走编译失败 3。
+        self.assertIn(result.returncode, (2, 3), result.stderr)
 
 
 if __name__ == "__main__":
