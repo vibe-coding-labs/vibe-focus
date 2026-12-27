@@ -2681,3 +2681,44 @@ RunnerPerfMonitor / RunnerPureSweepA / RunnerRestoreOrchestration / RunnerHookWa
 | 同上 | 225（unregister `~/.claude.json 不是合法 JSON`） | `ClaudeMCPConfig.remove` 仅在 `JSONSerialization.data` 整体失败时返回 nil——模块解析 root 非 nil 后该写恒成功，不可达 |
 | `Sources/Support/AXSelfHeal.swift` | 51-52（spawnRelaunchWatcher catch return false） | Process 启动固定 `/bin/bash` 恒存在；Linux 上仅当 fork 失败（资源耗尽）才 throw——环境性不可达 |
 | `Sources/Support/FrameWriteExecutor.swift` | 211（`writeFailed(attempt)` 分支） | 本执行器 `write` 闭包恒 `return true`（yabai 不返回硬失败，见文件头）；`writeFailed` 仅穷举 switch 防御臂，物理不可达 |
+
+
+## 2026-12-27 Linux 纯逻辑通道第二轮扩容（第四十四轮 T1）
+
+> 目标：继续以"覆盖率叠到 100%"为手段找 BUG。本轮先把 Linux 可编译纯逻辑面从 62 文件扩到 80 文件
+> （+18），再把新纳入文件补测到 100%，在补测过程中逐行审计发现缺陷。
+
+### 本轮扩容（T1）
+
+- `Tests/Linux/pure_logic_files.txt`：62 → **80 个源文件**（+18）：
+  - SessionRestore 命令/分类/探针：`PaneClassifier` / `RemoteSessionProbe` / `SessionCommandBuilder`（原可直编，未入清单）
+  - Support 运行时真身：`ShellRunner`（原 PlatformShims 是返回 nil 的桩 → 改编真身）/ `PerfMonitor` / `TerminalRegistry`
+  - Hook/Title/Toggle 纯决策扩展：`ClaudeHookServer+Pure`、`HookEventHandler+SessionStart+Decision`、
+    `HookEventHandler+WindowMove+Decision`、`HookEventHandler+PromptSubmit+Decision`、
+    `TitleEditorService+ScriptDecision`、`ToggleEngine+Restore+Decision`
+  - 布局/网格纯几何：`LayoutPreferences`、`SessionRestorePlanner`、`DisplayWorkArea`、
+    `GridTargetCatalog`、`ScreenLayoutMapper`、`ToggleRecordStore`（协议声明）
+- 新增 `Tests/Linux/HostStubs.swift`：HookEventHandler / ClaudeHookServer / TitleEditorService / ToggleEngine
+  宿主类最小声明（扩展体只含纯函数/值类型，无需宿主行为）+ `Thread.main`（Linux corelibs 缺）+
+  `BacktraceSampler` 空实现 + `NSRunningApplication` 失败桩。
+- 新增 `Tests/Linux/shims/AppKitShim.swift`：re-export Foundation 的 AppKit 模块垫片（TerminalRegistry
+  的 `import AppKit` 过编；类型桩在 HostStubs）。
+- `Tests/Linux/PlatformShims.swift`：删除 ShellRunner 桩（改用真身）。
+- `scripts/linux_pure_logic_tests.sh` / `linux_pure_logic_coverage.sh`：垫片循环 CoreGraphics/Darwin →
+  CoreGraphics/Darwin/AppKit；编译输入加 `HostStubs.swift`；Python 守卫测试同步。
+
+### 口径水位（T1 后）
+
+- 80 文件口径：行 **4617 / 5977 = 77.25%**（原因=新纳入 18 文件 0% 起步；老 62 文件口径保持
+  4532/4570 = 99.17%，剩余 38 行归因见 T3 节）。
+- 新纳入 18 文件的补测（T3）目标：逐文件补到 100% 或归因。
+
+### 未纳入清单的分类（178 个 Sources 文件，不静默遗漏）
+
+- 约 140 个文件 `import` Apple 框架（AppKit / SwiftUI / Cocoa / Carbon / ApplicationServices /
+  AVFoundation / QuartzCore / UserNotifications / GCDWebServer / SQLite3 / Csqlite3 等）——Linux
+  无系统框架，除非为每个类型补桩否则不可编译，属"AppKit/Carbon 渲染树与系统交互"平台差。
+- 其他 ~38 个仅 import Foundation/CoreGraphics 但 `swiftc -typecheck` 报宿主类型缺失
+  （如 AgentApiCore 依赖 LayoutAction/CGWindowEntry、InputBubblePreferences 依赖 ThemeAppearanceOverride/
+  HotKeyConfiguration、LayoutFrameCalculator 依赖 LayoutAction 等）——需补对应宿主类或先纳入其依赖文件，
+  列为下一轮可继续扩容的候选。

@@ -33,12 +33,14 @@ class LinuxPureLogicTests(unittest.TestCase):
         body = SCRIPT.read_text(encoding="utf-8")
         self.assertIn("swiftc", body)
         self.assertIn("PlatformShims.swift", body)
-        for mod in ("CoreGraphics", "Darwin"):
+        for mod in ("CoreGraphics", "Darwin", "AppKit"):
             self.assertIn(mod, body)
         self.assertIn("Shim.swift", body)
-        for mod in ("CoreGraphics", "Darwin"):
+        for mod in ("CoreGraphics", "Darwin", "AppKit"):
             self.assertTrue((ROOT / "Tests" / "Linux" / "shims" / f"{mod}Shim.swift").is_file())
         self.assertTrue((ROOT / "Tests" / "Linux" / "PlatformShims.swift").is_file())
+        self.assertTrue((ROOT / "Tests" / "Linux" / "HostStubs.swift").is_file())
+        self.assertIn("HostStubs.swift", body)
 
     def test_runner_with_bad_explicit_compiler_does_not_succeed(self):
         result = subprocess.run(

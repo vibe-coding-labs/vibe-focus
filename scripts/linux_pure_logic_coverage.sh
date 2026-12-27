@@ -83,7 +83,7 @@ PROFDATA="$OUT_DIR/coverage.profdata"
 
 rm -f "$PROFRAW" "$PROFDATA"
 
-for mod in CoreGraphics Darwin; do
+for mod in CoreGraphics Darwin AppKit; do
   shim_src="Tests/Linux/shims/${mod}Shim.swift"
   if [ ! -f "$shim_src" ]; then
     echo "linux_pure_logic_coverage: 缺少垫片源文件 $shim_src" >&2
@@ -99,7 +99,7 @@ done
 echo "==> 插桩编译（${#SOURCES[@]} 个纯逻辑源文件，profile-generate + coverage-mapping）"
 if ! "$SWIFTC" -I "$SHIMS_DIR" \
     -profile-generate -profile-coverage-mapping \
-    -o "$BIN" "${SOURCES[@]}" Tests/Linux/PlatformShims.swift \
+    -o "$BIN" "${SOURCES[@]}" Tests/Linux/PlatformShims.swift Tests/Linux/HostStubs.swift \
     Tests/Linux/LogStub.swift Tests/Linux/PureLogicTests.swift Tests/Linux/main.swift \
     2>"$OUT_DIR/coverage-build.log"; then
   echo "linux_pure_logic_coverage: 插桩编译失败" >&2

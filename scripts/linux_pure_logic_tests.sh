@@ -60,11 +60,11 @@ OUT_DIR=".build-linux-pure"
 SHIMS_DIR="$OUT_DIR/shims"
 mkdir -p "$OUT_DIR" "$SHIMS_DIR"
 BIN="$OUT_DIR/linux_pure_logic_tests"
-SHIM_SOURCES=(Tests/Linux/PlatformShims.swift)
+SHIM_SOURCES=(Tests/Linux/PlatformShims.swift Tests/Linux/HostStubs.swift)
 SHIM_FLAGS=(-I "$SHIMS_DIR")
 
-# 模块垫片：CoreGraphics / Darwin 仅在 Linux 缺系统模块时提供 re-export。
-for mod in CoreGraphics Darwin; do
+# 模块垫片：CoreGraphics / Darwin / AppKit 仅在 Linux 缺系统模块时提供最小桩。
+for mod in CoreGraphics Darwin AppKit; do
   shim_src="Tests/Linux/shims/${mod}Shim.swift"
   if [ ! -f "$shim_src" ]; then
     echo "linux_pure_logic_tests: 缺少垫片源文件 $shim_src" >&2

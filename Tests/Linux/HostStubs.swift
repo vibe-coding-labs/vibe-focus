@@ -1,0 +1,46 @@
+import Foundation
+
+// Tests/Linux/HostStubs.swift — Linux 纯逻辑直测通道的宿主类最小桩。
+//
+// 一批「纯逻辑扩展文件」（ClaudeHookServer+Pure、HookEventHandler 三个决策文件、
+// TitleEditorService+ScriptDecision、ToggleEngine+Restore+Decision）在 macOS 真身
+// 上挂在 AppKit/Carbon/GCDWebServer 宿主类上；Linux 没有这些框架，扩展体本身只含
+// 静态纯函数与值类型。本文件给出宿主类的最小声明（无行为），让扩展里的真实源码
+// 在 Linux 直接编译并由 Tests/Linux/PureLogicTests.swift 直测。
+//
+// 仅被 scripts/linux_pure_logic_tests.sh / linux_pure_logic_coverage.sh 编译，
+// 不进入 SwiftPM target；生产行为由 macOS Runner 断言锁定。
+
+@MainActor
+final class HookEventHandler {}
+
+@MainActor
+final class ClaudeHookServer: ObservableObject {}
+
+@MainActor
+final class TitleEditorService {}
+
+final class ToggleEngine {}
+
+// MARK: - Thread.main（Linux swift-corelibs-foundation 无该静态属性）
+extension Thread {
+    static var main: Thread { Thread.current }
+}
+
+// MARK: - BacktraceSampler 最小桩（PerfMonitor 运行时引用；Linux 无 mach 线程采样）
+enum BacktraceSampler {
+    static func captureMainThreadPortOnLaunch() {}
+    static func sampleMainThread(maxFrames: Int = 32) -> [UInt] { [] }
+    static func symbolize(_ addresses: [UInt]) -> [String] { [] }
+}
+
+// MARK: - AppKit 最小桩（TerminalRegistry 用到；Linux 无 AppKit）
+
+final class NSRunningApplication {
+    let bundleIdentifier: String?
+    let localizedName: String?
+
+    init?(processIdentifier: pid_t) {
+        return nil
+    }
+}
