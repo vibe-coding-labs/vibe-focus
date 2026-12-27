@@ -2867,3 +2867,36 @@ focusedWindowID 超界 nil）；Linux 通道 t3D geoMap 断言加越界/负 id�
   - `WindowManager+Toggle+Decision`：无 AX 早退与未传 windowID 走 AX 查询两臂为环境性/真机路径。
   - `ScreenIndexPreferences`：生产三源受 `isProductionAppProcess` 门（C7 既归因）。
   - `LoginItemManager`/`UserNotificationPoster`：C3 系统交互豁免。
+
+
+## 2026-12-28 覆盖率收口第四十五轮（汇总与水位）
+
+> 本轮主线 = 继续审查剩余未覆盖代码（CI 全量 run `52129922495`，31569/34360 = 91.88%，
+> 2791 未覆盖行 / 123 文件），以把单元测试叠到更高覆盖为手段找 BUG。
+
+### 本轮修复清单（6 处真缺陷，全部附复现 + 回归断言）
+
+| # | 文件 | 缺陷 | 修复 |
+|---|---|---|---|
+| 1 | `Sources/Hook/SessionPanelLogic.swift` | `geoMap` `UInt32(id)` 越界 SIGILL | `UInt32(exactly:)` 跳过 |
+| 2 | `Sources/Space/SpaceController+Switch.swift` | `refocusWindowOnSpace`/`focusedWindowID`/`selectRefocusCandidates` 三处 `UInt32(Int)` 越界 SIGILL | `UInt32(exactly:)` |
+| 3 | `Sources/Overlay/ScreenOverlayManager+SpaceQuery.swift` | `queryDisplayIndexAsync` yabai display id 负值 `UInt32(Int)` SIGILL | `UInt32(exactly:)` nil 视为不匹配 |
+| 4 | `Sources/Window/WindowStateStore+Parsing.swift` | SQLite `window_id` 负值/超界 `UInt32(Int64)` SIGILL | `guard UInt32(exactly:) else return nil` 损坏行拒绝 |
+| 5 | `Sources/Api/AgentApiCore.swift` + `Sources/Hook/ClaudeHookServer+API.swift` | `decodeWindowID` NSNumber 分支 5.5→5 误收；`handleGridCreate` 非法 rows/cols `?? (nil,nil)` 静默用默认网格偏好真建窗；`handleSnapshotCapture/Restore` 显式非法 name/id 当缺省 | 补 doubleValue 整性检查；非法 params → 400 `bad_request` 零建窗；显式字段非法 → 400（缺省仍走原语义） |
+| 6 | `Sources/Support/ShellRunner.swift` | `terminationHandler` 在 `run()` 之后安装：快命令在 run 返回前退出收不到信号 → `sem.wait` 超时误 terminate 返回 nil（Linux 实测 300 次失败 4 次，验证轮偶发红） | handler 移到 `run()` 之前安装（Foundation 推荐顺序），复测 0 失败 |
+
+回归：`Tests/Runner/RunnerCoverageRound45BugfixTests.swift`（runCoverageRound45BugfixTests，
+已登记 388 domains / 428 call sites，>20 条 check）+ Linux `t3D` geoMap 越界/负 id 断言
+（560 checks 全过）+ `RunnerAgentAccessTests` windowId 5.5 拒绝/5.0 接受 +
+`RunnerHookWalkTests` geoMap 越界 + `RunnerCoverageRound45RunnerTests.swift`（T2 补测域）。
+
+### 本轮补测与水位
+
+- Linux 纯逻辑通道：`Tests/Linux/PureLogicTests.swift` 560 checks（上一轮 559 → +1 越界 geoMap 回归）；
+  清单 81 源文件口径保持 99.34%（6133/6174，剩余 41 行既有归因）。
+- Runner 侧：新增 `RunnerCoverageRound45RunnerTests.swift`（MarkdownLiveRenderPlan 字体族、
+  Theme/Style Catalog 解析中断、InputBubbleTheme 值模型与 Resolver、AgentCLI 本地直读、
+  PerfMonitor 解析/快照三态、startHeartbeat 幂等）与 `RunnerCoverageRound45BugfixTests.swift`。
+- CI 全量水位：本轮基线为 run `52129922495` 的 91.88%（31569/34360）；下一次全量
+  coverage-verify.yml run 复核后刷新此水位（建议核对 UInt32 越界修复是否带来语句覆盖
+  变更）。剩余大 UI 渲染树 / 生命周期 / 系统交互 / 真机 yabai 编排维持 C1–C7 既有归因。
