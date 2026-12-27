@@ -2839,3 +2839,31 @@ focusedWindowID 超界 nil）；Linux 通道 t3D geoMap 断言加越界/负 id�
   applyViaAppleScript 非 -1743 分支、HookEventHandler+SessionStart 契约违反不可达臂、
   ScreenIndexPreferences 生产三源（isProductionAppProcess 门要求 bundle id）、HookInstaller/MCP 序列化
   不可达臂——与第四十四轮附表一致。
+
+
+### T2 Runner 侧补测（第四十五轮 T2）
+
+- 新增 `Tests/Runner/RunnerCoverageRound45RunnerTests.swift`（域 `runCoverageRound45RunnerTests`，
+  已登记 main.swift 388 domains / 428 call sites）：针对 CI 全量覆盖率中 Linux 通道不可编译的
+  AppKit 纯逻辑补断言：
+  - `MarkdownLiveRenderPlan`：`ThemeContext.scale`（默认 1.0 / 26 字号 2.0）、`headingFont` 各级与
+    未知级别、`codeFont(theme:)`、`boldFont`/`italicFont` 系统字体/命名字体/已带 trait 幂等；
+  - `InputBubbleThemeCatalog.parseUserThemes` / `InputBubbleStyleCatalog.parseUserStyles`：三环链
+    「解析中断」告警、`ThemeFontSpec` 默认全 nil 往返；
+  - `InputBubbleTheme`：`systemWeight` 五档边界、`ThemeHexColor.parse` 宽容形态与非法拒绝、
+    `ThemeColorPair.both`、`BubbleButtonStyle.label` 四态、`ThemeFontRole` 六角色、
+    `ThemeAppearanceOverride` 三态 `forcedDark`、`ThemeColorDocument` 同值单字符串编码、
+    `InputBubbleThemeResolver.merge` 越界钳制与告警；
+  - `AgentCLI`：`windowsListRows` 默认/--all 过滤、`sessionsList`/`bubbleThemeList`/`bubbleStyleList`
+    本地直读返回 0；
+  - `PerfMonitor`：`parseStallLogLine` 全分支、`loadSnapshotFile` 三态、`startHeartbeatOnMain` 幂等。
+- 审查结论（逐文件归类）：
+  - `ClaudeHookServer+API`：非法参数静默吞已在本轮 T1 修（grid/create 400 零建窗、snapshot 显式非法 400）；
+    其余未覆盖行属 L1/L2 真机能力编排（C1/C2）。
+  - `TitleEditorService+Channels`：`-1743` 弹窗引导已第四十四轮修（定向先判错误号）；其余为
+    AX set 失败/模态弹窗 C2/C3。
+  - `InputBubbleAutoShow`：tick 真实路径（env nil 分支）为注入缝可测但当前无缺陷，现有
+    RunnerInputBubbleTickSeamTests 已锁决策分支。
+  - `WindowManager+Toggle+Decision`：无 AX 早退与未传 windowID 走 AX 查询两臂为环境性/真机路径。
+  - `ScreenIndexPreferences`：生产三源受 `isProductionAppProcess` 门（C7 既归因）。
+  - `LoginItemManager`/`UserNotificationPoster`：C3 系统交互豁免。
