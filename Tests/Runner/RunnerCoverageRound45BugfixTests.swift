@@ -186,6 +186,16 @@ extension RunnerHarness {
             }
             check("round45 focusedWindowID: 超 UInt32 id → nil（不 SIGILL）",
                   sc.focusedWindowID(operationID: "ut45") == nil)
+
+            // MARK: H. ShellRunner terminationHandler 时序竞态回归（handler 须先于 run 安装）
+            // 快命令（/bin/echo）反复 40 次：旧实现赛后安装 handler 偶发 sem.wait 超时 → nil。
+            var shellFails = 0
+            for _ in 0..<40 {
+                if ShellRunner.run(executable: "/bin/echo", arguments: ["ok"], timeout: 1.0) == nil {
+                    shellFails += 1
+                }
+            }
+            check("round45 ShellRunner: 快命令 40 次无 handler 竞态误超时", shellFails == 0)
         }
     }
 }

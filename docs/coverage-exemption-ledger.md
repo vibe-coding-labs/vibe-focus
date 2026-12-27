@@ -2819,6 +2819,8 @@ RunnerInputBubble / RunnerSoundVoiceHook / RunnerSessionRestore / RunnerSettings
 | 4 | `Sources/Window/WindowStateStore+Parsing.swift` | SQLite `windows.window_id`/toggle 行 `UInt32(sqlite3_column_int64(stmt,0))`：外部/旧版本脏行负值或 ≥2^32 直接 SIGILL（数据库损坏场景整进程崩） | `guard let ... = UInt32(exactly:) else { return nil }`，损坏行按 nil 拒绝（回归：Runner round45 临时库注入 -1/4294967296 行） |
 | 5 | `Sources/Api/AgentApiCore.swift` + `Sources/Hook/ClaudeHookServer+API.swift` | ① `decodeWindowID` 的 NSNumber 分支（JSON 小数实走该路）直接 `n.intValue` 取整：`{"windowId":5.5}` → 5 被误收，与 .int 分支的整性检查口径不对称；② `handleGridCreate` 对 `decodeGridCreate` 返回 nil（rows:0 / cols:9 / 非整数）用 `?? (nil,nil)` 静默回退当前网格偏好并真建窗；③ `handleSnapshotCapture/Restore` 显式非法 `name`/`id`（空串/非字符串）被当「缺省」走默认名/恢复最近一份 | ① NSNumber 分支补 `d == d.rounded()` 整性检查（5.0 仍接受、5.5 拒绝，RunnerAgentAccessTests 更新）；② 非法 params → 400 `bad_request` 零建窗；③ 显式字段非法 → 400 `bad_request`（缺省字段仍走原语义） |
 
+| 6 | `Sources/Support/ShellRunner.swift` | `process.terminationHandler` 在 `process.run()` **之后**安装：快命令（/bin/echo、/bin/true、/bin/ps）可能在 run() 返回前退出，handler 永远收不到信号 → `sem.wait` 超时误 terminate 并 `return nil`（Linux 本机实测 300 次 /bin/echo 竞态失败 4 次，Linux 通道 t3newE 断言偶发 FAIL 直接暴露此 BUG） | handler 移到 `process.run()` 之前安装（Foundation 推荐顺序）；实测 300 次失败 0 次，连续 3 轮 Linux 560 checks 全过 |
+
 回归断言：`Tests/Runner/RunnerCoverageRound45BugfixTests.swift` 新域
 `runCoverageRound45BugfixTests`（登记 main.swift，387 domains / 427 call sites），断言涵盖上述 1–5 全部
 （超过 20 条 check：geoMap 越界跳过 / refocusCandidates 排除不崩 / overlay displayIndex 越界映射 /

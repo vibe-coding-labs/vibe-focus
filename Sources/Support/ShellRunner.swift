@@ -58,6 +58,12 @@ enum ShellRunner {
         process.standardOutput = outputPipe
         process.standardError = errorPipe
 
+        // 2026-12-28 审查修复（Linux 实测 300 次 /bin/echo 竞态失败 4 次）：terminationHandler
+        // 必须在 run() 之前安装——快命令（echo/true/ps 等）可能在 run() 返回前就退出，
+        // 赛后安装 handler 永远收不到退出回调（sem.wait 恒超时 → 误 terminate + return nil，
+        // 调用方走错误 fallback）。改为 run 之前挂 handler（Foundation 契约推荐顺序）。
+        let sem = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in sem.signal() }
         do {
             try process.run()
         } catch {
@@ -82,8 +88,6 @@ enum ShellRunner {
         // 超时保护：yabai / scripting-addition 抖动时 waitUntilExit() 会无限阻塞主线程，
         // 是 toggle 间歇性 spike（实测 1-2.7s）的嫌疑之一（见 2026-06-12 审核瓶颈 C）。
         // 与 YabaiClient.commandTimeout(2.0s) 对齐：超时后 terminate 并返回 nil，调用方走 fallback。
-        let sem = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in sem.signal() }
         if sem.wait(timeout: .now() + timeout) == .timedOut {
             process.terminate()
             return nil
