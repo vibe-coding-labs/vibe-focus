@@ -105,11 +105,14 @@ enum SessionPanelLogic {
     }
 
     /// 从一次 `yabai query --windows` 输出聚合 [windowID: geo]。
+    /// 2026-12-28 审查修复：`Int` 型 yabai id 超过 UInt32 上界（≥2^32）时
+    /// `UInt32(id)` 触发 Swift Fatal error（SIGILL，整进程崩；CI 已证 `UInt32(-----)` 崩溃同族）。
+    /// 改 `UInt32(exactly:)`，越界按非法 id 跳过（与 id<=0 同口径）。
     static func geoMap(fromWindows windows: [YabaiWindowInfo]) -> [UInt32: SessionWindowGeo] {
         var map: [UInt32: SessionWindowGeo] = [:]
         for w in windows {
-            guard let id = w.id, id > 0 else { continue }
-            map[UInt32(id)] = SessionWindowGeo(space: w.space, display: w.display)
+            guard let id = w.id, id > 0, let atomicID = UInt32(exactly: id) else { continue }
+            map[atomicID] = SessionWindowGeo(space: w.space, display: w.display)
         }
         return map
     }

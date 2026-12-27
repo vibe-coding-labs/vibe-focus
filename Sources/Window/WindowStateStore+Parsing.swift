@@ -19,7 +19,10 @@ extension WindowStateStore {
             ])
         }
         #endif
-        let windowID = UInt32(sqlite3_column_int64(stmt, 0))
+        // 2026-12-28 审查修复：SQLite INTEGER 列可被外部/旧版本写入负值或 > UInt32.max，
+        // 直接 UInt32(Int64) 会触发 Swift Fatal error（SIGILL）整进程崩；越界行按损坏行
+        // 拒绝（解析返回 nil，调用方 load 跳过）。
+        guard let windowID = UInt32(exactly: sqlite3_column_int64(stmt, 0)) else { return nil }
         let pid = sqlite3_column_int(stmt, 1)
         let tty = String(cString: sqlite3_column_text(stmt, 2))
         let axWindowNumber: Int? = sqlite3_column_type(stmt, 3) != SQLITE_NULL ? Int(sqlite3_column_int(stmt, 3)) : nil
@@ -101,7 +104,8 @@ extension WindowStateStore {
             ])
         }
         #endif
-        let wID = UInt32(sqlite3_column_int64(stmt, 0))
+        // 同上：越界 window_id 行按损坏行拒绝（nil），不触发整进程 SIGILL。
+        guard let wID = UInt32(exactly: sqlite3_column_int64(stmt, 0)) else { return nil }
         let pid = sqlite3_column_int(stmt, 1)
         let bundleID: String? = sqlite3_column_text(stmt, 2).map { String(cString: $0) }
         let appName: String? = sqlite3_column_text(stmt, 3).map { String(cString: $0) }

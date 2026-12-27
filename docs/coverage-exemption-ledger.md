@@ -2804,3 +2804,36 @@ RunnerInputBubble / RunnerSoundVoiceHook / RunnerSessionRestore / RunnerSettings
     直读（合法/损坏 JSON 均返回 0）。
 - 覆盖水位：CI run `52129922495`（main@`c51172c` 前后）基线 31569/34360 = 91.88%；本地 Runner
   新域需 macOS CI 验证，本会话用 `swiftc -parse` + `check_runner_registration` 守护语法与登记。
+
+
+## 2026-12-28 第四十五轮审查：剩余未覆盖行审计（T1/T2）
+
+> 基于 CI 全量 coverage.lcov run `52129922495`（main@`c51172c` 邻域，31391/34277 91.58% → 31569/34360 91.88%，
+> 未覆盖 2791 行 / 123 文件）逐文件审计未覆盖分支。本轮发现并修复 5 处真缺陷（均附最小复现 + 回归断言）。
+
+| # | 文件 | 缺陷（复现输入 → 结果） | 修复 |
+|---|---|---|---|
+| 1 | `Sources/Hook/SessionPanelLogic.swift` | `geoMap` 对 `YabaiWindowInfo.id`（Int）直接 `UInt32(id)`：id=4294967296 通过 `id>0` 守卫 → `Swift/Integers.swift:3052 Fatal error: Not enough bits to represent the passed value` SIGILL exit 132（yabai 输出 id 越界即可通过 --diagnose/会话面板崩溃） | `UInt32(exactly: id)`，越界按非法 id 与 id<=0 同口径跳过（回归：Linux t3D + Runner HookWalk geoMap） |
+| 2 | `Sources/Space/SpaceController+Switch.swift` | `refocusWindowOnSpace` 候选 `candidate.id.map { UInt32($0) }`、`focusedWindowID` `return UInt32(id)`、`selectRefocusCandidates` `w.id.map { UInt32($0) } != excluded` 三处无范围守卫：越界/负 id 同样 SIGILL（复现：id=4294967296 → 非法指令 exit 132） | 三处改 `UInt32(exactly:)`（失败跳过 / nil / 不等排除） |
+| 3 | `Sources/Overlay/ScreenOverlayManager+SpaceQuery.swift` | `queryDisplayIndexAsync` 的 `UInt32($0["id"] as? Int ?? 0)`：yabai display id 负值（-5）经 Int 分支强转 `Fatal error: Negative value is not representable` SIGILL；超界同样崩 | 分别 `as? UInt32` / `as? Int` 后 `UInt32(exactly:)`，nil 视为不匹配（回归：Runner round45） |
+| 4 | `Sources/Window/WindowStateStore+Parsing.swift` | SQLite `windows.window_id`/toggle 行 `UInt32(sqlite3_column_int64(stmt,0))`：外部/旧版本脏行负值或 ≥2^32 直接 SIGILL（数据库损坏场景整进程崩） | `guard let ... = UInt32(exactly:) else { return nil }`，损坏行按 nil 拒绝（回归：Runner round45 临时库注入 -1/4294967296 行） |
+| 5 | `Sources/Api/AgentApiCore.swift` + `Sources/Hook/ClaudeHookServer+API.swift` | ① `decodeWindowID` 的 NSNumber 分支（JSON 小数实走该路）直接 `n.intValue` 取整：`{"windowId":5.5}` → 5 被误收，与 .int 分支的整性检查口径不对称；② `handleGridCreate` 对 `decodeGridCreate` 返回 nil（rows:0 / cols:9 / 非整数）用 `?? (nil,nil)` 静默回退当前网格偏好并真建窗；③ `handleSnapshotCapture/Restore` 显式非法 `name`/`id`（空串/非字符串）被当「缺省」走默认名/恢复最近一份 | ① NSNumber 分支补 `d == d.rounded()` 整性检查（5.0 仍接受、5.5 拒绝，RunnerAgentAccessTests 更新）；② 非法 params → 400 `bad_request` 零建窗；③ 显式字段非法 → 400 `bad_request`（缺省字段仍走原语义） |
+
+回归断言：`Tests/Runner/RunnerCoverageRound45BugfixTests.swift` 新域
+`runCoverageRound45BugfixTests`（登记 main.swift，387 domains / 427 call sites），断言涵盖上述 1–5 全部
+（超过 20 条 check：geoMap 越界跳过 / refocusCandidates 排除不崩 / overlay displayIndex 越界映射 /
+SQLite 越界行拒绝 / decodeWindowID 5.5 拒绝 5.0 接受 / grid create 400 零建窗 / snapshot 显式非法 400 /
+focusedWindowID 超界 nil）；Linux 通道 t3D geoMap 断言加越界/负 id（560 checks 全过）；RunnerHookWalkTests
+补 geoMap 越界断言。
+
+### 本轮其余未覆盖行的归类（非缺陷，保持既有归因/可测待补）
+
+- 大 UI 渲染树（SettingsView+* 5 个 section、LANSettingsView、SettingsComponents+*）：SwiftUI 视图闭包/
+  弹窗/剪贴板（C2/C6 既归因）；本轮 LANSettingsView 仅在 T2（第四十四轮）修过添加机器占位缺陷。
+- 生命周期/系统交互（AppDelegate 全族、CrashSignalHandler、SARecoveryAdmin、UserNotificationPoster、
+  LoginItemManager、NativeSpaceBridge）：C1/C3/C5 既归因，真机 E2E 口径。
+- Runner 可测但本轮未动（后续轮次候选）：InputBubbleAutoShow tick 真实路径（env nil 分支）、
+  WindowManager+Toggle+Decision evaluateRestoreDecision 无 AX 早退/未传 windowID 路径、TitleEditorService
+  applyViaAppleScript 非 -1743 分支、HookEventHandler+SessionStart 契约违反不可达臂、
+  ScreenIndexPreferences 生产三源（isProductionAppProcess 门要求 bundle id）、HookInstaller/MCP 序列化
+  不可达臂——与第四十四轮附表一致。

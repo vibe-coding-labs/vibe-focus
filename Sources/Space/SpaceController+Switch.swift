@@ -103,7 +103,7 @@ extension SpaceController {
         }
 
         for candidate in attempts {
-            guard let candidateID = candidate.id.map({ UInt32($0) }) else { continue }
+            guard let candidateID = candidate.id.flatMap({ UInt32(exactly: $0) }) else { continue }
             let focusResult = runYabai(
                 arguments: ["-m", "window", "\(candidateID)", "--focus"],
                 operation: "refocusWindowOnSpace.focus(windowID=\(candidateID))",
@@ -161,7 +161,9 @@ extension SpaceController {
               result.exitCode == 0,
               let focused = decodeArray(YabaiWindowInfo.self, from: result.stdout)?.first,
               let id = focused.id else { return nil }
-        return UInt32(id)
+        // 2026-12-28 审查修复：yabai 输出 id 异常（负数/超 UInt32）时 UInt32(id) 会触发
+        // Swift Fatal error 崩进程；改 exactly 失败即如实返回 nil。
+        return UInt32(exactly: id)
     }
 
     /// 聚焦落位验证时序（B167）。
@@ -182,7 +184,7 @@ extension SpaceController {
         let onSpace = windows.filter { w in
             guard w.space == spaceIndex,
                   w.isManageableByYabai,
-                  w.id.map({ UInt32($0) }) != excluded else { return false }
+                  w.id.flatMap({ UInt32(exactly: $0) }) != excluded else { return false }
             return true
         }
         return onSpace.filter { !$0.isMinimized } + onSpace.filter { $0.isMinimized }

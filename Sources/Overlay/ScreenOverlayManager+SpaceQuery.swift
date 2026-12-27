@@ -168,7 +168,17 @@ extension ScreenOverlayManager {
             return nil
         }
         return json.first(where: {
-            let id = $0["id"] as? UInt32 ?? UInt32($0["id"] as? Int ?? 0)
+            // 2026-12-28 审查修复：yabai 输出 `id` 为负 Int / 超 UInt32 时
+            // `UInt32(Int)` 触发 Swift Fatal error（SIGILL，整进程崩）；改 exactly，
+            // 越界按「不匹配」跳过（displayID 恒非负 UInt32，不匹配语义等价）。
+            let id: UInt32?
+            if let raw = $0["id"] as? UInt32 {
+                id = raw
+            } else if let raw = $0["id"] as? Int {
+                id = UInt32(exactly: raw)
+            } else {
+                id = nil
+            }
             return id == displayID
         })?["index"] as? Int
     }

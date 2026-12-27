@@ -1681,6 +1681,17 @@ extension RunnerHarness {
             let geo = SessionPanelLogic.geoMap(fromWindows: yabaiWindows)
             check("livePanel: geoMap 映射+非法 id(0) 跳过",
                   geo[100]?.space == 3 && geo[100]?.display == 1 && geo[0] == nil)
+            // 2026-12-28 审查修复回归：超 UInt32 范围/负 id 不再触发 UInt32(Int) SIGILL
+            let outOfRangeWindows = [
+                YabaiWindowInfo(id: 4_294_967_296, pid: 1, app: "A", title: "huge", space: 9, display: 9,
+                                frame: nil, isFloatingRaw: false, hasAXReferenceRaw: true,
+                                isMinimizedRaw: false, hasFocusRaw: false),
+                YabaiWindowInfo(id: -7, pid: 1, app: "A", title: "neg", space: 8, display: 8,
+                                frame: nil, isFloatingRaw: false, hasAXReferenceRaw: true,
+                                isMinimizedRaw: false, hasFocusRaw: false),
+            ]
+            check("livePanel: geoMap 越界/负 id 跳过不崩",
+                  SessionPanelLogic.geoMap(fromWindows: outOfRangeWindows).isEmpty)
 
             // buildRows：join+派生+排序（waiting 最前）+无活动退 .bound+无 sessionID 丢弃
             func ws(_ wid: UInt32, session: String?, cwd: String?, remote: Bool = false) -> WindowState {

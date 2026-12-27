@@ -663,6 +663,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runPrimaryScreenAuditTests") { runPrimaryScreenAuditTests() }
         runDomain("runLANSettingsViewTests") { runLANSettingsViewTests() }
         runDomain("runCoverageRound44Tests") { runCoverageRound44Tests() }
+        runDomain("runCoverageRound45BugfixTests") { runCoverageRound45BugfixTests() }
         runDomain("runBacktraceSamplerTests") { runBacktraceSamplerTests() }
         runDomain("runOverlaySpaceQueryTests") { runOverlaySpaceQueryTests() }
         runDomain("runInstanceGuardTests") { runInstanceGuardTests() }

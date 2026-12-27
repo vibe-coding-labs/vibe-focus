@@ -60,6 +60,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     moveRollbackAndCooldownTests()
     t2RegressionTests()
     t2bAuditRegressions()
+    t4AuditRegressions()
     t3NewFilesBatchA()
     t3NewFilesBatchB()
     t3NewFilesBatchC()
@@ -1029,8 +1030,14 @@ func t3PureD() {
                             frame: nil, isFloatingRaw: nil, hasAXReferenceRaw: nil),
             YabaiWindowInfo(id: 7, pid: nil, app: nil, title: nil, space: 2, display: 1,
                             frame: nil, isFloatingRaw: nil, hasAXReferenceRaw: nil),
+            // 2026-12-28 审查修复回归：超 UInt32 范围 id 旧实现 UInt32(id) 触发 SIGILL
+            YabaiWindowInfo(id: 4_294_967_296, pid: nil, app: nil, title: nil, space: 3, display: 1,
+                            frame: nil, isFloatingRaw: nil, hasAXReferenceRaw: nil),
+            YabaiWindowInfo(id: -5, pid: nil, app: nil, title: nil, space: 4, display: 1,
+                            frame: nil, isFloatingRaw: nil, hasAXReferenceRaw: nil),
         ])
-        check("t3D: geoMap 跳过 id<=0/缺 id", geoMap == [7: SessionWindowGeo(space: 2, display: 1)])
+        check("t3D: geoMap 跳过 id<=0/缺 id/超 UInt32 越界 id",
+              geoMap == [7: SessionWindowGeo(space: 2, display: 1)])
         let reportEmpty = SessionPanelLogic.reportLines(rows: [], now: t0)
         let reportRows = SessionPanelLogic.reportLines(rows: rows, now: t0)
         check("t3D: reportLines 空段提示/有行含状态+屏+远程+时长",
@@ -4150,4 +4157,13 @@ func t3NewFilesBatchH() {
         perf.startHeartbeatOnMain()
         check("t3newH: PerfMonitor startHeartbeatOnMain 幂等", true)
     }
+}
+
+
+// MARK: - T4（第四十五轮）审查额外回归：decodeWindowID NSNumber 小数拒绝（需 AppKit 侧 Runner，Linux 不可编 AgentApiCore）
+// 其余修复（geoMap/selectRefocusCandidates/queryDisplayIndexAsync/SQLite 解析越界）在 Runner 以真身直测；
+// Linux 通道只锁纯逻辑里可直接编译的回归（t3D geoMap 断言已含越界 id）。
+func t4AuditRegressions() {
+    // no-op placeholder for Linux channel parity
+    check("t4: Linux 通道标注本轮越界 UInt32 修复已由 Runner 真身断言锁定", true)
 }

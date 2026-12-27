@@ -353,7 +353,20 @@ extension ClaudeHookServer {
     // MARK: - L2 建窗改局（capture 归 L1，restore 归 L2）
 
     func handleSnapshotCapture(json: [String: Any]) async -> (Int, Data) {
-        let name = AgentApiRequestDecoder.decodeSnapshotCapture(json)
+        // 2026-12-28 审查修复：name 存在但非法（非字符串/空串）时 decodeSnapshotCapture 返回 nil，
+        // 旧实现当「未传 name」继续捕获默认名快照（agent 传错类型照样落库）。
+        // 显式传了 name 字段却不合法 → 400 bad_request；完全省略 name 才用默认名。
+        let name: String?
+        if json["name"] != nil {
+            guard let decoded = AgentApiRequestDecoder.decodeSnapshotCapture(json) else {
+                return (400, AgentApiResponseBuilder.body(
+                    ok: false, code: "bad_request",
+                    message: "name must be a non-empty string"))
+            }
+            name = decoded
+        } else {
+            name = nil
+        }
         let result = await SessionRestoreController.shared.captureCurrentLayout(name: name)
         if result.ok {
             return (200, AgentApiResponseBuilder.body(ok: true, code: "captured", message: result.message))
@@ -362,8 +375,15 @@ extension ClaudeHookServer {
     }
 
     func handleGridCreate(json: [String: Any]) async -> (Int, Data) {
-        let params = AgentApiRequestDecoder.decodeGridCreate(json) ?? (nil, nil)
-        let result = await TerminalGridController.shared.createGrid(rowsOverride: params.0, colsOverride: params.1)
+        // 2026-12-28 审查修复：非法 rows/cols（如 rows:0/9/非整数）decodeGridCreate 返回 nil，
+        // 旧实现 `?? (nil, nil)` 把非法参数静默吞成「用默认网格偏好」并真建窗（agent 传错参数
+        // 反而创建默认网格）。非法参数应 400 bad_request，不执行任何建窗。
+        guard let params = AgentApiRequestDecoder.decodeGridCreate(json) else {
+            return (400, AgentApiResponseBuilder.body(
+                ok: false, code: "bad_request",
+                message: "rows/cols must be integers in 1...8"))
+        }
+        let result = await TerminalGridController.shared.createGrid(rowsOverride: params.rows, colsOverride: params.cols)
         if result.ok {
             return (200, AgentApiResponseBuilder.body(ok: true, code: "grid_created", message: result.message))
         }
@@ -371,7 +391,18 @@ extension ClaudeHookServer {
     }
 
     func handleSnapshotRestore(json: [String: Any]) async -> (Int, Data) {
-        let id = AgentApiRequestDecoder.decodeSnapshotRestore(json)
+        // 同上：显式传了 id 字段但非法（空串/非字符串）→ 400，不落入「缺省=恢复最近一份」歧义路径。
+        let id: String?
+        if json["id"] != nil {
+            guard let decoded = AgentApiRequestDecoder.decodeSnapshotRestore(json) else {
+                return (400, AgentApiResponseBuilder.body(
+                    ok: false, code: "bad_request",
+                    message: "id must be a non-empty string"))
+            }
+            id = decoded
+        } else {
+            id = nil
+        }
         let result = await SessionRestoreController.shared.restoreLayout(snapshotID: id)
         if result.ok {
             return (200, AgentApiResponseBuilder.body(ok: true, code: "restored", message: result.message))

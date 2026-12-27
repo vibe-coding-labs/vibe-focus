@@ -138,7 +138,11 @@ enum AgentApiRequestDecoder {
         if let n = value as? Int { return (n > 0 && n <= Int(UInt32.max)) ? UInt32(n) : nil }
         // JSON number 走 NSNumber 桥接；显式排除 Bool（true 会桥成 1 被误收）与负数
         // （-5 的 uint32Value 回绕成巨正数）——两者都是 Agent 消息常见手误。
+        // 2026-12-28 审查修复：NSNumber 分支原先直接 intValue 取整（5.5→5 被误收），
+        // 与 .int 分支「整性检查」口径不对称；补 doubleValue 整性守护（JSON 小数拒绝）。
         if let n = value as? NSNumber, !(value is Bool) {
+            let d = n.doubleValue
+            guard d == d.rounded() else { return nil }
             let i = n.intValue
             return (i > 0 && i <= Int(UInt32.max)) ? UInt32(i) : nil
         }

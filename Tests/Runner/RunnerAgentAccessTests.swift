@@ -68,7 +68,10 @@ extension RunnerHarness {
             check("decode: windowId 负数拒绝", AgentApiRequestDecoder.decodeWindowID(["windowId": -5]) == nil)
             check("decode: windowId 缺失拒绝", AgentApiRequestDecoder.decodeWindowID([:]) == nil)
             // NSNumber 桥接分支：JSON 小数/超大数/Bool 都是 agent 手误常见来源
-            check("decode: windowId 小数走 NSNumber 取整", AgentApiRequestDecoder.decodeWindowID(["windowId": 5.5]) == 5)
+            // 2026-12-28 审查修复：NSNumber 分支补整性检查，JSON 小数拒绝（与 .int 口径对齐）
+            check("decode: windowId 小数拒绝（NSNumber 整性检查）",
+                  AgentApiRequestDecoder.decodeWindowID(["windowId": 5.5]) == nil)
+            check("decode: windowId 整数浮点（5.0）接受", AgentApiRequestDecoder.decodeWindowID(["windowId": 5.0]) == 5)
             check("decode: windowId 超 UInt32 拒绝", AgentApiRequestDecoder.decodeWindowID(["windowId": 5_000_000_000.0]) == nil)
             check("decode: windowId Bool 拒绝（防桥成 1）", AgentApiRequestDecoder.decodeWindowID(["windowId": true]) == nil)
             check("decode: windowId 字符串拒绝", AgentApiRequestDecoder.decodeWindowID(["windowId": "3220"]) == nil)
