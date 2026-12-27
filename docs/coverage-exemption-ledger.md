@@ -2786,3 +2786,21 @@ RunnerInputBubble / RunnerSoundVoiceHook / RunnerSessionRestore / RunnerSettings
 - 注：PerfMonitor 222-225 行为 `scheduleSnapshot` 的 DispatchWorkItem 闭包（`self?.writeSnapshot`/`scheduleSnapshot`），
   300s 周期在 Linux 单测进程内无法自然触发；`writeSnapshot` 本体已由 ≥1s 停顿路径（checkForStall → writeSnapshot）覆盖，
   该 3 行按「长周期定时器不可加速」归因。
+
+
+### T4 Runner 侧补测（第四十四轮 T4）
+
+- 新增 `Tests/Runner/RunnerCoverageRound44Tests.swift`（域 `runCoverageRound44Tests`，已登记于
+  `Tests/Runner/main.swift`）：针对 CI 全量覆盖率中 Linux 通道不可编译的 AppKit 主线程纯逻辑补断言：
+  - `InputBubbleThemeCatalog.parseUserThemes` / `InputBubbleStyleCatalog.parseUserStyles`：三条成环链
+    触发「解析中断」告警（pending 剩余分支）；`ThemeFontSpec` 默认全 nil 往返；
+  - `InputBubbleTheme`：`ThemeFontSpec.system(weight:)` / `systemWeight` 五档边界 / `ThemeHexColor.parse`
+    与 `withAlpha` / `ThemeColorPair.both` / `BubbleButtonStyle.label` 四态 / `ThemeFontRole` 六角色 /
+    `ThemeAppearanceOverride` 三态与 `forcedDark()` / `BubbleThemeDocument` 编解码往返 /
+    `ThemeColorDocument` 亮暗同值单字符串编码 / `InputBubbleThemeResolver.merge` 越界钳制与告警全族；
+  - `MarkdownLiveRenderPlan`：`ThemeContext.scale`（默认 1.0 / 26 字号 2.0）、`headingFont` 各级与未知级别、
+    `codeFont(theme:)`、`boldFont`/`italicFont` 已带 trait 幂等与系统 UI 字体分支；
+  - `AgentCLI`：`windowsListRows` 默认口径过滤（layer=0/在屏/≥80px）与 `--all`、`sessions list` 本地
+    直读（合法/损坏 JSON 均返回 0）。
+- 覆盖水位：CI run `52129922495`（main@`c51172c` 前后）基线 31569/34360 = 91.88%；本地 Runner
+  新域需 macOS CI 验证，本会话用 `swiftc -parse` + `check_runner_registration` 守护语法与登记。
