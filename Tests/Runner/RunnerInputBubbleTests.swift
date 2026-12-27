@@ -582,6 +582,9 @@ extension RunnerHarness {
         for index in 0..<60 { many.append(hEntry("t\(index)", ageSeconds: TimeInterval(60 - index))) }
         let capPruned = InputBubbleHistoryStore.prune(many, now: now, maxAge: 30 * 24 * 3600, capacity: 50)
         check("historyPrune: 容量裁剪保最新 50 条", capPruned.count == 50 && capPruned.first?.text == "t0" && capPruned.last?.text == "t49")
+        // T2（2026-12-27）：负 capacity 此前 prefix(负) SIGILL（同族 DraftStore 已修漏此文件）
+        let negCapHistory = InputBubbleHistoryStore.prune(many, now: now, maxAge: 30 * 24 * 3600, capacity: -1)
+        check("historyPrune: 负容量钳制为 0 条不崩（T2）", negCapHistory.isEmpty)
 
         // --- B209 草稿快照折叠（同窗线性输入链=一条滚动草稿；文本永不蒸发） ---
         // 打字前进链：「我」→「我想」→「我想问一下」全部互为前缀 → 单条原位刷新

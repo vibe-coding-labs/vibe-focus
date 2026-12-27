@@ -485,6 +485,11 @@ extension RunnerHarness {
               tail.count == 3 && tail.last == "最后一条在提问？" && tail.first == "第6条回复")
         check("transcript: readTail 不存在路径 → 空数组（播报不因取证失败失败）",
               TranscriptTailReader.readTail(path: dir + "/missing.jsonl").isEmpty)
+        // T2（2026-12-27）：负 perMessageCap/maxMessages 此前 prefix/suffix(负) SIGILL
+        check("transcript: readTail 负 perMessageCap/maxMessages 钳制为 0 不崩（T2）",
+              TranscriptTailReader.readTail(path: transcriptPath, perMessageCap: -1).isEmpty
+              && TranscriptTailReader.readTail(path: transcriptPath, maxMessages: -2).isEmpty
+              && TranscriptTailReader.readTail(path: transcriptPath, perMessageCap: 2).allSatisfy { $0.count <= 2 })
 
         // T2 回归锁（2026-12-25）：读界落在多字节 UTF-8 字符中间不得整段丢上下文
         // （原实现 String(data:encoding:.utf8) 遇续字节返回 nil → readLines=0）。

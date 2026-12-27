@@ -69,5 +69,26 @@ extension RunnerHarness {
         check("appleScriptDirected: 非定向 Terminal 成功且诊断 readback 触发",
               frontOK && frontExecutor.executedCount == 2
               && frontExecutor.responses.isEmpty)
+
+        // MARK: F. T2（2026-12-27）：定向 + -1743 先判错误再判哨兵——弹窗引导必须触发
+        // （旧实现先 isMatchedVerdict(nil)=false 直接返回 tty_session_not_found，
+        //  errorNumber == -1743 的权限弹窗分支永不执行）。
+        let savedAlertFlag = manager.hasShownAutomationPermissionAlert
+        let savedObserver = TitleEditorService.automationAlertObserver
+        defer {
+            manager.hasShownAutomationPermissionAlert = savedAlertFlag
+            TitleEditorService.automationAlertObserver = savedObserver
+        }
+        manager.hasShownAutomationPermissionAlert = false
+        var observedBundle: String?
+        TitleEditorService.automationAlertObserver = { observedBundle = $0 }
+        let deniedExecutor = ProgrammaticScriptExecutor()
+        deniedExecutor.responses = [(nil, -1743)]
+        TitleEditorService.scriptExecutor = deniedExecutor
+        let denied = manager.applyViaAppleScript(
+            "定向标题", bundleID: "com.apple.Terminal", targetTTY: "/dev/ttys001")
+        check("appleScriptDirected: 定向 -1743 触发 Automation 权限引导（T2）",
+              denied == false && observedBundle == "com.apple.Terminal"
+              && manager.hasShownAutomationPermissionAlert)
     }
 }

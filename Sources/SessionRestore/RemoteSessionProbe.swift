@@ -72,7 +72,9 @@ enum RemoteSessionProbe {
 
     /// cwd 段 → 路径（形如 `"cwd":"/x/y"`）；其它形态 nil
     static func parseCWDField(_ raw: String?) -> String? {
-        guard let raw, raw.hasPrefix("\"cwd\":\""), raw.hasSuffix("\""), raw.count > 9 else { return nil }
+        // 最短合法形态 `"cwd":"/"` 长度恰为 9（前缀 7 + 值 1 + 收尾引号 1）；旧判 > 9
+        // 误杀单字符路径（如根目录 /）。> 8 即至少 1 个值字符。
+        guard let raw, raw.hasPrefix("\"cwd\":\""), raw.hasSuffix("\""), raw.count > 8 else { return nil }
         let path = String(raw.dropFirst("\"cwd\":\"".count).dropLast())
         return path.isEmpty ? nil : path
     }

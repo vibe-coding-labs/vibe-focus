@@ -38,9 +38,39 @@ extension ClaudeHookServer {
     }
 
     /// loopback 判定（纯函数）：IPv4 127/8 前缀、IPv6 ::1、IPv4-mapped ::ffff:127.*。
+    /// 入参兼容裸地址与 GCDWebServer `remoteAddressString` 的 `host:port` 形态
+    ///（`::1:55123` / `127.0.0.1:55123`）——先剥掉末尾端口再判，否则带端口的
+    /// IPv6 回环会被误判成 remote（命令面 loopback 门误 403、hook 来源分类误 remote）。
     static func isLoopbackAddress(_ address: String) -> Bool {
-        let lower = address.lowercased()
-        return lower.hasPrefix("127.") || lower == "::1" || lower.hasPrefix("::ffff:127.") || lower == "::"
+        let host = stripPort(address)
+        return host.hasPrefix("127.") || host == "::1" || host.hasPrefix("::ffff:127.") || host == "::"
+    }
+
+    /// 从对端地址串剥出 host：兼容 `a.b.c.d:port`、`::1:port`、`[::1]:port` 与裸地址。
+    /// 只剥「末段纯数字且剥离后仍是 loopback 形态」的端口段，避免把 IPv6 地址段误当端口。
+    static func stripPort(_ raw: String) -> String {
+        let lower = raw.lowercased()
+        if lower.hasPrefix("[") {
+            if let close = lower.firstIndex(of: "]") {
+                return String(lower[lower.index(after: lower.startIndex)..<close])
+            }
+            return lower
+        }
+        if !lower.contains(":") { return lower }
+        let colons = lower.filter { $0 == ":" }.count
+        if colons == 1 {
+            guard let colon = lower.firstIndex(of: ":") else { return lower }
+            let port = lower[lower.index(after: colon)...]
+            return (!port.isEmpty && port.allSatisfy(\.isNumber)) ? String(lower[..<colon]) : lower
+        }
+        // 多个冒号：IPv6（可能带端口）；GCDWebServer 用 "%s:%s" 拼接。
+        guard let lastColon = lower.lastIndex(of: ":") else { return lower }
+        let port = lower[lower.index(after: lastColon)...]
+        if !port.isEmpty, port.allSatisfy(\.isNumber) {
+            let stripped = String(lower[..<lastColon])
+            if stripped == "::1" || stripped.hasPrefix("::ffff:127.") { return stripped }
+        }
+        return lower
     }
 
     /// hook 请求来源分类（纯函数，B89）：代理头优先（反代部署取真实客户端）→

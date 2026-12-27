@@ -44,3 +44,10 @@ final class NSRunningApplication {
         return nil
     }
 }
+
+// MARK: - InputBubblePreferences 最小桩（InputBubbleHistoryStore 读 historyLimit）
+// 真身依赖 CoreGraphics/HotKeyConfiguration/ThemeAppearanceOverride，不进入 Linux 通道；
+// HistoryStore 只用它取容量默认值（测试注入 capacityOverride 时不读）。
+enum InputBubblePreferences {
+    static var historyLimit: Int { 1000 }
+}

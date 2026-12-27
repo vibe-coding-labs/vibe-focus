@@ -247,9 +247,8 @@ struct LANSettingsView: View {
             Button("添加") {
                 let trimmed = newMachineLabel.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else { return }
-                var updated = remoteBindings
-                if updated[trimmed] == nil {
-                    updated[trimmed] = nil
+                let updated = LANHookPreferences.addingPlaceholder(label: trimmed, to: remoteBindings)
+                if updated.index(forKey: trimmed) != nil, remoteBindings.index(forKey: trimmed) == nil {
                     remoteBindings = updated
                     LANHookPreferences.remoteBindings = updated
                 }

@@ -74,6 +74,22 @@ final class NSAppleScriptExecutor: AppleScriptExecuting {
         // 测试经注入 mock 零授权弹窗零真实控制。
         let execution = Self.scriptExecutor.execute(source: script)
 
+        // 执行错误先于哨兵判定：-1743（Automation 权限被拒）等错误时 stringValue 恒为 nil，
+        // 若先判 isMatchedVerdict 会把权限错误吞成 tty_session_not_found 且永不弹
+        // 「需要 Automation 权限」引导（定向写入场景下用户无从获知去系统设置授权）。
+        if let errorNumber = execution.errorNumber {
+            log(
+                "[TitleEditorService] applyViaAppleScript: FAILED",
+                level: .warn,
+                fields: ["errorNum": String(errorNumber)]
+            )
+            scriptOutcome = "error_\(errorNumber)"
+            if errorNumber == -1743 {
+                showAutomationPermissionAlert(bundleID: bundleID)
+            }
+            return false
+        }
+
         // 定向路径：只有 "matched" 算命中（哨兵判定见 +ScriptDecision.swift 的回归史注释）。
         if targetTTY != nil {
             let verdict = execution.stringValue
@@ -86,19 +102,6 @@ final class NSAppleScriptExecutor: AppleScriptExecuting {
                 )
                 return false
             }
-        }
-
-        if let errorNumber = execution.errorNumber {
-            log(
-                "[TitleEditorService] applyViaAppleScript: FAILED",
-                level: .warn,
-                fields: ["errorNum": String(errorNumber)]
-            )
-            scriptOutcome = "error_\(errorNumber)"
-            if errorNumber == -1743 {
-                showAutomationPermissionAlert(bundleID: bundleID)
-            }
-            return false
         }
 
         scriptOutcome = "success"
@@ -231,6 +234,10 @@ final class NSAppleScriptExecutor: AppleScriptExecuting {
             return
         }
         hasShownAutomationPermissionAlert = true
+        if let observer = Self.automationAlertObserver {
+            observer(bundleID)
+            return
+        }
 
         let terminalName: String
         switch bundleID {

@@ -45,6 +45,15 @@ struct VoiceAnnouncementPreferences: Codable, Equatable {
     /// LLM 总结最大字数（也用于 fallback 截断）
     var llmMaxChars: Int
 
+    /// LLM 总结最大字数合法域（设置页 Stepper 与 Agent 设置目录 10...100 同源）。
+    static let llmMaxCharsRange = 10...100
+
+    /// 2026-12-27 T2 修复：updateLLMMaxChars 此前不钳制，负值进入 speakFallback
+    /// prefix(负) 触发 Swift Fatal error（SIGILL）；越界值按 10...100 钳制。
+    static func clampedLLMMaxChars(_ raw: Int) -> Int {
+        min(max(raw, llmMaxCharsRange.lowerBound), llmMaxCharsRange.upperBound)
+    }
+
     static let `default` = VoiceAnnouncementPreferences(
         mode: .none,
         templateText: "{project_name} 完成",

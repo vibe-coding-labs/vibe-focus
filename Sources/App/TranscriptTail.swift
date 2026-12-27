@@ -87,9 +87,15 @@ enum TranscriptTailReader {
     ) -> [String] {
         let lines = readLines(path: path, maxBytes: maxBytes)
         let texts = parseAssistantTexts(fromLines: lines)
+        // 2026-12-27 T2 修复：maxMessages/perMessageCap < 0 时 suffix(负)/prefix(负)
+        // 触发 Swift Fatal error（SIGILL）→ 按 0 钳制（负值视为不保留任何消息）。
+        let effectiveMaxMessages = max(0, maxMessages)
+        let effectiveCap = max(0, perMessageCap)
+        // 截断上限为 0 时每条消息都无从呈现，直接返回空表（不返回一串空串条目）。
+        guard effectiveCap > 0 else { return [] }
         // 首行落在读界上可能是半行 JSON——解析自然失败被跳过，无需特判。
-        return texts.suffix(maxMessages).map { text in
-            text.count > perMessageCap ? String(text.prefix(perMessageCap)) : text
+        return texts.suffix(effectiveMaxMessages).map { text in
+            text.count > effectiveCap ? String(text.prefix(effectiveCap)) : text
         }
     }
 

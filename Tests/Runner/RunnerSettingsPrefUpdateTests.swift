@@ -48,6 +48,13 @@ extension RunnerHarness {
         voice.updateLLMApiKey("b238-key")
         voice.updateLLMModel("b238-model")
         voice.updateLLMMaxChars(88)
+        // T2（2026-12-27）：updateLLMMaxChars 钳制 10...100（负值曾进 speakFallback prefix(负) SIGILL）
+        voice.updateLLMMaxChars(-5)
+        let clampedLow = voice.preferences.llmMaxChars
+        voice.updateLLMMaxChars(500)
+        let clampedHigh = voice.preferences.llmMaxChars
+        voice.updateLLMMaxChars(88)
+        check("voicePrefs: updateLLMMaxChars 钳制 10...100（T2）", clampedLow == 10 && clampedHigh == 100)
         check("voicePrefs: 九个 update 转发全部落账（didSet 持久化通道）",
               voice.preferences.mode == .llmSummary
               && voice.preferences.templateText == "任务完成：{content}"

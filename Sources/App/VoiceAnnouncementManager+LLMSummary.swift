@@ -218,7 +218,10 @@ extension VoiceAnnouncementManager {
         #endif
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
-            let truncated = trimmed.count > maxChars ? String(trimmed.prefix(maxChars)) : trimmed
+            // 2026-12-27 T2 修复：maxChars < 0 时 prefix(负) 触发 Swift Fatal error（SIGILL）
+            // → 按 0 钳制（负值视为截成空串，随后走空文本兜底）。
+            let effectiveMaxChars = max(0, maxChars)
+            let truncated = trimmed.count > effectiveMaxChars ? String(trimmed.prefix(effectiveMaxChars)) : trimmed
             let spoken = pendingQuestion
                 ? waitingPrefix + "，" + truncated
                 : truncated

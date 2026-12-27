@@ -295,8 +295,11 @@ final class InputBubbleHistoryStore {
         capacity: Int
     ) -> [InputBubbleHistoryEntry] {
         let alive = entries.filter { now.timeIntervalSince($0.at) < maxAge }
-        guard alive.count > capacity else { return alive }
-        return Array(alive.prefix(capacity))
+        // 2026-12-27 T2 修复：capacity < 0 时 prefix(负) 触发 Swift Fatal error（SIGILL）
+        //（同族 InputBubbleDraftStore.prune 已修漏此文件）→ 按容量至少 0 钳制。
+        let effectiveCapacity = max(0, capacity)
+        guard alive.count > effectiveCapacity else { return alive }
+        return Array(alive.prefix(effectiveCapacity))
     }
 
     private func persist(_ entries: [InputBubbleHistoryEntry]) {

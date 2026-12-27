@@ -153,6 +153,14 @@ extension RunnerHarness {
               && ClaudeHookServer.isLoopbackAddress("::")
               && !ClaudeHookServer.isLoopbackAddress("192.168.1.12")
               && !ClaudeHookServer.isLoopbackAddress("::ffff:192.168.1.12"))
+        // T2（2026-12-27）：GCDWebServer remoteAddressString 带端口形态（host:port）
+        check("hookAuth C8h: isLoopbackAddress 带端口 IPv6/IPv4 回环识别（T2）",
+              ClaudeHookServer.isLoopbackAddress("::1:55123")
+              && ClaudeHookServer.isLoopbackAddress("[::1]:55123")
+              && ClaudeHookServer.isLoopbackAddress("127.0.0.1:55123")
+              && ClaudeHookServer.isLoopbackAddress("::ffff:127.0.0.1:60000")
+              && !ClaudeHookServer.isLoopbackAddress("192.168.1.12:5000")
+              && !ClaudeHookServer.isLoopbackAddress("::ffff:192.168.1.12:60000"))
     }
 
     // MARK: Overlay 偏好层 + Space 解码漂移补缺（真实实现——B28：缺口审计零覆盖直测）

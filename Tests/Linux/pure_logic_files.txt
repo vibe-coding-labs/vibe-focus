@@ -89,3 +89,4 @@ Sources/TerminalGrid/DisplayWorkArea.swift
 Sources/TerminalGrid/GridTargetCatalog.swift
 Sources/TerminalGrid/ScreenLayoutMapper.swift
 Sources/Toggle/ToggleRecordStore.swift
+Sources/Bubble/InputBubbleHistoryStore.swift

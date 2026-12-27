@@ -2722,3 +2722,35 @@ RunnerPerfMonitor / RunnerPureSweepA / RunnerRestoreOrchestration / RunnerHookWa
   （如 AgentApiCore 依赖 LayoutAction/CGWindowEntry、InputBubblePreferences 依赖 ThemeAppearanceOverride/
   HotKeyConfiguration、LayoutFrameCalculator 依赖 LayoutAction 等）——需补对应宿主类或先纳入其依赖文件，
   列为下一轮可继续扩容的候选。
+
+
+## 2026-12-27 macOS CI 未覆盖行审计（第四十四轮 T2，7 处真缺陷修复）
+
+> 基于 CI 全量 coverage.lcov（run `51839382182`，31391/34277=91.58%）逐文件审计未覆盖行与
+> 相邻逻辑，发现并修复 7 处真缺陷（均带 Linux 复现输入 + Linux/Runner 回归断言）。
+
+| # | 文件 | 缺陷（复现） | 修复 |
+|---|---|---|---|
+| 1 | `Sources/Settings/LANSettingsView.swift` + `Sources/Hook/LANHookPreferences.swift` | 设置页「远程机器映射 · 添加」用 `updated[label] = nil` 写「已添加未选窗」占位——Swift 字典下标赋 nil 是**删键**，新 label 永远加不进（复现：`remote["new"]=nil` 后 `keys=[]`，列表不长行） | 新增纯函数 `LANHookPreferences.addingPlaceholder(label:to:)` 用 `updateValue(nil)` 落 Optional.none 槽位（已存在去重）；View 改调该函数并补持久化口径注释（nil 占位不落盘为既有 Runner 锁定的 active 映射语义） |
+| 2 | `Sources/Hook/ClaudeHookServer+Pure.swift` | `isLoopbackAddress` 整串匹配：GCDWebServer `remoteAddressString` 实际输出 `host:port`（固定版本源码 `GCDWebServerFunctions.m:249`），`::1:55123` / `[::1]:55123` 被误判 remote → 命令面 `/api/v1` loopback 门误 403、hook 来源分类误 remote | 新增 `stripPort(_:)` 剥端口（兼容 `a.b.c.d:port` / `::1:port` / `[::1]:port` / `::ffff:127.x:port` / 裸地址，仅当剥离后仍是 loopback 形态才剥，防误切 IPv6 段） |
+| 3 | `Sources/TitleEditor/TitleEditorService+Channels.swift` | `applyViaAppleScript` 定向分支先判 `isMatchedVerdict` 再查 `errorNumber`：-1743（Automation 权限被拒）时 `stringValue=nil` 恒落 `tty_session_not_found` 早退，`showAutomationPermissionAlert` 永不可达（用户无任何授权引导） | 错误检查移到哨兵判定之前；新增 `TitleEditorService.automationAlertObserver` 测试注入缝（非 nil 时记录 bundleID 不弹 NSAlert）供 Runner 零模态断言 |
+| 4 | `Sources/Bubble/InputBubbleHistoryStore.swift` | `prune(capacity: -1)` 时 `prefix(负)` 触发 Swift Fatal error（SIGILL，复现退出 132）——同族 `InputBubbleDraftStore.prune` 2026-12-27 已修但漏了此文件 | `effectiveCapacity = max(0, capacity)` 钳制；该文件一并纳入 Linux 纯逻辑清单（HostStubs 补 `InputBubblePreferences` 最小桩） |
+| 5 | `Sources/App/TranscriptTail.swift` | `readTail(perMessageCap: -1)` / `maxMessages: -2` 时 `prefix(负)`/`suffix(负)` SIGILL（复现退出 132） | 两者按 `max(0, …)` 钳制；`perMessageCap<=0` 直接返回空表 |
+| 6 | `Sources/SessionRestore/RemoteSessionProbe.swift` | `parseCWDField` 守卫 `raw.count > 9` 差一：最短合法形态 `"cwd":"/"` 长度恰 9，单字符路径（如根目录 `/`）被误杀为 nil | 改为 `raw.count > 8`（前缀 7 + 至少 1 值字符 + 收尾引号 1） |
+| 7 | `Sources/App/VoiceAnnouncementManager+LLMSummary.swift` + `Sources/App/VoiceAnnouncementManager.swift` + `Sources/App/VoiceAnnouncementPreferences.swift` | `speakFallback(maxChars: -1)` 时 `prefix(负)` SIGILL（退出 132）；`updateLLMMaxChars` 不钳制，Agent/设置调用可写入负值 | `speakFallback` 按 `max(0, maxChars)` 钳制；新增 `VoiceAnnouncementPreferences.clampedLLMMaxChars`（10...100，与 Stepper/Agent 目录同源），`updateLLMMaxChars` 改调它 |
+
+回归断言：`Tests/Linux/PureLogicTests.swift` 新增 `t2bAuditRegressions` 7 checks（Linux 49
+→ 449 全过）；Runner 在 RunnerPureSweepA / RunnerAppleScriptDirected / RunnerHookPrefsSweep /
+RunnerInputBubble / RunnerSoundVoiceHook / RunnerSessionRestore / RunnerSettingsPrefUpdate
+七文件各补对应断言（`swiftc -parse` 通过、`check_runner_registration` 全绿）。
+
+### 本轮 CI 未覆盖行审计结论（非缺陷项归类）
+
+- `ScreenIndexPreferences` load/save 生产三源（107-138、164-175、266-278）：`isProductionAppProcess`
+  门要求进程带 canonical bundle id，Runner/裸二进制恒走 /tmp 沙箱（既有 C7 装机态豁免）。
+- `UserNotificationPoster`（33-66）：UNUserNotificationCenter 系统通知授权弹窗（C3 系统交互）。
+- `Support+Diagnostics`（65-98、138-149）：codesign/security 外部命令失败输出壳（真机诊断）。
+- `NativeSpaceBridge.dismissMissionControl`（25-38）：CGEvent 注入真实 Escape 键（真机 E2E）。
+- `ClaudeHookServer+API`（259-380）：WindowManager/SpaceController/Grid/Notify 真机能力层编排
+  （真机域 C1/C2），纯函数层 `AgentApiCore` 已 100% 覆盖。
+- `HookEventHandler+SessionStart`（150-283）：存储/C 类真机绑定写与 AX 标题注入（Runner 注入缝已锁决策层）。

@@ -59,6 +59,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     perfMonitorLogicTests()
     moveRollbackAndCooldownTests()
     t2RegressionTests()
+    t2bAuditRegressions()
     t3PureA()
     t3PureB()
     t3PureC()
@@ -3179,5 +3180,66 @@ func t3EnvTail() {
         }
         setenv("PATH", oldPATH, 1)
         if let sh = oldShell { setenv("SHELL", sh, 1) }
+    }
+}
+
+
+// MARK: - T2（第四十四轮）审计回归：CI 未覆盖行审计发现 7 处缺陷的 Linux 断言
+
+func t2bAuditRegressions() {
+    do {
+        // 1. isLoopbackAddress 带端口形态（GCDWebServer remoteAddressString = host:port）
+        MainActor.assumeIsolated {
+            check("t2b: isLoopbackAddress 带端口 IPv6/IPv4 回环识别",
+                  ClaudeHookServer.isLoopbackAddress("::1:55123")
+                  && ClaudeHookServer.isLoopbackAddress("[::1]:55123")
+                  && ClaudeHookServer.isLoopbackAddress("127.0.0.1:55123")
+                  && ClaudeHookServer.isLoopbackAddress("::ffff:127.0.0.1:60000")
+                  && ClaudeHookServer.isLoopbackAddress("::1")
+                  && ClaudeHookServer.isLoopbackAddress("::")
+                  && !ClaudeHookServer.isLoopbackAddress("192.168.1.12:5000")
+                  && !ClaudeHookServer.isLoopbackAddress("::ffff:192.168.1.12:60000")
+                  && !ClaudeHookServer.isLoopbackAddress("10.1.2.3"))
+            check("t2b: classifyRequestSource 带端口对端分类",
+                  ClaudeHookServer.classifyRequestSource(peerAddress: "::1:55123", proxyIP: nil).isRemote == false
+                  && ClaudeHookServer.classifyRequestSource(peerAddress: "192.168.1.50:55123", proxyIP: nil).isRemote == true)
+        }
+        // 2. parseCWDField 单字符路径 "/"（raw.count > 9 差一误杀）
+        check("t2b: parseCWDField 单字符路径 / 不再误杀",
+              RemoteSessionProbe.parseCWDField("\"cwd\":\"/\"") == "/"
+              && RemoteSessionProbe.parseCWDField("\"cwd\":\"x\"") == "x"
+              && RemoteSessionProbe.parseCWDField("\"cwd\":\"\"") == nil)
+        // 3. TranscriptTail.readTail 负 perMessageCap/maxMessages 不崩（原 prefix(负) SIGILL）
+        let ttDir = NSTemporaryDirectory() + "t2b-tail-\(UUID().uuidString)"
+        try? FileManager.default.createDirectory(atPath: ttDir, withIntermediateDirectories: true)
+        let ttPath = ttDir + "/t.jsonl"
+        try? "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]}}\n".write(toFile: ttPath, atomically: true, encoding: .utf8)
+        let negCap = TranscriptTailReader.readTail(path: ttPath, perMessageCap: -1)
+        let posCap = TranscriptTailReader.readTail(path: ttPath, perMessageCap: 2)
+        let negMsgs = TranscriptTailReader.readTail(path: ttPath, maxMessages: -2)
+        check("t2b: readTail 负 perMessageCap/maxMessages 钳制为 0 不崩",
+              negCap.isEmpty && posCap == ["he"] && negMsgs.isEmpty)
+        // 4. InputBubbleHistoryStore.prune 负 capacity 钳制为 0 不崩（原 prefix(负) SIGILL）
+        MainActor.assumeIsolated {
+            let now = Date()
+            let hsEntries = (0..<3).map { InputBubbleHistoryEntry(text: "t\($0)", at: now.addingTimeInterval(-Double($0))) }
+            let hsNeg = InputBubbleHistoryStore.prune(hsEntries, now: now, maxAge: 100, capacity: -1)
+            let hsTwo = InputBubbleHistoryStore.prune(hsEntries, now: now, maxAge: 100, capacity: 2)
+            check("t2b: HistoryStore.prune 负容量返回空表、正容量裁剪正确", hsNeg.isEmpty && hsTwo.count == 2)
+        }
+        // 5. LANHookPreferences.addingPlaceholder：新 label 写入占位、已存在去重、已有占位保留
+        let added = LANHookPreferences.addingPlaceholder(label: "m-new", to: ["m-old": Optional(UInt32(42))])
+        let dup = LANHookPreferences.addingPlaceholder(label: "m-old", to: ["m-old": Optional(UInt32(42))])
+        let keep = LANHookPreferences.addingPlaceholder(label: "m-nil", to: ["m-nil": nil])
+        check("t2b: addingPlaceholder 占位落槽（updateValue 语义）",
+              added.index(forKey: "m-new") != nil && added["m-new"]! == nil
+              && dup.count == 1 && dup["m-old"] == Optional(UInt32(42))
+              && keep.count == 1 && keep.index(forKey: "m-nil") != nil)
+        // 6. VoiceAnnouncementPreferences.clampedLLMMaxChars 10...100 钳制
+        check("t2b: clampedLLMMaxChars 钳制域 10...100",
+              VoiceAnnouncementPreferences.clampedLLMMaxChars(-5) == 10
+              && VoiceAnnouncementPreferences.clampedLLMMaxChars(500) == 100
+              && VoiceAnnouncementPreferences.clampedLLMMaxChars(50) == 50
+              && VoiceAnnouncementPreferences.clampedLLMMaxChars(0) == 10)
     }
 }

@@ -129,6 +129,12 @@ extension RunnerHarness {
             // 迁移结果写回成新格式 JSON string
             check("lanPrefs: 迁移后写回 JSON string 格式",
                   (UserDefaults.standard.string(forKey: "claudeHookRemoteBindings") ?? "").contains("legacy-a"))
+            // T2（2026-12-27）：添加机器占位必须 updateValue(nil) 落槽（下标赋 nil=删键）
+            let added = LANHookPreferences.addingPlaceholder(label: "m-new", to: ["m-old": Optional(UInt32(42))])
+            let dup = LANHookPreferences.addingPlaceholder(label: "m-old", to: ["m-old": Optional(UInt32(42))])
+            check("lanPrefs: addingPlaceholder 新 label 占位落槽、已存在去重（T2）",
+                  added.index(forKey: "m-new") != nil && added["m-new"]! == nil
+                  && dup.count == 1 && dup["m-old"] == Optional(UInt32(42)))
         }
 
         // ===== ScreenIndexPreferences：单源解码三态（savesLegacyUpgrade:false 免落库） =====

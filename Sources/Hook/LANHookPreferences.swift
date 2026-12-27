@@ -53,11 +53,26 @@ enum LANHookPreferences {
         return result
     }
 
+    /// 「添加机器」按钮的纯语义：新 label 不存在时写入「已添加未选窗」占位
+    ///（Optional.none 槽位必须用 updateValue(nil) 落槽；字典下标赋 nil 是删键，
+    /// 旧实现因此添加按钮点了列表不长行）。已存在 label 时原样返回（去重）。
+    /// 2026-12-27 T2 修复（真缺陷）：旧 UI 用 `updated[trimmed] = nil` 永远无效。
+    static func addingPlaceholder(label: String, to existing: [String: UInt32?]) -> [String: UInt32?] {
+        var updated = existing
+        if updated[label] == nil {
+            updated.updateValue(nil, forKey: label)
+        }
+        return updated
+    }
+
     /// 远程机器 → 窗口ID 映射, 格式: ["machine-label": windowID]
     /// windowID 为 nil 表示已添加但尚未选择窗口
     /// 序列化为 JSON string 存入 UserDefaults
     static var remoteBindings: [String: UInt32?] {
         get {
+            // T2（2026-12-27）注：持久化口径 active 映射（nil 占位不落盘，既有 Runner
+            // 断言「set 后 nil 条目不落盘」锁定）——设置页「已添加未选窗」占位只活在
+            // 当前会话；映射当前窗口后即写入真实 windowID 并持久化。
             // P-INST-145: remoteBindings UserDefaults 读耗时（string(forKey:) + JSONDecoder.decode / dictionary(forKey:) 旧格式迁移 + 可能触发写回 set；hook remote 事件路径 HookEventHandler+Remote:19 activeRemoteBindings 委托 + 设置 UI 读取）。
             #if PERF_INSTRUMENT
             let rbgStart = Date()

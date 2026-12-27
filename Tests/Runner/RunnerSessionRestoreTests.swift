@@ -277,6 +277,10 @@ extension RunnerHarness {
               && RemoteSessionProbe.parseCWDField("\"cwd\":\"\"") == nil
               && RemoteSessionProbe.parseCWDField("garbage") == nil
               && RemoteSessionProbe.parseCWDField(nil) == nil)
+        // T2（2026-12-27）：raw.count > 9 差一误杀单字符路径（如根目录 /，长度恰 9）
+        check("探针: parseCWDField 单字符路径 / 保留（T2）",
+              RemoteSessionProbe.parseCWDField("\"cwd\":\"/\"") == "/"
+              && RemoteSessionProbe.parseCWDField("\"cwd\":\"x\"") == "x")
         // 匹配链：cwd 转义精确 > 标题后缀唯一 > 单项目 > 无信号 nil
         let pool = [
             RemoteSessionEntry(projectDir: "-home-cc-github-chat-show", sessionID: "sid-chat", cwd: "/home/cc/github/chat-show"),

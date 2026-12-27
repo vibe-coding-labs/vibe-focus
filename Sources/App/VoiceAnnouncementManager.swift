@@ -310,7 +310,9 @@ final class VoiceAnnouncementManager: NSObject, ObservableObject {
     }
 
     func updateLLMMaxChars(_ maxChars: Int) {
-        preferences.llmMaxChars = maxChars
+        // 2026-12-27 T2 修复：与设置页 Stepper/Agent 目录口径 10...100 对齐钳制，
+        // 防负值进入 speakFallback prefix(负) SIGILL 与 requestLLMSummary 负字数 prompt。
+        preferences.llmMaxChars = VoiceAnnouncementPreferences.clampedLLMMaxChars(maxChars)
     }
 
     // MARK: - TTS (NSSpeechSynthesizer)

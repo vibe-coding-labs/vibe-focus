@@ -59,6 +59,10 @@ final class TitleEditorService {
     /// （跨文件 extension 的 showAutomationPermissionAlert 访问，需 internal 可见性）
     var hasShownAutomationPermissionAlert = false
 
+    /// 测试注入缝（2026-12-27 T2）：-1743 弹窗引导的可观测替身——非 nil 时
+    /// showAutomationPermissionAlert 只记录 bundleID 不弹 NSAlert（Runner 零模态）。
+    static var automationAlertObserver: ((String) -> Void)?
+
     /// Tracks windows the user has manually renamed via Ctrl+T — autoSetTitle skips these
     /// （internal 供 Runner 直测「用户命名优先」跳过分支）
     var userRenamedWindowIDs: Set<UInt32> = []
