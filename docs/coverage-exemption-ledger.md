@@ -2754,3 +2754,35 @@ RunnerInputBubble / RunnerSoundVoiceHook / RunnerSessionRestore / RunnerSettings
 - `ClaudeHookServer+API`（259-380）：WindowManager/SpaceController/Grid/Notify 真机能力层编排
   （真机域 C1/C2），纯函数层 `AgentApiCore` 已 100% 覆盖。
 - `HookEventHandler+SessionStart`（150-283）：存储/C 类真机绑定写与 AX 标题注入（Runner 注入缝已锁决策层）。
+
+
+### T3 Linux 新纳入文件覆盖率补满（第四十四轮 T3）
+
+- `Tests/Linux/PureLogicTests.swift` 新增 t3NewFilesBatchA~H 八批共 110 checks（t2b 后 449 → **559 checks 全过**）。
+- Linux 口径：清单 **81 源文件**（+InputBubbleHistoryStore）行覆盖 **6133/6174 = 99.34%**
+  （T1 后 76.04% → T3 后 99.34%）；T1 新增的 18 文件除下列物理不可达/平台差以外行覆盖 100%：
+  PaneClassifier / RemoteSessionProbe / SessionCommandBuilder / ShellRunner / TerminalRegistry /
+  ClaudeHookServer+Pure / HookEventHandler 三决策 / TitleEditorService+ScriptDecision /
+  ToggleEngine+Restore+Decision / LayoutPreferences / SessionRestorePlanner / DisplayWorkArea /
+  GridTargetCatalog / ScreenLayoutMapper / InputBubbleHistoryStore / PerfMonitor（主逻辑）已全部命中。
+- HostStubs 增：`BacktraceSampler.nextSample`（注释可空样本分支）、`NSRunningApplication.mockByPID`
+  （pid 注入假 App 身份）——用于覆盖 PerfMonitor 采样分支与 TerminalRegistry 命中分支。
+
+#### 剩余 41 行逐项归因（物理不可达 / Linux 平台差 / 既有归因）
+
+| 文件 | 行 | 归因 |
+|---|---|---|
+| `Sources/Api/MCPRegistration.swift` | 200 / 225 | 防御不可达（既有归因：binary 两分支恒非 nil；模块 root 非 nil 后 JSONSerialization.data 恒成功） |
+| `Sources/Hook/CodexHookInstaller.swift` | 185 / 223 | 同上，JSONSerialization.data 对字典恒成功 |
+| `Sources/Hook/HookInstaller.swift` | 50-51 / 88 / 261 / 330 | 同上（字面量字典恒可序列化 / String→UTF-8 恒成功） |
+| `Sources/Hook/HookScriptGenerator.swift` | 338-339 / 352 / 367 | 同上 |
+| `Sources/Hook/SessionActivityTracker.swift` | 75-80 / 123-127 | `isPersistable` 要求 Bundle.main.bundleIdentifier != nil；Linux 裸二进制恒 nil（macOS app 路径，Runner 已覆盖） |
+| `Sources/Space/YabaiClient.swift` | 69-70 / 82-83 / 125-126 / 153-154 | 需真实 yabai 位于候选路径（Linux 无）；remaining 4 行为 `which` 输出为空的防御 return，已有归因 |
+| `Sources/Support/AXSelfHeal.swift` | 51-52 | spawnRelaunchWatcher catch：`/bin/bash` 恒存在，仅 fork 失败可达（环境性不可达） |
+| `Sources/Support/CrashContextRecorder+IO.swift` | 116-117 / 202 | 纯 Codable encode 失败 / String→UTF-8 nil，物理不可达 |
+| `Sources/Support/FrameWriteExecutor.swift` | 211 | write 闭包恒 true，writeFailed 仅穷举 switch 防御臂（不可达） |
+| `Sources/Support/PerfMonitor.swift` | 223-225 | 周期快照 300s 的 DispatchWorkItem 触发臂（测试进程内不等待 5 分钟；语义由 writeSnapshot 直接调用臂覆盖） |
+
+- 注：PerfMonitor 222-225 行为 `scheduleSnapshot` 的 DispatchWorkItem 闭包（`self?.writeSnapshot`/`scheduleSnapshot`），
+  300s 周期在 Linux 单测进程内无法自然触发；`writeSnapshot` 本体已由 ≥1s 停顿路径（checkForStall → writeSnapshot）覆盖，
+  该 3 行按「长周期定时器不可加速」归因。

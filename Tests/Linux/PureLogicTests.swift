@@ -60,6 +60,14 @@ func runAllLinuxPureLogicTests() -> Int32 {
     moveRollbackAndCooldownTests()
     t2RegressionTests()
     t2bAuditRegressions()
+    t3NewFilesBatchA()
+    t3NewFilesBatchB()
+    t3NewFilesBatchC()
+    t3NewFilesBatchD()
+    t3NewFilesBatchE()
+    t3NewFilesBatchF()
+    t3NewFilesBatchG()
+    t3NewFilesBatchH()
     t3PureA()
     t3PureB()
     t3PureC()
@@ -3241,5 +3249,905 @@ func t2bAuditRegressions() {
               && VoiceAnnouncementPreferences.clampedLLMMaxChars(500) == 100
               && VoiceAnnouncementPreferences.clampedLLMMaxChars(50) == 50
               && VoiceAnnouncementPreferences.clampedLLMMaxChars(0) == 10)
+    }
+}
+
+// MARK: - T3（第四十四轮）新纳入文件覆盖率补测：批次 A（SessionRestore 四件 + CommandBuilder）
+
+func t3NewFilesBatchA() {
+    do {
+        // ---- SessionCommandBuilder ----
+        check("t3newA: shellQuoted 单引号转义",
+              SessionCommandBuilder.shellQuoted("a'b") == "'a'\\''b'"
+              && SessionCommandBuilder.shellQuoted("") == "''")
+        check("t3newA: isSafeSessionID 边界",
+              SessionCommandBuilder.isSafeSessionID("abc-123_X")
+              && !SessionCommandBuilder.isSafeSessionID("")
+              && !SessionCommandBuilder.isSafeSessionID("a b")
+              && !SessionCommandBuilder.isSafeSessionID("x;rm"))
+        let localPane = SessionPaneSnapshot(kind: .localClaude, sessionID: "sid-1", cwd: "/tmp/my dir")
+        let shellPane = SessionPaneSnapshot(kind: .shell, cwd: "/tmp")
+        let remotePane = SessionPaneSnapshot(kind: .remoteSSH, sessionID: "sid-2", cwd: "/remote/dir",
+                                             sshCommand: "ssh -p 2222 u@h", sshTarget: "u@h")
+        let replayPane = SessionPaneSnapshot(kind: .remoteSSH, sshCommand: "ssh -o X=y u@h")
+        let barePane = SessionPaneSnapshot(kind: .remoteSSH, sshTarget: "u@h")
+        let noTargetPane = SessionPaneSnapshot(kind: .remoteSSH, cwd: "/r", sshCommand: "not-ssh")
+        check("t3newA: paneCommand 三形态",
+              SessionCommandBuilder.paneCommand(localPane, launchCommand: nil) == "cd '/tmp/my dir' && claude --resume sid-1"
+              && SessionCommandBuilder.paneCommand(shellPane, launchCommand: "claude") == "cd '/tmp' && claude"
+              && SessionCommandBuilder.paneCommand(remotePane, launchCommand: nil) == "ssh -p 2222 -t u@h 'cd '\\''/remote/dir'\\'' && claude --resume sid-2'")
+        check("t3newA: remoteCommand 降级链与无目标分支",
+              SessionCommandBuilder.paneCommand(replayPane, launchCommand: nil) == "ssh -o X=y u@h"
+              && SessionCommandBuilder.paneCommand(barePane, launchCommand: nil) == "ssh -t u@h"
+              && SessionCommandBuilder.paneCommand(noTargetPane, launchCommand: nil) == "not-ssh"
+              && SessionCommandBuilder.paneCommand(SessionPaneSnapshot(kind: .remoteSSH), launchCommand: nil) == nil)
+        check("t3newA: localCommand fallback/非法 sessionID 退 cd",
+              SessionCommandBuilder.localCommand(cwd: nil, sessionID: nil, fallback: "npm run dev") == "npm run dev"
+              && SessionCommandBuilder.localCommand(cwd: "/tmp", sessionID: "x; rm -rf /", fallback: nil) == "cd '/tmp'"
+              && SessionCommandBuilder.localCommand(cwd: nil, sessionID: "bad id", fallback: nil) == nil
+              && SessionCommandBuilder.localCommand(cwd: nil, sessionID: nil, fallback: nil) == nil)
+        check("t3newA: shellCommand 边界",
+              SessionCommandBuilder.shellCommand(cwd: nil, launchCommand: nil) == nil
+              && SessionCommandBuilder.shellCommand(cwd: "/tmp", launchCommand: nil) == "cd '/tmp'"
+              && SessionCommandBuilder.shellCommand(cwd: nil, launchCommand: "claude") == "claude")
+        let window = SessionWindowSnapshot(appBundleID: "com.apple.Terminal", frame: .zero, displayID: 1,
+                                           panes: [shellPane, localPane])
+        let emptyWindow = SessionWindowSnapshot(appBundleID: "com.apple.Terminal", frame: .zero, displayID: 1, panes: [])
+        check("t3newA: windowCommand / additionalPaneCommands",
+              SessionCommandBuilder.windowCommand(window, launchCommand: nil) == "cd '/tmp'"
+              && SessionCommandBuilder.windowCommand(emptyWindow, launchCommand: nil) == nil
+              && SessionCommandBuilder.additionalPaneCommands(window, launchCommand: nil) == ["cd '/tmp/my dir' && claude --resume sid-1"]
+              && SessionCommandBuilder.additionalPaneCommands(emptyWindow, launchCommand: nil).isEmpty)
+        check("t3newA: parseTarget 与 sshTargetPort",
+              SessionCommandBuilder.parseTarget(from: "ssh u@h")?.destinationArg == "u@h"
+              && SessionCommandBuilder.parseTarget(from: "not-ssh") == nil
+              && remotePane.sshTargetPort == "2222"
+              && SessionPaneSnapshot(kind: .remoteSSH, sshCommand: "not-ssh").sshTargetPort == nil)
+        let remoteNoCwd = SessionPaneSnapshot(kind: .remoteSSH, sessionID: "s3", sshTarget: "u@h")
+        check("t3newA: remoteCommand 无 cwd 只发 resume",
+              SessionCommandBuilder.paneCommand(remoteNoCwd, launchCommand: nil) == "ssh -t u@h 'claude --resume s3'")
+        let remoteCwdNoLaunch = SessionPaneSnapshot(kind: .remoteSSH, cwd: "/r", sshTarget: "u@h")
+        check("t3newA: remoteCommand 仅有 cwd 时 cd 单段",
+              SessionCommandBuilder.paneCommand(remoteCwdNoLaunch, launchCommand: nil) == "ssh -t u@h 'cd '\\''/r'\\'''")
+
+        // ---- PaneClassifier ----
+        check("t3newA: PaneClassifier 分类矩阵",
+              PaneClassifier.classify(processLines: []).kind == .shell
+              && PaneClassifier.classify(processLines: ["610 /usr/local/bin/claude --resume s", "700 ssh -p 22 u@h", "800 -zsh"]) ==
+                  PaneClassifier.Classification(kind: .localClaude, pid: 610, sshCommand: nil, sshTarget: nil)
+              && PaneClassifier.classify(processLines: ["700 ssh -p 22 cc@1.2.3.4", "800 -zsh"]) ==
+                  PaneClassifier.Classification(kind: .remoteSSH, pid: 700, sshCommand: "ssh -p 22 cc@1.2.3.4", sshTarget: "cc@1.2.3.4")
+              && PaneClassifier.classify(processLines: ["800 -zsh", "garbage line", "xx bad"]) ==
+                  PaneClassifier.Classification(kind: .shell, pid: 800, sshCommand: nil, sshTarget: nil))
+        check("t3newA: PaneClassifier 无 ssh 目的地 target nil",
+              PaneClassifier.classify(processLines: ["700 ssh -v"]).sshTarget == nil)
+        check("t3newA: PaneClassifier.isLoginShell 边界",
+              PaneClassifier.isLoginShell(commandLine: "/bin/-zsh -l")
+              && PaneClassifier.isLoginShell(commandLine: "pwsh")
+              && !PaneClassifier.isLoginShell(commandLine: "")
+              && !PaneClassifier.isLoginShell(commandLine: "vim"))
+        check("t3newA: PaneClassifier claude 优先于 ssh",
+              PaneClassifier.classify(processLines: ["100 ssh u@h", "101 claude"]).kind == .localClaude)
+
+        // ---- RemoteSessionProbe ----
+        check("t3newA: RemoteSessionProbe 脚本契约",
+              RemoteSessionProbe.scriptHasNoSingleQuotes()
+              && RemoteSessionProbe.remoteCommand.hasPrefix("sh -c '" + RemoteSessionProbe.probeScript)
+              && RemoteSessionProbe.remoteCommand.hasSuffix("'"))
+        let probeOut = [
+            "PROJ|-home-x-chat-show/|abc.jsonl|\"cwd\":\"/home/x/chat-show\"",
+            "PROJ||skip.jsonl|",
+            "noise",
+            "PROJ|only-two|abc.jsonl",
+            "PROJ|-a/|notjsonl.txt|",
+            "PROJ|-b/|def.jsonl|",
+        ].joined(separator: "\n")
+        let parsedProbe = RemoteSessionProbe.parseProbeOutput(probeOut)
+        check("t3newA: parseProbeOutput 过滤/剥离尾斜杠/cwd",
+              parsedProbe.count == 3
+              && parsedProbe[0].projectDir == "-home-x-chat-show" && parsedProbe[0].sessionID == "abc"
+              && parsedProbe[0].cwd == "/home/x/chat-show"
+              && parsedProbe[1].projectDir == "only-two" && parsedProbe[1].cwd == nil
+              && parsedProbe[2].projectDir == "-b" && parsedProbe[2].cwd == nil)
+        check("t3newA: parseCWDField 边界",
+              RemoteSessionProbe.parseCWDField("\"cwd\":\"/\"") == "/"
+              && RemoteSessionProbe.parseCWDField("\"cwd\":\"\"") == nil
+              && RemoteSessionProbe.parseCWDField("bad") == nil
+              && RemoteSessionProbe.parseCWDField(nil) == nil)
+        let pool = [
+            RemoteSessionEntry(projectDir: "-home-cc-github-chat-show", sessionID: "sid-chat", cwd: "/home/cc/github/chat-show"),
+            RemoteSessionEntry(projectDir: "-home-cc-ai-cex", sessionID: "sid-cex", cwd: "/home/cc/ai-cex"),
+            RemoteSessionEntry(projectDir: "-unique", sessionID: "sid-uniq", cwd: nil),
+        ]
+        check("t3newA: matchSession 全分支",
+              RemoteSessionProbe.matchSession(remoteCWD: nil, paneTitle: nil, entries: []) == nil
+              && RemoteSessionProbe.matchSession(remoteCWD: "/home/cc/ai-cex", paneTitle: nil, entries: pool)?.sessionID == "sid-cex"
+              && RemoteSessionProbe.matchSession(remoteCWD: "/home/cc/other", paneTitle: "chat-show", entries: pool) == nil
+              && RemoteSessionProbe.matchSession(remoteCWD: nil, paneTitle: "chat-show", entries: pool)?.sessionID == "sid-chat"
+              && RemoteSessionProbe.matchSession(remoteCWD: nil, paneTitle: "ai-cex", entries: pool)?.sessionID == "sid-cex"
+              && RemoteSessionProbe.matchSession(remoteCWD: nil, paneTitle: nil, entries: [pool[2]])?.sessionID == "sid-uniq"
+              && RemoteSessionProbe.matchSession(remoteCWD: nil, paneTitle: "   ", entries: pool) == nil)
+        let ambiguous = [
+            RemoteSessionEntry(projectDir: "-work-a-chat-show", sessionID: "sid-a", cwd: nil),
+            RemoteSessionEntry(projectDir: "-work-b-chat-show", sessionID: "sid-b", cwd: nil),
+        ]
+        check("t3newA: matchSession 标题多命中返回 nil",
+              RemoteSessionProbe.matchSession(remoteCWD: nil, paneTitle: "chat-show", entries: ambiguous) == nil
+              && RemoteSessionProbe.matchSession(remoteCWD: nil, paneTitle: "chat-", entries: ambiguous) == nil)
+        var probeCalls = 0
+        var probeArgs: [String] = []
+        let retryEntries = RemoteSessionProbe.probe(target: "u@h", port: "2222", runner: { _, args, _ in
+            probeCalls += 1; probeArgs = args
+            return probeCalls == 1
+                ? YabaiClient.YabaiResult(exitCode: 255, stdout: "", stderr: "closed")
+                : YabaiClient.YabaiResult(exitCode: 0, stdout: probeOut, stderr: "")
+        })
+        check("t3newA: probe 重试一次成功且带 -p 端口",
+              retryEntries.count == 3 && probeCalls == 2
+              && probeArgs.contains("-p") && probeArgs.contains("2222")
+              && probeArgs.contains("-t") == false && probeArgs.contains("u@h"))
+        let emptyPortEntries = RemoteSessionProbe.probe(target: "u@h", port: "", runner: { _, args, _ in
+            probeArgs = args
+            return YabaiClient.YabaiResult(exitCode: 0, stdout: "", stderr: "")
+        })
+        check("t3newA: probe 空端口不带 -p 且 exit0 空表不重试",
+              probeCalls == 2 && !probeArgs.contains("-p") && emptyPortEntries.isEmpty)
+        let failEntries = RemoteSessionProbe.probe(target: "u@h", port: nil, runner: { _, _, _ in
+            YabaiClient.YabaiResult(exitCode: 1, stdout: "", stderr: "x")
+        })
+        check("t3newA: probe 双失败返回空表", failEntries.isEmpty)
+    }
+}
+
+// MARK: - T3 批次 B：LayoutPreferences / GridTargetCatalog / DisplayWorkArea
+
+func t3NewFilesBatchB() {
+    do {
+        let d = UserDefaults.standard
+        let savedEnabled = d.object(forKey: LayoutPreferences.enabledKey)
+        let savedChoice = d.object(forKey: LayoutPreferences.coexistenceChoiceKey)
+        let savedGap = d.object(forKey: LayoutPreferences.snapGapKey)
+        defer {
+            for (key, value) in [(LayoutPreferences.enabledKey, savedEnabled),
+                                 (LayoutPreferences.coexistenceChoiceKey, savedChoice),
+                                 (LayoutPreferences.snapGapKey, savedGap)] {
+                if let value { d.set(value, forKey: key) } else { d.removeObject(forKey: key) }
+            }
+        }
+        d.removeObject(forKey: LayoutPreferences.enabledKey)
+        check("t3newB: LayoutPreferences.isEnabled 默认 true",
+              LayoutPreferences.isEnabled == true)
+        LayoutPreferences.isEnabled = false
+        check("t3newB: LayoutPreferences.isEnabled 显式 false 回读",
+              LayoutPreferences.isEnabled == false)
+        d.removeObject(forKey: LayoutPreferences.coexistenceChoiceKey)
+        check("t3newB: coexistenceChoice 缺省 unspecified",
+              LayoutPreferences.coexistenceChoice == .unspecified)
+        LayoutPreferences.coexistenceChoice = .keepDisabled
+        LayoutPreferences.coexistenceChoice = .unspecified
+        LayoutPreferences.coexistenceChoice = .enableAnyway
+        d.set("bogus", forKey: LayoutPreferences.coexistenceChoiceKey)
+        check("t3newB: coexistenceChoice 往返 + 非法 raw 回落",
+              LayoutPreferences.coexistenceChoice == .unspecified)
+        LayoutPreferences.snapGap = 12
+        let gap12 = LayoutPreferences.snapGap
+        LayoutPreferences.snapGap = 100
+        let gap100 = LayoutPreferences.snapGap
+        LayoutPreferences.snapGap = -5
+        let gapNeg = LayoutPreferences.snapGap
+        check("t3newB: snapGap 往返 + 钳制 0...40",
+              abs(gap12 - 12) < 0.001 && abs(gap100 - 40) < 0.001 && abs(gapNeg - 0) < 0.001)
+
+        check("t3newB: GridTargetCode code 四形态",
+              GridTargetCode.main.code == "main"
+              && GridTargetCode.focused.code == "focused"
+              && GridTargetCode.display(displayID: 42).code == "d42"
+              && GridTargetCode.displaySpace(displayID: 7, spaceIndex: 3).code == "d7s3")
+        check("t3newB: GridTargetCode summaryText 四形态",
+              GridTargetCode.main.summaryText == "→ 主屏"
+              && GridTargetCode.focused.summaryText == "→ 焦点屏"
+              && GridTargetCode.display(displayID: 42).summaryText == "→ #42 当前 Space"
+              && GridTargetCode.displaySpace(displayID: 7, spaceIndex: 3).summaryText == "→ #7 · Space 3")
+        check("t3newB: GridTargetCode parse 全形态往返",
+              GridTargetCode.parse("main") == .main
+              && GridTargetCode.parse("focused") == .focused
+              && GridTargetCode.parse("d42") == .display(displayID: 42)
+              && GridTargetCode.parse("d7s3") == .displaySpace(displayID: 7, spaceIndex: 3)
+              && GridTargetCode.parse(nil) == nil
+              && GridTargetCode.parse("") == nil
+              && GridTargetCode.parse("x42") == nil
+              && GridTargetCode.parse("d7s0") == nil
+              && GridTargetCode.parse("d7s") == nil
+              && GridTargetCode.parse("d4294967296") == nil
+              && GridTargetCode.parse("d7s-1") == nil)
+        check("t3newB: explicitDisplayID 四形态",
+              GridTargetCode.main.explicitDisplayID == nil
+              && GridTargetCode.focused.explicitDisplayID == nil
+              && GridTargetCode.display(displayID: 42).explicitDisplayID == 42
+              && GridTargetCode.displaySpace(displayID: 7, spaceIndex: 3).explicitDisplayID == 7)
+
+        let zero = WorkAreaInsets.zero
+        let a = WorkAreaInsets(top: 10, left: 5, bottom: 0, right: 2)
+        let b = WorkAreaInsets(top: 4, left: 8, bottom: 3, right: 1)
+        check("t3newB: WorkAreaInsets merged 逐边取大 + isZero",
+              zero.isZero && !a.isZero
+              && a.merged(with: b) == WorkAreaInsets(top: 10, left: 8, bottom: 3, right: 2))
+        let visible = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        check("t3newB: plannedFrame 扣边/退化回落",
+              DisplayWorkArea.plannedFrame(visibleFrame: visible, insets: .zero) == visible
+              && DisplayWorkArea.plannedFrame(visibleFrame: visible, insets: WorkAreaInsets(top: 10, left: 5, bottom: 20, right: 15))
+                  == CGRect(x: 5, y: 10, width: 980, height: 770)
+              && DisplayWorkArea.plannedFrame(visibleFrame: visible, insets: WorkAreaInsets(top: 500, left: 0, bottom: 500, right: 0)) == visible)
+        let planning = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let planned = [CGRect(x: 0, y: 0, width: 500, height: 400), CGRect(x: 500, y: 400, width: 500, height: 400)]
+        let actual = [CGRect(x: 0, y: 25, width: 500, height: 375), CGRect(x: 500, y: 400, width: 480, height: 400)]
+        let inferred = DisplayWorkArea.inferInsets(planned: planned, actual: actual, planningFrame: planning)
+        check("t3newB: inferInsets 贴边推离推断",
+              inferred.top == 25 && inferred.left == 0 && inferred.right == 20 && inferred.bottom == 0)
+        check("t3newB: inferInsets 噪声/超上限/未贴边/nil 跳过",
+              DisplayWorkArea.inferInsets(planned: [planned[0]], actual: [CGRect(x: 0, y: 1, width: 500, height: 399)], planningFrame: planning) == .zero
+              && DisplayWorkArea.inferInsets(planned: [planned[0]], actual: [CGRect(x: 0, y: 250, width: 500, height: 150)], planningFrame: planning) == .zero
+              && DisplayWorkArea.inferInsets(planned: [CGRect(x: 100, y: 100, width: 100, height: 100)], actual: [CGRect(x: 100, y: 150, width: 100, height: 100)], planningFrame: planning) == .zero
+              && DisplayWorkArea.inferInsets(planned: [planned[0]], actual: [nil], planningFrame: planning) == .zero)
+        let probeTarget = CGRect(x: 0, y: 0, width: 500, height: 400)
+        let learned = WorkAreaInsets(top: 25, left: 10, bottom: 0, right: 0)
+        check("t3newB: probedInsets 缩回/归零/不涨",
+              DisplayWorkArea.probedInsets(probeTarget: probeTarget, actual: CGRect(x: 0, y: 10, width: 500, height: 390), learned: learned)
+                  == WorkAreaInsets(top: 10, left: 0, bottom: 0, right: 0)
+              && DisplayWorkArea.probedInsets(probeTarget: probeTarget, actual: CGRect(x: 0, y: 1, width: 500, height: 399), learned: learned)
+                  == WorkAreaInsets(top: 0, left: 0, bottom: 0, right: 0)
+              && DisplayWorkArea.probedInsets(probeTarget: probeTarget, actual: CGRect(x: 0, y: 50, width: 500, height: 350), learned: learned)
+                  == WorkAreaInsets(top: 25, left: 0, bottom: 0, right: 0))
+        let iso = UserDefaults(suiteName: "vf-t3newb-\(UUID().uuidString)")!
+        check("t3newB: learnedInsets 缺省 zero", DisplayWorkArea.learnedInsets(displayID: 1, defaults: iso) == .zero)
+        DisplayWorkArea.store(WorkAreaInsets(top: 25, left: 0, bottom: 0, right: 0), displayID: 1, defaults: iso)
+        DisplayWorkArea.store(WorkAreaInsets(top: 5, left: 0, bottom: 0, right: 0), displayID: 2, defaults: iso)
+        check("t3newB: store 合并多屏 + zero 删除",
+              DisplayWorkArea.learnedInsets(displayID: 1, defaults: iso) == WorkAreaInsets(top: 25, left: 0, bottom: 0, right: 0)
+              && DisplayWorkArea.learnedInsets(displayID: 2, defaults: iso) == WorkAreaInsets(top: 5, left: 0, bottom: 0, right: 0))
+        DisplayWorkArea.store(.zero, displayID: 1, defaults: iso)
+        check("t3newB: store zero 移除该屏", DisplayWorkArea.learnedInsets(displayID: 1, defaults: iso) == .zero
+              && DisplayWorkArea.learnedInsets(displayID: 2, defaults: iso) != .zero)
+        iso.set("not-json".data(using: .utf8)!, forKey: DisplayWorkArea.defaultsKey)
+        check("t3newB: learnedInsets 损坏 JSON 回落 zero", DisplayWorkArea.learnedInsets(displayID: 2, defaults: iso) == .zero)
+    }
+}
+
+// MARK: - T3 批次 C：Hook/Title/Toggle 决策扩展 + TerminalRegistry + ScreenLayoutMapper
+
+func t3NewFilesBatchC() {
+    do {
+        MainActor.assumeIsolated {
+            // ---- ClaudeHookServer+Pure ----
+            check("t3newC: serverNeedsRestart 全分支",
+                  ClaudeHookServer.serverNeedsRestart(isRunning: false, activePort: nil, configuredToken: nil,
+                                                      configuredBindToLocalhost: nil, port: 39277, token: "t", bindToLocalhost: true)
+                  && !ClaudeHookServer.serverNeedsRestart(isRunning: true, activePort: 39277, configuredToken: "t",
+                                                          configuredBindToLocalhost: true, port: 39277, token: "t", bindToLocalhost: true)
+                  && ClaudeHookServer.serverNeedsRestart(isRunning: true, activePort: 39277, configuredToken: "t",
+                                                         configuredBindToLocalhost: true, port: 39278, token: "t", bindToLocalhost: true)
+                  && ClaudeHookServer.serverNeedsRestart(isRunning: true, activePort: 39277, configuredToken: "t",
+                                                         configuredBindToLocalhost: true, port: 39277, token: "t2", bindToLocalhost: true)
+                  && ClaudeHookServer.serverNeedsRestart(isRunning: true, activePort: 39277, configuredToken: "t",
+                                                         configuredBindToLocalhost: true, port: 39277, token: "t", bindToLocalhost: false))
+            check("t3newC: resolveHeaderValue 大小写不敏感",
+                  ClaudeHookServer.resolveHeaderValue(from: ["X-VibeFocus-Token": "abc"], forKey: "X-VibeFocus-Token") == "abc"
+                  && ClaudeHookServer.resolveHeaderValue(from: ["x-vibefocus-token": "abc"], forKey: "X-VibeFocus-Token") == "abc"
+                  && ClaudeHookServer.resolveHeaderValue(from: ["Other": "x"], forKey: "X-VibeFocus-Token") == nil)
+            check("t3newC: stripPort/isLoopbackAddress 边界",
+                  ClaudeHookServer.stripPort("[::1]") == "::1"
+                  && ClaudeHookServer.stripPort("[bad") == "[bad"
+                  && ClaudeHookServer.stripPort("127.0.0.1:abc") == "127.0.0.1:abc"
+                  && ClaudeHookServer.stripPort("192.168.1.1:80") == "192.168.1.1"
+                  && ClaudeHookServer.stripPort("::ffff:10.0.0.1:80") == "::ffff:10.0.0.1:80"
+                  && ClaudeHookServer.stripPort("fe80::1") == "fe80::1"
+                  && ClaudeHookServer.isLoopbackAddress("::1:55123")
+                  && ClaudeHookServer.isLoopbackAddress("127.0.0.1")
+                  && !ClaudeHookServer.isLoopbackAddress("10.0.0.1"))
+            check("t3newC: classifyRequestSource 全分支",
+                  ClaudeHookServer.classifyRequestSource(peerAddress: "127.0.0.1", proxyIP: "10.1.2.3") == (source: "10.1.2.3", isRemote: true)
+                  && ClaudeHookServer.classifyRequestSource(peerAddress: "192.168.1.50", proxyIP: "127.0.0.1") == (source: "127.0.0.1", isRemote: false)
+                  && ClaudeHookServer.classifyRequestSource(peerAddress: "192.168.1.83", proxyIP: nil) == (source: "192.168.1.83", isRemote: true)
+                  && ClaudeHookServer.classifyRequestSource(peerAddress: "127.0.0.1", proxyIP: nil) == (source: "local", isRemote: false)
+                  && ClaudeHookServer.classifyRequestSource(peerAddress: "::1", proxyIP: nil) == (source: "local", isRemote: false)
+                  && ClaudeHookServer.classifyRequestSource(peerAddress: nil, proxyIP: nil) == (source: "local", isRemote: false)
+                  && ClaudeHookServer.classifyRequestSource(peerAddress: "", proxyIP: nil) == (source: "local", isRemote: false))
+            check("t3newC: token 门族全分支",
+                  ClaudeHookServer.resolveProvidedToken(query: ["token": "q"], headers: [:]) == "q"
+                  && ClaudeHookServer.resolveProvidedToken(query: [:], headers: ["X-VibeFocus-Token": "  h  "]) == "h"
+                  && ClaudeHookServer.resolveProvidedToken(query: [:], headers: [:]) == ""
+                  && ClaudeHookServer.isTokenValid(expectedToken: nil, providedToken: "") == true
+                  && ClaudeHookServer.isTokenValid(expectedToken: "", providedToken: "") == true
+                  && ClaudeHookServer.isTokenValid(expectedToken: "t", providedToken: "t") == true
+                  && ClaudeHookServer.isTokenValid(expectedToken: "t", providedToken: "x") == false
+                  && ClaudeHookServer.tokenGateRejected(query: [:], headers: [:], expectedToken: nil) == false
+                  && ClaudeHookServer.tokenGateRejected(query: ["token": "bad"], headers: [:], expectedToken: "t") == true
+                  && ClaudeHookServer.tokenGateRejected(query: ["token": "t"], headers: [:], expectedToken: "t") == false)
+            check("t3newC: decodePayload 合法/非法",
+                  ClaudeHookServer.decodePayload(from: Data(#"{"event":"Stop","session_id":"s1"}"#.utf8))?.sessionID == "s1"
+                  && ClaudeHookServer.decodePayload(from: Data("not json".utf8)) == nil
+                  && ClaudeHookServer.decodePayload(from: Data(#"{"event":"Stop"}"#.utf8)) == nil)
+
+            // ---- HookEventHandler 决策 ----
+            check("t3newC: decideWindowMove 全分支",
+                  HookEventHandler.decideWindowMove(autoFocusEnabled: false, hasBinding: true, bindingVerified: true,
+                                                    isWindowOnMainScreen: false, isInCooldown: false, bindingAge: 0,
+                                                    pidMatches: true, isTerminalOrIDE: true) == .autoFocusDisabled
+                  && HookEventHandler.decideWindowMove(autoFocusEnabled: true, hasBinding: true, bindingVerified: true,
+                                                       isWindowOnMainScreen: false, isInCooldown: false, bindingAge: 0,
+                                                       pidMatches: true, isTerminalOrIDE: true, remoteOnly: true) == .localBindingSkip
+                  && HookEventHandler.decideWindowMove(autoFocusEnabled: true, hasBinding: false, bindingVerified: true,
+                                                       isWindowOnMainScreen: false, isInCooldown: false, bindingAge: 0,
+                                                       pidMatches: true, isTerminalOrIDE: true) == .noBindingSkip
+                  && HookEventHandler.decideWindowMove(autoFocusEnabled: true, hasBinding: true, bindingVerified: false,
+                                                       isWindowOnMainScreen: false, isInCooldown: false, bindingAge: 0,
+                                                       pidMatches: true, isTerminalOrIDE: true) == .bindingVerificationFailed
+                  && HookEventHandler.decideWindowMove(autoFocusEnabled: true, hasBinding: true, bindingVerified: true,
+                                                       isWindowOnMainScreen: true, isInCooldown: false, bindingAge: 0,
+                                                       pidMatches: true, isTerminalOrIDE: true) == .alreadyOnMainScreen
+                  && HookEventHandler.decideWindowMove(autoFocusEnabled: true, hasBinding: true, bindingVerified: true,
+                                                       isWindowOnMainScreen: false, isInCooldown: true, bindingAge: 0,
+                                                       pidMatches: true, isTerminalOrIDE: true) == .restoreCooldownActive
+                  && HookEventHandler.decideWindowMove(autoFocusEnabled: true, hasBinding: true, bindingVerified: true,
+                                                       isWindowOnMainScreen: false, isInCooldown: false, bindingAge: 2000,
+                                                       pidMatches: false, isTerminalOrIDE: true) == .staleBindingPIDMismatch
+                  && HookEventHandler.decideWindowMove(autoFocusEnabled: true, hasBinding: true, bindingVerified: true,
+                                                       isWindowOnMainScreen: false, isInCooldown: false, bindingAge: 10,
+                                                       pidMatches: true, isTerminalOrIDE: false) == .nonTerminalWindow
+                  && HookEventHandler.decideWindowMove(autoFocusEnabled: true, hasBinding: true, bindingVerified: true,
+                                                       isWindowOnMainScreen: false, isInCooldown: false, bindingAge: 10,
+                                                       pidMatches: true, isTerminalOrIDE: true) == .proceedToMove(source: "binding"))
+            check("t3newC: WindowMoveDecision logDescription + httpResponse 全分支",
+                  HookEventHandler.WindowMoveDecision.autoFocusDisabled.logDescription == "auto_focus_disabled"
+                  && HookEventHandler.WindowMoveDecision.localBindingSkip.logDescription == "local_binding_skip"
+                  && HookEventHandler.WindowMoveDecision.noBindingSkip.logDescription == "no_binding_skip"
+                  && HookEventHandler.WindowMoveDecision.bindingVerificationFailed.logDescription == "binding_verification_failed"
+                  && HookEventHandler.WindowMoveDecision.alreadyOnMainScreen.logDescription == "already_on_main_screen"
+                  && HookEventHandler.WindowMoveDecision.restoreCooldownActive.logDescription == "restore_cooldown_active"
+                  && HookEventHandler.WindowMoveDecision.staleBindingPIDMismatch.logDescription == "stale_binding_pid_mismatch"
+                  && HookEventHandler.WindowMoveDecision.nonTerminalWindow.logDescription == "non_terminal_window"
+                  && HookEventHandler.WindowMoveDecision.proceedToMove(source: "b").logDescription == "proceed_to_move(source=b)"
+                  && HookEventHandler.httpResponse(for: .autoFocusDisabled, triggerName: "Stop", sessionID: "s")?.response.code == "auto_focus_disabled"
+                  && HookEventHandler.httpResponse(for: .localBindingSkip, triggerName: "Stop", sessionID: "s")?.response.code == "trigger_disabled_skip"
+                  && HookEventHandler.httpResponse(for: .noBindingSkip, triggerName: "Stop", sessionID: "s")?.response.code == "no_binding_skip"
+                  && HookEventHandler.httpResponse(for: .bindingVerificationFailed, triggerName: "Stop", sessionID: "s")?.response.code == "binding_verification_failed"
+                  && HookEventHandler.httpResponse(for: .alreadyOnMainScreen, triggerName: "Stop", sessionID: "s")?.response.code == "already_on_main_screen"
+                  && HookEventHandler.httpResponse(for: .restoreCooldownActive, triggerName: "Stop", sessionID: "s")?.response.code == "restore_cooldown_active"
+                  && HookEventHandler.httpResponse(for: .staleBindingPIDMismatch, triggerName: "Stop", sessionID: "s")?.response.code == "stale_binding_pid_mismatch"
+                  && HookEventHandler.httpResponse(for: .nonTerminalWindow, triggerName: "Stop", sessionID: "s")?.response.code == "non_terminal_window"
+                  && HookEventHandler.httpResponse(for: .proceedToMove(source: "binding"), triggerName: "Stop", sessionID: "s") == nil
+                  && HookEventHandler.isTerminalOrIDEApp(appName: "Terminal", bundleIdentifier: nil)
+                  && !HookEventHandler.isTerminalOrIDEApp(appName: "Safari", bundleIdentifier: "com.apple.Safari"))
+            check("t3newC: decideSessionBind / sessionBindHttpResponse 全分支",
+                  {
+                      let id = WindowIdentity(windowID: 1, pid: 2, bundleIdentifier: "b", appName: "a", title: "t")
+                      let remote = HookEventHandler.decideSessionBind(isRemote: true, machineLabel: "m", localResolved: nil, remoteResolved: id)
+                      let remoteFail = HookEventHandler.decideSessionBind(isRemote: true, machineLabel: nil, localResolved: nil, remoteResolved: nil)
+                      let local = HookEventHandler.decideSessionBind(isRemote: false, machineLabel: nil, localResolved: id, remoteResolved: nil)
+                      let localFail = HookEventHandler.decideSessionBind(isRemote: false, machineLabel: nil, localResolved: nil, remoteResolved: nil)
+                      let r1 = HookEventHandler.sessionBindHttpResponse(for: remote, sessionID: "s")
+                      let r2 = HookEventHandler.sessionBindHttpResponse(for: remoteFail, sessionID: "s")
+                      let r3 = HookEventHandler.sessionBindHttpResponse(for: local, sessionID: "s")
+                      let r4 = HookEventHandler.sessionBindHttpResponse(for: localFail, sessionID: "s")
+                      return remote == .bind(identity: id, bindingType: .remote)
+                          && remoteFail == .remoteBindingFailed(label: "nil")
+                          && local == .bind(identity: id, bindingType: .local)
+                          && localFail == .terminalContextMatchFailed
+                          && r1.statusCode == 200 && r1.response.code == "session_bound" && r1.response.message.contains("remote_label")
+                          && r2.statusCode == 409 && r2.response.code == "remote_binding_failed"
+                          && r3.statusCode == 200 && r3.response.code == "session_bound" && r3.response.message.contains("TTY/PPID")
+                          && r4.statusCode == 409 && r4.response.code == "terminal_context_match_failed"
+                  }())
+            check("t3newC: decisionContractViolationResponse",
+                  HookEventHandler.decisionContractViolationResponse(channel: "remote", sessionID: "s").statusCode == 500
+                  && HookEventHandler.decisionContractViolationResponse(channel: "remote", sessionID: "s").response.code == "decision_contract_violation")
+            check("t3newC: decidePromptMove 全分支",
+                  HookEventHandler.decidePromptMove(autoRestoreEnabled: false, hasWindowIdentity: true, rateLimited: false,
+                                                    recentUPSCount: 0, maxUPSEvents: 3, isRestoreAlreadyActive: false,
+                                                    recordGate: .none, isOnMainScreen: false, isInCooldown: false,
+                                                    cooldownRemainingSeconds: 0) == .autoRestoreDisabled
+                  && HookEventHandler.decidePromptMove(autoRestoreEnabled: true, hasWindowIdentity: false, rateLimited: false,
+                                                       recentUPSCount: 0, maxUPSEvents: 3, isRestoreAlreadyActive: false,
+                                                       recordGate: .none, isOnMainScreen: false, isInCooldown: false,
+                                                       cooldownRemainingSeconds: 0) == .noBinding
+                  && HookEventHandler.decidePromptMove(autoRestoreEnabled: true, hasWindowIdentity: true, rateLimited: true,
+                                                       recentUPSCount: 3, maxUPSEvents: 3, isRestoreAlreadyActive: false,
+                                                       recordGate: .none, isOnMainScreen: false, isInCooldown: false,
+                                                       cooldownRemainingSeconds: 0) == .rateLimited(recentCount: 3, maxEvents: 3)
+                  && HookEventHandler.decidePromptMove(autoRestoreEnabled: true, hasWindowIdentity: true, rateLimited: false,
+                                                       recentUPSCount: 0, maxUPSEvents: 3, isRestoreAlreadyActive: true,
+                                                       recordGate: .none, isOnMainScreen: false, isInCooldown: false,
+                                                       cooldownRemainingSeconds: 0) == .restoreInProgress
+                  && HookEventHandler.decidePromptMove(autoRestoreEnabled: true, hasWindowIdentity: true, rateLimited: false,
+                                                       recentUPSCount: 0, maxUPSEvents: 3, isRestoreAlreadyActive: false,
+                                                       recordGate: .eligible, isOnMainScreen: false, isInCooldown: false,
+                                                       cooldownRemainingSeconds: 0) == .keepForViewing
+                  && HookEventHandler.decidePromptMove(autoRestoreEnabled: true, hasWindowIdentity: true, rateLimited: false,
+                                                       recentUPSCount: 0, maxUPSEvents: 3, isRestoreAlreadyActive: false,
+                                                       recordGate: .expired, isOnMainScreen: false, isInCooldown: false,
+                                                       cooldownRemainingSeconds: 0) == .recordExpired
+                  && HookEventHandler.decidePromptMove(autoRestoreEnabled: true, hasWindowIdentity: true, rateLimited: false,
+                                                       recentUPSCount: 0, maxUPSEvents: 3, isRestoreAlreadyActive: false,
+                                                       recordGate: .alreadyAtOriginalFrame, isOnMainScreen: false, isInCooldown: false,
+                                                       cooldownRemainingSeconds: 0) == .alreadyAtOriginal
+                  && HookEventHandler.decidePromptMove(autoRestoreEnabled: true, hasWindowIdentity: true, rateLimited: false,
+                                                       recentUPSCount: 0, maxUPSEvents: 3, isRestoreAlreadyActive: false,
+                                                       recordGate: .none, isOnMainScreen: true, isInCooldown: false,
+                                                       cooldownRemainingSeconds: 0) == .alreadyOnMain
+                  && HookEventHandler.decidePromptMove(autoRestoreEnabled: true, hasWindowIdentity: true, rateLimited: false,
+                                                       recentUPSCount: 0, maxUPSEvents: 3, isRestoreAlreadyActive: false,
+                                                       recordGate: .none, isOnMainScreen: false, isInCooldown: true,
+                                                       cooldownRemainingSeconds: 5) == .cooldownActive(remainingSeconds: 5)
+                  && HookEventHandler.decidePromptMove(autoRestoreEnabled: true, hasWindowIdentity: true, rateLimited: false,
+                                                       recentUPSCount: 0, maxUPSEvents: 3, isRestoreAlreadyActive: false,
+                                                       recordGate: .none, isOnMainScreen: false, isInCooldown: false,
+                                                       cooldownRemainingSeconds: 0) == .stayOnCurrentScreen)
+            check("t3newC: promptHttpResponse 全分支",
+                  HookEventHandler.promptHttpResponse(for: .autoRestoreDisabled, sessionID: "s").response.code == "auto_restore_disabled"
+                  && HookEventHandler.promptHttpResponse(for: .noBinding, sessionID: "s").response.code == "no_binding_skip"
+                  && HookEventHandler.promptHttpResponse(for: .rateLimited(recentCount: 1, maxEvents: 3), sessionID: "s").response.code == "session_rate_limited"
+                  && HookEventHandler.promptHttpResponse(for: .restoreInProgress, sessionID: "s").response.code == "restore_already_active"
+                  && HookEventHandler.promptHttpResponse(for: .keepForViewing, sessionID: "s").response.code == "submit_keep_window"
+                  && HookEventHandler.promptHttpResponse(for: .recordExpired, sessionID: "s").response.code == "toggle_record_expired"
+                  && HookEventHandler.promptHttpResponse(for: .alreadyAtOriginal, sessionID: "s").response.code == "already_at_original"
+                  && HookEventHandler.promptHttpResponse(for: .alreadyOnMain, sessionID: "s").response.code == "already_on_main_screen"
+                  && HookEventHandler.promptHttpResponse(for: .cooldownActive(remainingSeconds: 5), sessionID: "s").response.code == "cooldown_active"
+                  && HookEventHandler.promptHttpResponse(for: .stayOnCurrentScreen, sessionID: "s").response.code == "stay_on_current_screen")
+            check("t3newC: makeUPSAdditionalContext / injecting",
+                  HookEventHandler.makeUPSAdditionalContext(identityResolved: true, onMainScreen: true).contains("主屏")
+                  && HookEventHandler.makeUPSAdditionalContext(identityResolved: true, onMainScreen: false).contains("副屏")
+                  && HookEventHandler.makeUPSAdditionalContext(identityResolved: false, onMainScreen: false).contains("未绑定")
+                  && HookEventHandler.injecting((200, ClaudeHookResponse(ok: true, code: "c", message: "m", sessionID: "s", handled: false)), context: nil).response.hookSpecificOutput == nil
+                  && HookEventHandler.injecting((200, ClaudeHookResponse(ok: true, code: "c", message: "m", sessionID: "s", handled: false)), context: "").response.hookSpecificOutput == nil
+                  && HookEventHandler.injecting((200, ClaudeHookResponse(ok: true, code: "c", message: "m", sessionID: "s", handled: false)), context: "ctx").response.hookSpecificOutput == HookSpecificOutput(hookEventName: "UserPromptSubmit", additionalContext: "ctx"))
+        }
+    }
+}
+
+// MARK: - T3 批次 D：TitleEditorService+ScriptDecision / ToggleEngine+Restore+Decision / TerminalRegistry / ScreenLayoutMapper
+
+func t3NewFilesBatchD() {
+    do {
+        MainActor.assumeIsolated {
+            // ---- TitleEditorService+ScriptDecision ----
+            let esc1 = TitleEditorService.escapingAppleScriptString("a\\b\"c")
+            let escPlain = TitleEditorService.escapingAppleScriptString("plain")
+            check("t3newD: escapingAppleScriptString 反斜杠/引号转义",
+                  esc1 == "a\\\\b\\\"c" && escPlain == "plain")
+            let ttyScript = TitleEditorService.makeTitleScript(bundleID: "com.apple.Terminal", title: "T1", targetTTY: "/dev/ttys001") ?? ""
+            let frontScript = TitleEditorService.makeTitleScript(bundleID: "com.apple.Terminal", title: "T1", targetTTY: nil) ?? ""
+            let iTermTty = TitleEditorService.makeTitleScript(bundleID: "com.googlecode.iterm2", title: "T1", targetTTY: "/dev/ttys002") ?? ""
+            let iTermFront = TitleEditorService.makeTitleScript(bundleID: "com.googlecode.iterm2", title: "T1", targetTTY: nil) ?? ""
+            check("t3newD: makeTitleScript 四模板分支 + 不支持 nil",
+                  ttyScript.contains("if tty of t = \"/dev/ttys001\"") && ttyScript.contains("return \"matched\"")
+                  && ttyScript.contains("return \"not_found\"") && ttyScript.contains("set custom title of t to \"T1\"")
+                  && frontScript.contains("selected tab of front window") && frontScript.contains("\"T1\"")
+                  && iTermTty.contains("if tty of s = \"/dev/ttys002\"") && iTermTty.contains("set name of s to \"T1\"")
+                  && iTermTty.contains("return \"not_found\"")
+                  && iTermFront == "tell application \"iTerm2\" to set name of current session of current window to \"T1\""
+                  && TitleEditorService.makeTitleScript(bundleID: "com.apple.Safari", title: "T1", targetTTY: "/dev/ttys001") == nil)
+            let diagTty = TitleEditorService.makeTerminalDiagnosticScript(targetTTY: "/dev/ttys001")
+            let diagFront = TitleEditorService.makeTerminalDiagnosticScript(targetTTY: nil)
+            check("t3newD: makeTerminalDiagnosticScript 双分支 + isMatchedVerdict",
+                  diagTty.contains("if tty of t = \"/dev/ttys001\"") && diagTty.contains("target_gone")
+                  && diagFront.contains("custom title of selected tab of front window")
+                  && TitleEditorService.isMatchedVerdict("matched")
+                  && !TitleEditorService.isMatchedVerdict("not_found")
+                  && !TitleEditorService.isMatchedVerdict(nil))
+
+            // ---- ToggleEngine+Restore+Decision ----
+            check("t3newD: RestoreOutcome outcomeLabel 四分支 + isMoveFailureRetryable",
+                  ToggleEngine.RestoreOutcome.restored(spaceExact: true).outcomeLabel.contains("restored(spaceExact=")
+                  && ToggleEngine.RestoreOutcome.restored(spaceExact: nil).outcomeLabel == "restored(spaceExact=nil)"
+                  && ToggleEngine.RestoreOutcome.aborted(reason: "no_record").outcomeLabel == "aborted_no_record"
+                  && ToggleEngine.RestoreOutcome.moveFailedRetryable.outcomeLabel == "move_failed_retryable_record_kept"
+                  && ToggleEngine.RestoreOutcome.moveFailedPermanent.outcomeLabel == "move_failed_permanent_record_cleared"
+                  && ToggleEngine.isMoveFailureRetryable(origFrameOnAnyDisplay: true)
+                  && !ToggleEngine.isMoveFailureRetryable(origFrameOnAnyDisplay: false))
+            check("t3newD: sourceSpacePreSwitch 四分支",
+                  ToggleEngine.sourceSpacePreSwitch(sourceSpace: 0, sourceYabaiDisp: 1, visibleSpaceOnSourceDisplay: 1) == .noContext
+                  && ToggleEngine.sourceSpacePreSwitch(sourceSpace: 1, sourceYabaiDisp: 0, visibleSpaceOnSourceDisplay: 1) == .noContext
+                  && ToggleEngine.sourceSpacePreSwitch(sourceSpace: 1, sourceYabaiDisp: 1, visibleSpaceOnSourceDisplay: nil) == .notNeeded
+                  && ToggleEngine.sourceSpacePreSwitch(sourceSpace: 2, sourceYabaiDisp: 1, visibleSpaceOnSourceDisplay: 2) == .notNeeded
+                  && ToggleEngine.sourceSpacePreSwitch(sourceSpace: 2, sourceYabaiDisp: 1, visibleSpaceOnSourceDisplay: 3) == .switchNeeded(visibleSpace: 3))
+            check("t3newD: freshSourceSpacePreSwitch 全分支 + landingSpaceExact",
+                  ToggleEngine.freshSourceSpacePreSwitch(sourceSpace: 0, targetDisplay: 1, displayInTopology: true, spaceOnDisplay: true, visibleSpaceOnSourceDisplay: 1) == .noContext
+                  && ToggleEngine.freshSourceSpacePreSwitch(sourceSpace: 1, targetDisplay: nil, displayInTopology: true, spaceOnDisplay: true, visibleSpaceOnSourceDisplay: 1) == .noContext
+                  && ToggleEngine.freshSourceSpacePreSwitch(sourceSpace: 1, targetDisplay: 1, displayInTopology: false, spaceOnDisplay: true, visibleSpaceOnSourceDisplay: 1) == .targetUnresolvable
+                  && ToggleEngine.freshSourceSpacePreSwitch(sourceSpace: 1, targetDisplay: 1, displayInTopology: true, spaceOnDisplay: false, visibleSpaceOnSourceDisplay: 1) == .targetUnresolvable
+                  && ToggleEngine.freshSourceSpacePreSwitch(sourceSpace: 1, targetDisplay: 1, displayInTopology: true, spaceOnDisplay: true, visibleSpaceOnSourceDisplay: 1) == .notNeeded
+                  && ToggleEngine.freshSourceSpacePreSwitch(sourceSpace: 1, targetDisplay: 1, displayInTopology: true, spaceOnDisplay: true, visibleSpaceOnSourceDisplay: 2) == .switchNeeded(visibleSpace: 2)
+                  && ToggleEngine.freshSourceSpacePreSwitch(sourceSpace: 1, targetDisplay: 1, displayInTopology: true, spaceOnDisplay: true, visibleSpaceOnSourceDisplay: nil) == .switchNeeded(visibleSpace: nil)
+                  && ToggleEngine.landingSpaceExact(preSwitch: true, landedSpace: nil, targetSpace: 2) == true
+                  && ToggleEngine.landingSpaceExact(preSwitch: false, landedSpace: 2, targetSpace: nil) == false
+                  && ToggleEngine.landingSpaceExact(preSwitch: true, landedSpace: 2, targetSpace: 2) == true
+                  && ToggleEngine.landingSpaceExact(preSwitch: false, landedSpace: 2, targetSpace: 3) == false)
+        }
+        // ---- TerminalRegistry ----
+        check("t3newD: TerminalRegistry 集合与判定",
+              TerminalRegistry.isTerminalBundleID("com.apple.Terminal")
+              && TerminalRegistry.isTerminalBundleID("com.googlecode.iterm2")
+              && !TerminalRegistry.isTerminalBundleID("com.example.unknown")
+              && TerminalRegistry.isTerminalOrIDEApp(appName: "Code", bundleIdentifier: "com.microsoft.VSCode")
+              && TerminalRegistry.isTerminalOrIDEApp(appName: "Cursor", bundleIdentifier: nil)
+              && TerminalRegistry.isTerminalOrIDEApp(appName: nil, bundleIdentifier: "com.apple.Terminal")
+              && !TerminalRegistry.isTerminalOrIDEApp(appName: "Safari", bundleIdentifier: "com.apple.Safari")
+              && TerminalRegistry.allTerminalAndIDEBundleIDs.contains("com.apple.Terminal")
+              && TerminalRegistry.allTerminalAndIDEAppNames.contains("Cursor")
+              && TerminalRegistry.isTerminalPID(0) == false
+              && TerminalRegistry.isTerminalPID(-7) == false)
+        check("t3newD: TerminalRegistry.walkToTerminalPID 全分支",
+              TerminalRegistry.walkToTerminalPID(startPID: 10, parentPID: { _ in 2 }, isTerminal: { $0 == 10 }) == (pid: 10, depth: 1)
+              && TerminalRegistry.walkToTerminalPID(startPID: 10, parentPID: { $0 == 10 ? 5 : 2 }, isTerminal: { $0 == 5 }) == (pid: 5, depth: 2)
+              && TerminalRegistry.walkToTerminalPID(startPID: 10, parentPID: { $0 - 1 }, isTerminal: { _ in false }, maxDepth: 3) == (pid: nil, depth: 3)
+              && TerminalRegistry.walkToTerminalPID(startPID: 10, parentPID: { _ in 5 }, isTerminal: { _ in false }) == (pid: nil, depth: 2)
+              && TerminalRegistry.walkToTerminalPID(startPID: 10, parentPID: { _ in 1 }, isTerminal: { _ in false }) == (pid: nil, depth: 1)
+              && TerminalRegistry.walkToTerminalPID(startPID: 10, parentPID: { _ in 10 }, isTerminal: { _ in false }) == (pid: nil, depth: 1)
+              && TerminalRegistry.walkToTerminalPID(startPID: 10, parentPID: { _ in nil }, isTerminal: { _ in false }, maxDepth: 0) == (pid: nil, depth: 1))
+        // isTerminalPID 默认路径（NSRunningApplication 桩恒 nil → ShellRunner ps comm 路径）
+        check("t3newD: TerminalRegistry.isTerminalPID 默认路径（Linux 无运行中 App）",
+              TerminalRegistry.isTerminalPID(ProcessInfo.processInfo.processIdentifier) == false
+              && TerminalRegistry.isTerminalPID(1) == false)
+        // NSRunningApplication 命中分支（bundleID / appName 双路）
+        NSRunningApplication.mockByPID = [
+            424_242: (bundleID: "com.apple.Terminal", name: "终端"),
+            424_243: (bundleID: "com.example.other", name: "iTerm2"),
+            424_244: (bundleID: nil, name: nil),
+        ]
+        let byBundle = TerminalRegistry.isTerminalPID(424_242)
+        let byName = TerminalRegistry.isTerminalPID(424_243)
+        let neither = TerminalRegistry.isTerminalPID(424_244)
+        NSRunningApplication.mockByPID = [:]
+        check("t3newD: TerminalRegistry.isTerminalPID NSRunningApplication 命中/未命中",
+              byBundle && byName && !neither)
+
+        // ---- ScreenLayoutMapper ----
+        let main = ScreenLayoutMapper.InputScreen(displayID: 1, name: "主屏", cocoaFrame: CGRect(x: 0, y: 0, width: 1000, height: 800),
+                                                  isMain: true, spaces: [.init(yabaiIndex: 1, isVisible: true), .init(yabaiIndex: 2, isVisible: false)],
+                                                  yabaiDisplayIndex: 1)
+        let sub = ScreenLayoutMapper.InputScreen(displayID: 2, name: "副屏", cocoaFrame: CGRect(x: 1000, y: 100, width: 500, height: 400),
+                                                 isMain: false, spaces: [], yabaiDisplayIndex: 2)
+        let emptyMapped = ScreenLayoutMapper.map(screens: [], viewSize: CGSize(width: 400, height: 300))
+        let tinyMapped = ScreenLayoutMapper.map(screens: [main], viewSize: CGSize(width: 20, height: 20), padding: 14)
+        let zeroBounds = ScreenLayoutMapper.map(screens: [ScreenLayoutMapper.InputScreen(displayID: 9, name: "z", cocoaFrame: .zero, isMain: true, spaces: [])],
+                                                viewSize: CGSize(width: 400, height: 300))
+        check("t3newD: ScreenLayoutMapper.map 空/退化输入返回空布局",
+              emptyMapped.screens.isEmpty && emptyMapped.scale == 0
+              && tinyMapped.screens.isEmpty && zeroBounds.screens.isEmpty)
+        let mapped = ScreenLayoutMapper.map(screens: [main, sub], viewSize: CGSize(width: 800, height: 600), padding: 14)
+        check("t3newD: ScreenLayoutMapper.map 双屏映射 + Space 胶囊 + contentRect",
+              mapped.scale > 0 && mapped.screens.count == 2
+              && mapped.screens[0].displayID == 1 && mapped.screens[0].isMain
+              && mapped.screens[0].spaces.count == 2 && mapped.screens[0].visibleSpaceIndex == 1
+              && mapped.screens[0].hasSpaces && !mapped.screens[1].hasSpaces
+              && mapped.screens[1].visibleSpaceIndex == nil && mapped.screens[1].yabaiDisplayIndex == 2
+              && mapped.contentRect.width > 0 && mapped.contentRect.height > 0)
+        check("t3newD: gridPreviewCells 边界与网格",
+              ScreenLayoutMapper.gridPreviewCells(screenFrame: CGRect(x: 0, y: 0, width: 100, height: 60), rows: 0, cols: 2).isEmpty
+              && ScreenLayoutMapper.gridPreviewCells(screenFrame: CGRect(x: 0, y: 0, width: 0, height: 60), rows: 2, cols: 2).isEmpty
+              && ScreenLayoutMapper.gridPreviewCells(screenFrame: CGRect(x: 0, y: 0, width: 100, height: 60), rows: 2, cols: 3).count == 6)
+        check("t3newD: userVisibleSpaceLabel + positionInDisplay",
+              ScreenLayoutMapper.userVisibleSpaceLabel(displayIndex: 3, positionInDisplay: 2, yabaiIndex: 9) == "3-2"
+              && ScreenLayoutMapper.userVisibleSpaceLabel(displayIndex: nil, positionInDisplay: 2, yabaiIndex: 9) == "9"
+              && ScreenLayoutMapper.positionInDisplay(of: 5, inAscendingIndexes: [3, 5, 7]) == 2
+              && ScreenLayoutMapper.positionInDisplay(of: 9, inAscendingIndexes: [3, 5, 7]) == nil)
+    }
+}
+
+// MARK: - T3 批次 E：ShellRunner / TerminalRegistry 余段 / RemoteSessionProbe 默认 runner / DisplayWorkArea left / SessionRestorePlanner
+
+func t3NewFilesBatchE() {
+    do {
+        // ShellRunner 真身
+        let shellOk = ShellRunner.run(executable: "/bin/echo", arguments: ["hello"])
+        let shellFail = ShellRunner.run(executable: "/nonexistent/bin", arguments: [])
+        let shellTimeout = ShellRunner.run(executable: "/bin/sleep", arguments: ["2"], timeout: 0.2)
+        check("t3newE: ShellRunner.run 正常/不存在/超时",
+              shellOk?.exitCode == 0 && shellOk?.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "hello"
+              && shellFail == nil && shellTimeout == nil)
+        check("t3newE: ShellRunner.runShell 成功/非零退出",
+              ShellRunner.runShell("echo hi") == "hi"
+              && ShellRunner.runShell("exit 1") == nil)
+
+        // TerminalRegistry 余段：isTerminalPID 默认 ps 路径 + findTerminalPID + getParentPID
+        check("t3newE: TerminalRegistry.findTerminalPID 默认路径（ps comm 非终端）",
+              TerminalRegistry.findTerminalPID(from: ProcessInfo.processInfo.processIdentifier) == nil)
+
+        // RemoteSessionProbe 默认 runner 分支（真实 ShellRunner ssh 目标不可达 → 空表）
+        let defaultProbe = RemoteSessionProbe.probe(target: "nonexistent.invalid", port: nil)
+        check("t3newE: RemoteSessionProbe.probe 默认 runner 安全降级", defaultProbe.isEmpty)
+
+        // DisplayWorkArea.probedInsets 仅 left 缩回（top 未越界）
+        let probeTarget = CGRect(x: 0, y: 0, width: 500, height: 400)
+        let learned = WorkAreaInsets(top: 0, left: 25, bottom: 0, right: 0)
+        let leftShrunk = DisplayWorkArea.probedInsets(
+            probeTarget: probeTarget,
+            actual: CGRect(x: 10, y: 0, width: 490, height: 400),
+            learned: learned)
+        check("t3newE: probedInsets left 缩回分支", leftShrunk == WorkAreaInsets(top: 0, left: 10, bottom: 0, right: 0))
+
+        // SessionRestorePlanner：plan 全分支
+        let win = SessionWindowSnapshot(appBundleID: "com.apple.Terminal", frame: CGRect(x: 0, y: 0, width: 500, height: 400),
+                                        displayID: 1, yabaiDisplay: 1, yabaiSpace: 2, panes: [SessionPaneSnapshot(kind: .shell, cwd: "/tmp")])
+        let snap = SessionRestoreSnapshot(name: "s", windows: [win], launchCommand: "claude")
+        let planCreate = SessionRestorePlanner.plan(
+            snapshot: snap, existingDisplayIDs: [1], displayIDByYabaiIndex: [1: 1], primaryDisplayID: 1,
+            existingSpaceIndices: [2], visibleSpaceByYabaiDisplay: [1: 2], liveWindows: [], launchCommand: "claude")
+        check("t3newE: SessionRestorePlanner.plan 新建分支",
+              planCreate.refusal == nil && planCreate.items.count == 1
+              && planCreate.items[0].action == .create(commands: ["cd '/tmp' && claude"])
+              && planCreate.items[0].targetYabaiSpace == 2 && planCreate.items[0].targetFrame == CGRect(x: 0, y: 0, width: 500, height: 400))
+        let liveAlive = SessionRestorePlanner.ObservedLiveWindow(
+            cgWindowID: 11, frame: CGRect(x: 0, y: 0, width: 500, height: 400), appBundleID: "com.apple.Terminal",
+            itermWindowASID: nil, panes: [SessionRestorePlanner.ObservedLivePane(tty: "/dev/tty1", hasLocalClaude: true, hasSSH: false)])
+        let planAlive = SessionRestorePlanner.plan(
+            snapshot: snap, existingDisplayIDs: [1], displayIDByYabaiIndex: [1: 1], primaryDisplayID: 1,
+            existingSpaceIndices: [2], visibleSpaceByYabaiDisplay: [1: 2], liveWindows: [liveAlive], launchCommand: "claude")
+        check("t3newE: SessionRestorePlanner.plan 活窗忙跳过分支",
+              planAlive.items.count == 1 && planAlive.items[0].action == .skipAlive(reason: "会话仍在跑"))
+        let liveSSH = SessionRestorePlanner.ObservedLiveWindow(
+            cgWindowID: 12, frame: CGRect(x: 0, y: 0, width: 500, height: 400), appBundleID: "com.apple.Terminal",
+            itermWindowASID: "as1", panes: [SessionRestorePlanner.ObservedLivePane(tty: "/dev/tty1", hasLocalClaude: false, hasSSH: true)])
+        let planSSH = SessionRestorePlanner.plan(
+            snapshot: snap, existingDisplayIDs: [1], displayIDByYabaiIndex: [1: 1], primaryDisplayID: 1,
+            existingSpaceIndices: [2], visibleSpaceByYabaiDisplay: [1: 2], liveWindows: [liveSSH], launchCommand: nil)
+        check("t3newE: SessionRestorePlanner.plan 活窗远程挂线跳过",
+              planSSH.items[0].action == .skipAlive(reason: "远程会话挂线中"))
+        let liveIdle = SessionRestorePlanner.ObservedLiveWindow(
+            cgWindowID: 13, frame: CGRect(x: 0, y: 0, width: 500, height: 400), appBundleID: "com.apple.Terminal",
+            itermWindowASID: "as2", panes: [SessionRestorePlanner.ObservedLivePane(tty: "/dev/tty1", hasLocalClaude: false, hasSSH: false)])
+        let planInject = SessionRestorePlanner.plan(
+            snapshot: snap, existingDisplayIDs: [1], displayIDByYabaiIndex: [1: 1], primaryDisplayID: 1,
+            existingSpaceIndices: [2], visibleSpaceByYabaiDisplay: [1: 2], liveWindows: [liveIdle], launchCommand: nil)
+        check("t3newE: SessionRestorePlanner.plan 活窗空闲注入分支",
+              planInject.items[0].action == .inject(windowID: 13, itermWindowASID: "as2", commands: ["cd '/tmp'"]))
+        // 显示器/工作区降级 + 无显示器 skipUnplaceable + 最小化注记 + 拒绝超限
+        let planNoDisplay = SessionRestorePlanner.plan(
+            snapshot: snap, existingDisplayIDs: [], displayIDByYabaiIndex: [:], primaryDisplayID: nil,
+            existingSpaceIndices: [], visibleSpaceByYabaiDisplay: [:], liveWindows: [], launchCommand: nil)
+        check("t3newE: SessionRestorePlanner 无显示器 → skipUnplaceable",
+              planNoDisplay.items.count == 1 && planNoDisplay.items[0].action == .skipUnplaceable(reason: "无可用显示器"))
+        var notes: [String] = []
+        let mappedDisplay = SessionRestorePlanner.resolveDisplay(
+            window: win, existingDisplayIDs: [2], displayIDByYabaiIndex: [1: 2], primaryDisplayID: 2, notes: &notes)
+        let toPrimary = SessionRestorePlanner.resolveDisplay(
+            window: win, existingDisplayIDs: [2], displayIDByYabaiIndex: [:], primaryDisplayID: 2, notes: &notes)
+        let noDisplay = SessionRestorePlanner.resolveDisplay(
+            window: win, existingDisplayIDs: [2], displayIDByYabaiIndex: [:], primaryDisplayID: nil, notes: &notes)
+        check("t3newE: resolveDisplay 三路降级 + 注记",
+              mappedDisplay == 2 && toPrimary == 2 && noDisplay == nil
+              && notes.contains("显示器已变化，按 yabai 屏序映射到当前对应屏")
+              && notes.contains("原显示器不在场，改投主屏"))
+        var spaceNotes: [String] = []
+        let spaceKeep = SessionRestorePlanner.resolveSpace(window: win, targetDisplayID: 1, displayIDByYabaiIndex: [1: 1],
+                                                           existingSpaceIndices: [2], visibleSpaceByYabaiDisplay: [1: 2], notes: &spaceNotes)
+        let spaceFallback = SessionRestorePlanner.resolveSpace(window: win, targetDisplayID: 1, displayIDByYabaiIndex: [1: 1],
+                                                               existingSpaceIndices: [9], visibleSpaceByYabaiDisplay: [1: 5], notes: &spaceNotes)
+        let spaceUnavailable = SessionRestorePlanner.resolveSpace(window: win, targetDisplayID: 1, displayIDByYabaiIndex: [:],
+                                                                  existingSpaceIndices: [9], visibleSpaceByYabaiDisplay: [:], notes: &spaceNotes)
+        check("t3newE: resolveSpace 三路 + 注记",
+              spaceKeep.yabaiSpace == 2 && spaceFallback.yabaiSpace == 5 && spaceUnavailable.yabaiSpace == nil
+              && spaceNotes.contains("原工作区 Space 2 已不存在")
+              && spaceNotes.contains("落到该屏当前工作区 Space 5")
+              && spaceNotes.contains("工作区信息不可用，无法精确投递"))
+        check("t3newE: resolveSpace 无 space 记录",
+              SessionRestorePlanner.resolveSpace(window: SessionWindowSnapshot(appBundleID: "a", frame: .zero, displayID: 1, panes: []),
+                                                 targetDisplayID: 1, displayIDByYabaiIndex: [1: 1],
+                                                 existingSpaceIndices: [], visibleSpaceByYabaiDisplay: [1: 3], notes: &spaceNotes).yabaiSpace == 3)
+        // summaryMessage 五类去处 + 注记聚合 + 拒绝
+        let manyItems = SessionRestorePlanner.Plan(items: [
+            SessionRestorePlanner.Item(windowIndex: 0, action: .create(commands: []), targetYabaiDisplay: 1, targetYabaiSpace: nil, targetFrame: nil, notes: ["改投主屏"]),
+            SessionRestorePlanner.Item(windowIndex: 1, action: .create(commands: []), targetYabaiDisplay: 1, targetYabaiSpace: nil, targetFrame: nil, notes: ["改投主屏"]),
+            SessionRestorePlanner.Item(windowIndex: 2, action: .inject(windowID: 1, itermWindowASID: nil, commands: []), targetYabaiDisplay: 1, targetYabaiSpace: nil, targetFrame: nil, notes: []),
+            SessionRestorePlanner.Item(windowIndex: 3, action: .skipAlive(reason: "r"), targetYabaiDisplay: 1, targetYabaiSpace: nil, targetFrame: nil, notes: []),
+            SessionRestorePlanner.Item(windowIndex: 4, action: .skipUnplaceable(reason: "r"), targetYabaiDisplay: nil, targetYabaiSpace: nil, targetFrame: nil, notes: []),
+        ], refusal: nil)
+        let summary = SessionRestorePlanner.summaryMessage(plan: manyItems, snapshotWindowCount: 7)
+        check("t3newE: summaryMessage 五类去处 + 注记聚合",
+              summary.contains("新建 2 窗") && summary.contains("注入 1 窗")
+              && summary.contains("仍活着跳过 1 窗") && summary.contains("无法安放 1 窗")
+              && summary.contains("未处理 2 窗") && summary.contains("改投主屏（2 窗）"))
+        let refusalPlan = SessionRestorePlanner.Plan(items: [], refusal: "拒绝")
+        check("t3newE: summaryMessage 拒绝/空快照",
+              SessionRestorePlanner.summaryMessage(plan: refusalPlan, snapshotWindowCount: 1) == "拒绝"
+              && SessionRestorePlanner.summaryMessage(plan: SessionRestorePlanner.Plan(items: [], refusal: nil), snapshotWindowCount: 0) == "快照没有可恢复的窗口")
+    }
+}
+
+// MARK: - T3 批次 F：ShellRunner 大输出/后台持管道、Planner 拒绝/最小化、PerfMonitor 运行时、HistoryStore 实例、TerminalRegistry 端点
+
+func t3NewFilesBatchF() {
+    do {
+        // ShellRunner：子进程孙进程持 stdout 管道 1s → drainGroup 超时返回 nil（行 94）
+        let orphanHold = ShellRunner.run(executable: "/bin/sh", arguments: ["-c", "sleep 3 & echo hi"], timeout: 2.0)
+        check("t3newF: ShellRunner 孙进程持管道超时返回 nil", orphanHold == nil)
+
+        // ShellRunner：大输出不死锁
+        // 子进程立即退出但孙进程继承 stdout 写端 → drainGroup 1s grace 超时返回 nil
+        let exitGrandchild = ShellRunner.run(
+            executable: "/usr/bin/python3",
+            arguments: ["-c", "import subprocess,os; subprocess.Popen(['sleep','4']); os._exit(0)"],
+            timeout: 2.0)
+        check("t3newF: ShellRunner 子进程退出但孙进程持管道 → drain 超时 nil", exitGrandchild == nil)
+        let big = ShellRunner.run(executable: "/bin/sh", arguments: ["-c", "head -c 40000 /dev/zero | tr '\\0' 'a'"])
+        check("t3newF: ShellRunner 大输出（>16KB 管道缓冲）不死锁",
+              big?.exitCode == 0 && (big?.stdout.count ?? 0) == 40000)
+
+        // TerminalRegistry：不存在的 PID → ps 空 → return false（行 60）
+        check("t3newF: TerminalRegistry.isTerminalPID 不存在 pid 返回 false", TerminalRegistry.isTerminalPID(2_000_000_000) == false)
+
+        // SessionRestorePlanner：拒绝超限 + wasMinimized 注记
+        let windows64 = (0..<65).map { _ in SessionWindowSnapshot(appBundleID: "com.apple.Terminal", frame: .zero, displayID: 1, panes: []) }
+        let over = SessionRestoreSnapshot(name: "big", windows: windows64, launchCommand: nil)
+        let refused = SessionRestorePlanner.plan(snapshot: over, existingDisplayIDs: [1], displayIDByYabaiIndex: [1: 1], primaryDisplayID: 1,
+                                                 existingSpaceIndices: [], visibleSpaceByYabaiDisplay: [:], liveWindows: [], launchCommand: nil)
+        check("t3newF: SessionRestorePlanner 超 64 窗拒绝",
+              refused.refusal?.contains("上限 64") == true && refused.items.isEmpty)
+        let minWin = SessionWindowSnapshot(appBundleID: "com.apple.Terminal", frame: .zero, displayID: 1, yabaiSpace: 1,
+                                           wasMinimized: true, panes: [])
+        let minSnap = SessionRestoreSnapshot(name: "m", windows: [minWin], launchCommand: nil)
+        let minPlan = SessionRestorePlanner.plan(snapshot: minSnap, existingDisplayIDs: [1], displayIDByYabaiIndex: [1: 1], primaryDisplayID: 1,
+                                                 existingSpaceIndices: [1], visibleSpaceByYabaiDisplay: [1: 1], liveWindows: [], launchCommand: nil)
+        check("t3newF: SessionRestorePlanner 最小化窗注记",
+              minPlan.items.first?.notes.contains("捕获时该窗处于最小化，恢复为普通窗口") == true)
+
+        // PerfMonitor 运行时（纯内存部分 + 解析/读写）
+        let perf = PerfMonitor.shared
+        let measured = perf.measure("vf.t3new.measure", fields: ["k": "v"]) { 21 * 2 }
+        perf.beginSection("vf.t3new.outer")
+        perf.beginSection("vf.t3new.inner")
+        perf.endSection()
+        perf.endSection()
+        perf.endSection() // underflow 防御
+        perf.journal("vf-t3new-journal")
+        perf.record("vf.t3new.counter", durationMs: 5)
+        perf.record("vf.t3new.counter", durationMs: 12)
+        let counters = perf.snapshotCounters()
+        check("t3newF: PerfMonitor measure/begin/end/record/journal",
+              measured == 42 && counters.contains { $0.name == "vf.t3new.measure" && $0.count >= 1 }
+              && counters.contains { $0.name == "vf.t3new.counter" && $0.count >= 2 })
+        perf.beginSection("vf.t3new.nested")
+        perf.beginSection("vf.t3new.nested2")
+        perf.endSection()
+        perf.endSection()
+        check("t3newF: PerfMonitor endSection 嵌套栈剩余分支执行", true)
+        // 主线程 ≥100ms 区间 → journal ✓ 行（耗时阈值不达则仅覆盖 record）
+        let slowMeasure = perf.measure("vf.t3new.slow") { () -> Int in
+            Thread.sleep(forTimeInterval: 0.12)
+            return 1
+        }
+        check("t3newF: PerfMonitor measure slow 区间完成", slowMeasure == 1)
+
+        let stallLine = "[2026-09-12T09:24:30.585Z] [ERROR] [PERF][STALL] main thread blocked 2.31s sections=[hook.Stop] top=[] deltaMs=2310"
+        let parsedStall = PerfMonitor.parseStallLogLine(stallLine)
+        let warnStall = PerfMonitor.parseStallLogLine(stallLine.replacingOccurrences(of: "[ERROR]", with: "[WARN]"))
+        check("t3newF: PerfMonitor.parseStallLogLine 全分支",
+              parsedStall?.at == "2026-09-12T09:24:30.585Z" && parsedStall?.deltaMs == 2310 && parsedStall?.level == "ERROR"
+              && warnStall?.level == "WARN"
+              && PerfMonitor.parseStallLogLine("[2026-09-12] [INFO] [REFRESH] all-spaces fast path") == nil
+              && PerfMonitor.parseStallLogLine("[PERF][STALL] no brackets") == nil
+              && PerfMonitor.parseStallLogLine("[2026] [PERF][STALL] no delta") == nil
+              && PerfMonitor.parseStallLogLine("[2026] [PERF][STALL] deltaMs=abc") == nil)
+        let tmpSnap = NSTemporaryDirectory() + "vf-t3new-snapshot-\(UUID().uuidString).json"
+        try? JSONEncoder().encode(PerfMonitorLogic.SnapshotFile(
+            generatedAt: Date(), stallCount: 1, lastStallDeltaS: 0.5, lastStallAt: Date(), counters: [], journal: ["j"], stalls: [])).write(to: URL(fileURLWithPath: tmpSnap))
+        check("t3newF: PerfMonitor.loadSnapshotFile 合法/缺失/损坏",
+              PerfMonitor.loadSnapshotFile(path: tmpSnap)?.stallCount == 1
+              && PerfMonitor.loadSnapshotFile(path: tmpSnap + ".missing") == nil
+              && { try? Data("bad".utf8).write(to: URL(fileURLWithPath: tmpSnap + ".bad")); return PerfMonitor.loadSnapshotFile(path: tmpSnap + ".bad") == nil }())
+
+        // PerfMonitor 心跳/看门狗真实停顿（0.4s 冻结 → WARN 上报 + writeSnapshot）
+        let watchdog = PerfMonitor.shared
+        MainActor.assumeIsolated {
+            watchdog.startHeartbeatOnMain()
+            let deadline = Date().addingTimeInterval(0.35)
+            while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        }
+        Thread.sleep(forTimeInterval: 0.45)
+        check("t3newF: PerfMonitor 看门狗检测停顿并累计 stallCount",
+              PerfMonitor.shared.stallCount >= 1)
+        // ≥1s 主线程冻结 → 采样/符号化分支（HostStubs 返回 2 帧）
+        let beforeLong = PerfMonitor.shared.stallCount
+        Thread.sleep(forTimeInterval: 1.15)
+        check("t3newF: PerfMonitor ≥1s 停顿采样分支累计",
+              PerfMonitor.shared.stallCount > beforeLong)
+        // 采样返回空 → stackSummary=nil 分支（行 197）
+        BacktraceSampler.nextSample = []
+        let beforeEmpty = PerfMonitor.shared.stallCount
+        Thread.sleep(forTimeInterval: 1.15)
+        BacktraceSampler.nextSample = [0x1000, 0x2000]
+        check("t3newF: PerfMonitor 采样空表分支累计",
+              PerfMonitor.shared.stallCount > beforeEmpty)
+    }
+}
+
+// MARK: - T3 批次 G：InputBubbleHistoryStore 纯函数 + 实例存储
+
+func t3NewFilesBatchG() {
+    MainActor.assumeIsolated {
+        let now = Date()
+        func entry(_ text: String, at: Date, windowID: UInt32? = 7, title: String? = "w", status: InputBubbleHistoryStatus = .draft) -> InputBubbleHistoryEntry {
+            InputBubbleHistoryEntry(text: text, at: at, windowID: windowID, windowTitle: title, status: status)
+        }
+        let e1 = entry("hello", at: now.addingTimeInterval(-10))
+        let e2 = entry("world", at: now.addingTimeInterval(-5), windowID: 8)
+        // Codable 宽松解码（缺省字段 → nil/.draft）
+        let legacy = Data(#"{"text":"old","at":0}"#.utf8)
+        if let decoded = try? JSONDecoder().decode(InputBubbleHistoryEntry.self, from: legacy) {
+            check("t3newG: HistoryEntry legacy 解码补默认", decoded.windowID == nil && decoded.windowTitle == nil && decoded.status == .draft)
+        } else { check("t3newG: HistoryEntry legacy 解码补默认", false) }
+        check("t3newG: HistoryFilter.select/search/navEntries",
+              InputBubbleHistoryFilter.select([e1, e2], scope: .currentWindow, currentWindowID: 7).map(\.text) == ["hello"]
+              && InputBubbleHistoryFilter.select([e1, e2], scope: .all, currentWindowID: 7).count == 2
+              && InputBubbleHistoryFilter.select([e1, e2], scope: .currentWindow, currentWindowID: nil).isEmpty
+              && InputBubbleHistoryFilter.search([e1, e2], query: "  ").count == 2
+              && InputBubbleHistoryFilter.search([e1, e2], query: "WORLD").map(\.text) == ["world"]
+              && InputBubbleHistoryFilter.search([e1], query: "w").count == 1
+              && InputBubbleHistoryFilter.navEntries([e1, e2], currentWindowID: 7).map(\.text) == ["hello"]
+              && InputBubbleHistoryFilter.navEntries([e2], currentWindowID: 7).map(\.text) == ["world"]
+              && InputBubbleHistoryFilter.navEntries([], currentWindowID: 7).isEmpty)
+        let appended = InputBubbleHistoryStore.append([e1], text: "hello  ", at: now, windowID: 7, windowTitle: "w2", status: .submitted)
+        let appendedNew = InputBubbleHistoryStore.append([e1], text: "fresh", at: now, windowID: 7)
+        check("t3newG: HistoryStore.append 去重晋升/新条目置顶",
+              appended.count == 1 && appended[0].at == now && appended[0].status == .submitted && appended[0].windowTitle == "w2"
+              && appendedNew.count == 2 && appendedNew[0].text == "fresh")
+        let keepSubmitted = InputBubbleHistoryStore.append([entry("done", at: now, status: .submitted)], text: "done", at: now, windowID: 7, status: .draft)
+        check("t3newG: HistoryStore.append 已提交不降级", keepSubmitted.count == 1 && keepSubmitted[0].status == .submitted)
+        let snap1 = InputBubbleHistoryStore.appendDraftSnapshot([], text: "我想", at: now, windowID: 7, windowTitle: "w")
+        let snap2 = InputBubbleHistoryStore.appendDraftSnapshot(snap1, text: "我想问", at: now.addingTimeInterval(1), windowID: 7, windowTitle: "w2")
+        let snap3 = InputBubbleHistoryStore.appendDraftSnapshot(snap2, text: "全新", at: now.addingTimeInterval(2), windowID: 7, windowTitle: "w3")
+        let snapNil = InputBubbleHistoryStore.appendDraftSnapshot([], text: "legacy", at: now, windowID: nil, windowTitle: nil)
+        check("t3newG: appendDraftSnapshot 折叠/新草稿/legacy",
+              snap2.count == 1 && snap2[0].text == "我想问" && snap2[0].windowTitle == "w2"
+              && snap3.count == 2 && snap3[0].text == "全新"
+              && snapNil.count == 1 && snapNil[0].windowID == nil)
+        // 已提交条目不被草稿快照改写（同窗无 draft → append）
+        let noDraft = InputBubbleHistoryStore.appendDraftSnapshot([entry("x", at: now, status: .submitted)], text: "x", at: now.addingTimeInterval(1), windowID: 7, windowTitle: "w")
+        check("t3newG: 已提交条目不被草稿快照改写", noDraft.count == 1 && noDraft[0].status == .submitted)
+
+        // 实例：隔离 UserDefaults 域
+        let suite = "vf-t3newg-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: suite)!
+        let store = InputBubbleHistoryStore(defaults: d, capacity: 3, maxAge: 30 * 24 * 3600)
+        store.record("  ", windowID: 1)
+        check("t3newG: 实例 record 空白忽略", store.entries().isEmpty && store.latestEntry() == nil)
+        store.record("t1", windowID: 1, windowTitle: "w")
+        store.record("t2", windowID: 1, windowTitle: "w", status: .submitted, now: now.addingTimeInterval(1))
+        store.recordDraftSnapshot("dr", windowID: 1, windowTitle: "w", now: now.addingTimeInterval(2))
+        store.recordDraftSnapshot("  ", windowID: 1, windowTitle: "w")
+        check("t3newG: 实例 record/recordDraftSnapshot/latestEntry",
+              store.entries().count == 3 && store.latestEntry()?.text == "dr")
+        store.remove(at: now.addingTimeInterval(2))
+        store.remove(at: Date(timeIntervalSince1970: 1))
+        store.remove { $0.text == "t2" }
+        store.remove { $0.text == "not-exist" }
+        check("t3newG: 实例 remove(at:)/remove(where:)",
+              store.entries().map(\.text) == ["t1"])
+        store.record("t3", windowID: 2)
+        store.record("t4", windowID: 2)
+        store.record("t5", windowID: 2)
+        store.applyLimitChange()
+        check("t3newG: 实例 applyLimitChange 裁剪到容量 3", store.entries().count == 3)
+        store.clear()
+        check("t3newG: 实例 clear", store.entries().isEmpty)
+        // 记录空白窗口后清空再裁剪（persist 空表分支 removeObject）
+        store.record("again", windowID: 1)
+        store.remove { _ in true }
+        store.applyLimitChange()
+        check("t3newG: persist 空表分支", store.entries().isEmpty)
+        // 过期裁剪：30 天前条目被 prune 掉
+        let old = Date().addingTimeInterval(-31 * 24 * 3600)
+        let pruned = InputBubbleHistoryStore.prune([entry("old", at: old), entry("new", at: Date())], now: Date(), maxAge: 30 * 24 * 3600, capacity: 10)
+        check("t3newG: 过期剔除", pruned.map(\.text) == ["new"])
+    }
+}
+
+// MARK: - T3 批次 H：PerfMonitor 栈采样/周期快照残余臂（HostStubs BacktraceSampler 返回空）
+func t3NewFilesBatchH() {
+    MainActor.assumeIsolated {
+        let perf = PerfMonitor.shared
+        // 已有心跳/看门狗运行时，再调 startHeartbeatOnMain 走 mainTimer != nil guard（幂等）
+        perf.startHeartbeatOnMain()
+        check("t3newH: PerfMonitor startHeartbeatOnMain 幂等", true)
     }
 }

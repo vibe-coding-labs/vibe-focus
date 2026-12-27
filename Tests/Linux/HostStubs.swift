@@ -30,8 +30,12 @@ extension Thread {
 // MARK: - BacktraceSampler 最小桩（PerfMonitor 运行时引用；Linux 无 mach 线程采样）
 enum BacktraceSampler {
     static func captureMainThreadPortOnLaunch() {}
-    static func sampleMainThread(maxFrames: Int = 32) -> [UInt] { [] }
-    static func symbolize(_ addresses: [UInt]) -> [String] { [] }
+    /// T3（2026-12-27）：默认返回固定 2 帧占位样本，让 PerfMonitor ≥1s 停顿的采样/
+    /// 符号化分支（stackSummary="sampled(2 frames)" 与异步 symbolize 日志）在 Linux
+    /// 可覆盖；测试可置空验证「采样返回空 → stackSummary=nil」分支。
+    nonisolated(unsafe) static var nextSample: [UInt] = [0x1000, 0x2000]
+    static func sampleMainThread(maxFrames: Int = 32) -> [UInt] { nextSample }
+    static func symbolize(_ addresses: [UInt]) -> [String] { addresses.map { "sym\(String($0, radix: 16))" } }
 }
 
 // MARK: - AppKit 最小桩（TerminalRegistry 用到；Linux 无 AppKit）
@@ -40,8 +44,14 @@ final class NSRunningApplication {
     let bundleIdentifier: String?
     let localizedName: String?
 
+    /// T3（2026-12-27）：按 pid 注入假 App 身份，让 TerminalRegistry.isTerminalPID 的
+    /// NSRunningApplication 命中分支（行 53-54）在 Linux 可覆盖；默认空表恒 nil。
+    nonisolated(unsafe) static var mockByPID: [pid_t: (bundleID: String?, name: String?)] = [:]
+
     init?(processIdentifier: pid_t) {
-        return nil
+        guard let hit = Self.mockByPID[processIdentifier] else { return nil }
+        self.bundleIdentifier = hit.bundleID
+        self.localizedName = hit.name
     }
 }
 
