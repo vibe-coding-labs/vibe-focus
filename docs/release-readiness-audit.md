@@ -114,3 +114,26 @@ swiftc -o /tmp/arch Tests/Standalone/ArchitectureConformanceTests.swift && /tmp/
 5. **遗留远端分支**：`origin/test/*` 5 条未合并分支（2026-12-02 旧测试缝提交，其改动已以不同
    提交进入 main，或为当时未合入的旧方案）——不影响 main，但发布前应确认是否需要归档清理。
 6. **死代码/零引用**：粗扫未发现单引用 static 函数异常；T3 做一次系统化符号引用核对后归因。
+
+
+## 5. T3 死代码与重复符号系统扫描（第四十六轮 T3）
+
+复核命令：以下扫描脚本用 `scripts/check_runner_registration.py` 同风格做静态文本扫描
+（全仓 `Sources/**/*.swift` 声明 vs `Sources+Tests` 全语料引用计数）：
+
+1. **零引用 `static func`**：658 个唯一静态函数，**0 个零引用**（每个声明至少有一处调用/测试引用）。
+2. **零引用顶层 `func`**：43 个顶层函数，**0 个零引用**。
+3. **零引用类型**：366 个类型，1 个仅声明处命中 = `VibeFocusApp`（`Sources/AppEntry/AppEntry.swift:7`），
+   系 `@main` App 入口由 SwiftUI 运行时启动，**保留**（非死代码）。
+4. **小型静态函数体重复扫描**（≤8 行函数体逐字符归一化对比）：
+   - `ScriptEscaping.shellQuoted` 薄委托两份（`SessionCommandBuilder.swift:15` / `TerminalAutomationScript.swift:152`）——
+     第四十六轮 T2 有意保留的公开入口薄委托，**保留**；
+   - `CoordinateKit.cocoaPoint`/`quartzPoint` 与 `cocoaRect`/`quartzRect`——互逆坐标变换公式同形但方向不同，**保留**；
+   - `nonEmpty(_:)` 私有 helper 两份（`InputBubbleStyle.swift:226` / `InputBubbleTheme.swift:474`）——文件私有，无行为
+     漂移风险；可后续任务收敛到共享工具（暂不改，避免无关改动）；
+   - `clampedUserPort(_:defaultValue:)` 两份（`SoundPreferencesModels.swift:88` 无默认值参数 /
+     `ClaudeHookPreferences.swift:245` 默认 `defaultPort`）——语义相同但分属 App 偏好与 Hook 偏好两个命名空间，
+     且 Runner 有独立断言锁定，**保留**；如需收敛可在后续 rounds 统一到 `ScriptEscaping` 同级的纯工具 enum。
+5. **文档与代码漂移**：见 T4（CONTRIBUTING 的 `swift test` 误导、README 测试体系五层、CHANGELOG 本轮修复记录）。
+
+**结论**：全仓无零引用死代码需要删除；疑似重复 3 组均有明确保留理由（薄委托/互逆公式/文件私有 helper）。
