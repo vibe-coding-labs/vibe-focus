@@ -1,0 +1,217 @@
+import Foundation
+
+// MARK: - Agent CLI 参数解析（从 AgentCLI.swift 机械拆出，第四十七轮 T1，零行为变更）
+
+// MARK: - 参数解析（纯函数，Runner 直测）
+
+public enum AgentCLIParseOutcome: Equatable {
+    /// 不是 CLI 调用形态 → App 正常启动。
+    case notOurs
+    case command(AgentCLICommand)
+    /// 是 CLI 调用形态但语法错误 → 打印用法退 2。
+    case invalid(String)
+}
+
+public enum AgentCLIRouter {
+    public static let usage = """
+    用法: VibeFocusHotkeys <命令> [参数]
+      status                              App 与接入状态总览
+      windows list [--all]                列出常规窗口（默认滤小窗，--all 全量；本地直读）
+      windows move-main --id <N>          窗口拉回主屏
+      windows float --id <N> --on|--off   浮动开/关（yabai）
+      windows focus --id <N>              聚焦窗口
+      windows layout --preset <名称>       前台窗口摆位（leftHalf/rightHalf/maximize/...）
+      sessions list                       列出 live 会话与绑定（本地直读）
+      snapshots list                      列出布局快照
+      snapshots capture [--name <名>]      捕获当前布局
+      snapshots restore [--id <ID>]       恢复快照（缺省=最近一份）
+      grid create [--rows N] [--cols N]   创建终端网格（行列缺省=设置页当前值）
+      notify --text <文本> [--title <题>]   向人发一条 macOS 通知
+      space switch --space <N>            切到 yabai space N（1 起）
+      settings get                        读取全部设置目录（含可写白名单）
+      settings set --key K --value V      修改一项设置（需授权开关，白名单内）
+      bubble theme list                   列出可用气泡主题（内置+自定义，本地直读）
+      bubble theme set --id <主题 id>      切换气泡主题（需设置写授权）
+      bubble style list                   列出可用版式样式（内置+自定义，本地直读）
+      bubble style set --id <样式 id>      切换版式样式（需设置写授权）
+    """
+
+    static let topLevelVerbs: Set<String> = [
+        "status", "windows", "sessions", "snapshots", "grid", "notify", "space",
+        "settings", "bubble"
+    ]
+
+    /// args 不含 argv0。首 token 不是已知动词 → notOurs（App 正常启动）。
+    public static func parse(_ args: [String]) -> AgentCLIParseOutcome {
+        guard let verb = args.first else { return .notOurs }
+        guard topLevelVerbs.contains(verb) else { return .notOurs }
+        let rest = Array(args.dropFirst())
+
+        switch verb {
+        case "status":
+            return rest.isEmpty ? .command(.status) : .invalid("status 不接受参数")
+        case "windows":
+            return parseWindows(rest)
+        case "sessions":
+            return rest == ["list"] ? .command(.sessionsList) : .invalid("用法: sessions list")
+        case "snapshots":
+            return parseSnapshots(rest)
+        case "grid":
+            return rest.first == "create" ? parseGridCreate(Array(rest.dropFirst())) : .invalid("用法: grid create [--rows N] [--cols N]")
+        case "notify":
+            return parseNotify(rest)
+        case "space":
+            return rest.first == "switch" ? parseSpaceSwitch(Array(rest.dropFirst())) : .invalid("用法: space switch --space N")
+        case "settings":
+            return parseSettings(rest)
+        case "bubble":
+            return parseBubble(rest)
+        default:
+            return .notOurs
+        }
+    }
+
+    private static func parseWindows(_ rest: [String]) -> AgentCLIParseOutcome {
+        switch rest.first {
+        case "list":
+            if rest.count == 1 { return .command(.windowsList(includeAll: false)) }
+            if rest == ["list", "--all"] { return .command(.windowsList(includeAll: true)) }
+            return .invalid("用法: windows list [--all]")
+        case "move-main":
+            let sub = Array(rest.dropFirst())
+            guard let raw = flagValue(sub, "--id"), let id = UInt32(raw), id > 0 else {
+                return .invalid("move-main 需要 --id <N>")
+            }
+            return .command(.moveMain(windowID: id))
+        case "focus":
+            let sub = Array(rest.dropFirst())
+            guard let raw = flagValue(sub, "--id"), let id = UInt32(raw), id > 0 else {
+                return .invalid("focus 需要 --id <N>")
+            }
+            return .command(.focus(windowID: id))
+        case "float":
+            let sub = Array(rest.dropFirst())
+            guard let id = flagValue(sub, "--id"), let idNum = UInt32(id), idNum > 0 else {
+                return .invalid("float 需要 --id <N>")
+            }
+            if sub.contains("--on") { return .command(.float(windowID: idNum, on: true)) }
+            if sub.contains("--off") { return .command(.float(windowID: idNum, on: false)) }
+            return .invalid("float 需要 --on 或 --off")
+        case "layout":
+            guard let preset = flagValue(Array(rest.dropFirst()), "--preset") else {
+                return .invalid("layout 需要 --preset <名称>（leftHalf/rightHalf/topHalf/bottomHalf/maximize/center/nextDisplay/四分）")
+            }
+            return .command(.layout(preset: preset))
+        default:
+            return .invalid("未知 windows 子命令")
+        }
+    }
+
+    private static func parseSnapshots(_ rest: [String]) -> AgentCLIParseOutcome {
+        switch rest.first {
+        case "list":
+            return rest.count == 1 ? .command(.snapshotsList) : .invalid("用法: snapshots list")
+        case "capture":
+            let name = flagValue(Array(rest.dropFirst()), "--name")
+            return .command(.snapshotCapture(name: name))
+        case "restore":
+            let id = flagValue(Array(rest.dropFirst()), "--id")
+            return .command(.snapshotRestore(id: id))
+        default:
+            return .invalid("未知 snapshots 子命令")
+        }
+    }
+
+    private static func parseGridCreate(_ rest: [String]) -> AgentCLIParseOutcome {
+        let rows = flagValue(rest, "--rows").flatMap(Int.init)
+        let cols = flagValue(rest, "--cols").flatMap(Int.init)
+        if flagValue(rest, "--rows") != nil && rows == nil { return .invalid("--rows 必须是整数") }
+        if flagValue(rest, "--cols") != nil && cols == nil { return .invalid("--cols 必须是整数") }
+        return .command(.gridCreate(rows: rows, cols: cols))
+    }
+
+    private static func parseNotify(_ rest: [String]) -> AgentCLIParseOutcome {
+        guard let text = flagValue(rest, "--text"), !text.isEmpty else {
+            return .invalid("notify 需要 --text <文本>")
+        }
+        return .command(.notify(text: text, title: flagValue(rest, "--title")))
+    }
+
+    /// settings get | settings set --key K --value V
+    private static func parseSettings(_ rest: [String]) -> AgentCLIParseOutcome {
+        switch rest.first {
+        case "get":
+            return rest.count == 1 ? .command(.settingsGet) : .invalid("用法: settings get")
+        case "set":
+            guard let key = flagValue(Array(rest.dropFirst()), "--key"),
+                  let value = flagValue(Array(rest.dropFirst()), "--value") else {
+                return .invalid("用法: settings set --key <键> --value <值>（值按 true/false/整数/小数/字符串 解析）")
+            }
+            return .command(.settingsSet(key: key, value: value))
+        default:
+            return .invalid("未知 settings 子命令")
+        }
+    }
+
+    /// bubble theme list | bubble theme set --id <id>
+    /// B384：主题定制通道——AI 写 ~/.vibefocus/bubble-themes.json，再 `bubble theme set
+    /// --id <id>` 一步生效（写类经 App /api/v1/settings 的 bubble.theme 白名单键）。
+    private static func parseBubble(_ rest: [String]) -> AgentCLIParseOutcome {
+        if rest.first == "style" {
+            return parseBubbleStyle(Array(rest.dropFirst()))
+        }
+        guard rest.first == "theme" else {
+            return .invalid("用法: bubble theme list | bubble theme set --id <主题 id> | bubble style list | bubble style set --id <样式 id>")
+        }
+        let sub = Array(rest.dropFirst())
+        switch sub.first {
+        case "list":
+            return sub.count == 1 ? .command(.bubbleThemeList) : .invalid("用法: bubble theme list")
+        case "set":
+            guard let id = flagValue(Array(sub.dropFirst()), "--id"),
+                  !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return .invalid("用法: bubble theme set --id <主题 id>")
+            }
+            return .command(.bubbleThemeSet(id: id))
+        default:
+            return .invalid("用法: bubble theme list | bubble theme set --id <主题 id>")
+        }
+    }
+
+    /// bubble style list | bubble style set --id <id>（B385，与主题对称）
+    private static func parseBubbleStyle(_ rest: [String]) -> AgentCLIParseOutcome {
+        switch rest.first {
+        case "list":
+            return rest.count == 1 ? .command(.bubbleStyleList) : .invalid("用法: bubble style list")
+        case "set":
+            guard let id = flagValue(Array(rest.dropFirst()), "--id"),
+                  !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return .invalid("用法: bubble style set --id <样式 id>")
+            }
+            return .command(.bubbleStyleSet(id: id))
+        default:
+            return .invalid("用法: bubble style list | bubble style set --id <样式 id>")
+        }
+    }
+
+    /// CLI 值字面量 → JSON 值：true/false→Bool、整数→Int、小数→Double、其余字符串。
+    static func parseCLIValue(_ raw: String) -> Any {
+        if raw == "true" { return true }
+        if raw == "false" { return false }
+        if let n = Int(raw) { return n }
+        if let d = Double(raw) { return d }
+        return raw
+    }
+
+    private static func parseSpaceSwitch(_ rest: [String]) -> AgentCLIParseOutcome {
+        guard let raw = flagValue(rest, "--space"), let space = Int(raw), space >= 1 else {
+            return .invalid("space switch 需要 --space <N>（1 起）")
+        }
+        return .command(.spaceSwitch(space: space))
+    }
+
+    static func flagValue(_ args: [String], _ flag: String) -> String? {
+        guard let i = args.firstIndex(of: flag), args.count > i + 1 else { return nil }
+        return args[i + 1]
+    }
+}

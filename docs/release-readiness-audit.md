@@ -170,3 +170,10 @@ swiftc -o /tmp/arch Tests/Standalone/ArchitectureConformanceTests.swift && /tmp/
 
 - Linux 清单 82 → **88 个源文件**；行覆盖 **6143/6184 = 99.34%**（函数覆盖率见 `coverage_report.py` 输出）；
 - Linux 可编清单中已无 >300 行文件（拆分前 5 个）。
+- 第二次拆分（非 Linux 清单，AppKit/SQLite3 依赖）：
+  - `Sources/Support/Doctor.swift` 539 → `Doctor.swift` 286 + `Doctor+Entry.swift` 56
+    （VibeFocusDoctor 公开入口 + DoctorPaths）+ `Doctor+Reports.swift` 211（报告纯逻辑段 + IO 辅助，
+    原 private static helper 改 internal static 供 extension 文件共用）；
+  - `Sources/Support/AgentCLI.swift` 570 → `AgentCLI.swift` 106（命令模型）+ `AgentCLI+Router.swift` 217
+    （参数解析纯函数）+ `AgentCLI+Execution.swift` 254（退出码/连接配置/执行器）。
+- 全仓 >300 行源文件：50 → **43 个**（第四十六轮审计基线 50 个；`MessageViews.swift` 等下轮继续）。
