@@ -84,6 +84,13 @@ swiftc -parse Tests/Standalone/ArchitectureConformanceTests.swift
     `TitleEditorService.escapingAppleScriptString`、`WindowManager+TerminalContext+iTerm2` 两处、
     `SpaceController+SARecoveryAdmin.makeAdminShellScript`；
   - 其余重复同名函数经扫描多为不同命名空间（不同 enum 的 `decide`/`merge`/`parse`），非同一语义副本。
+  - **T2 已收敛（2026-12-29）**：新增 `Sources/Support/ScriptEscaping.swift`（`shellQuoted` /
+    `appleScriptQuoted` 唯一出口，纳入 Linux 清单第 82 个文件）；8 处旧入口全部改薄委托
+    （TerminalAutomationScript.appleScriptEscaped/shellQuoted、SessionCommandBuilder.shellQuoted、
+    String.sanitizedForShell、TitleEditorService.escapingAppleScriptString、
+    WindowManager+TerminalContext+iTerm2 两处、SpaceController+SARecoveryAdmin.makeAdminShellScript）；
+    ArchitectureConformanceTests 增 R12/R13 守护规则 + 4 条自测（11→15 checks 全过）；
+    Linux 通道新增 `t4ScriptEscapingRegressions`（17 checks，577 全过）。
 
 复核命令：
 ```bash

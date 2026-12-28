@@ -61,6 +61,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t2RegressionTests()
     t2bAuditRegressions()
     t4AuditRegressions()
+    t4ScriptEscapingRegressions()
     t3NewFilesBatchA()
     t3NewFilesBatchB()
     t3NewFilesBatchC()
@@ -4166,4 +4167,31 @@ func t3NewFilesBatchH() {
 func t4AuditRegressions() {
     // no-op placeholder for Linux channel parity
     check("t4: Linux 通道标注本轮越界 UInt32 修复已由 Runner 真身断言锁定", true)
+}
+
+
+// MARK: - T2（第四十六轮）转义单一事实源回归：ScriptEscaping 两种转义逐字符等价 +
+// 旧入口薄委托等价（Linux 通道可直测的入口：SessionCommandBuilder.shellQuoted /
+// TitleEditorService.escapingAppleScriptString；其余入口由 Runner/Architecture R12/R13 守护）
+func t4ScriptEscapingRegressions() {
+    let shellCases: [String] = ["", "plain", "it's", "a'b'c", "x y", "$HOME", "a\nb", "\"q\"", "it's \"$x\" \\ done"]
+    for s in shellCases {
+        let expected = "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        check("t4: ScriptEscaping.shellQuoted 等价 \(s.debugDescription)",
+              ScriptEscaping.shellQuoted(s) == expected
+              && SessionCommandBuilder.shellQuoted(s) == expected)
+    }
+    MainActor.assumeIsolated {
+        let asCases: [String] = ["", "plain", "my \\proj \"x\"", "a\"b\\c", "\"\"\\", "line\nbreak", "中文 \"标题\""]
+        for s in asCases {
+            let expected = s.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"")
+            check("t4: ScriptEscaping.appleScriptQuoted 等价 \(s.debugDescription)",
+                  ScriptEscaping.appleScriptQuoted(s) == expected
+                  && TitleEditorService.escapingAppleScriptString(s) == expected)
+        }
+        check("t4: shellQuoted 与 appleScriptQuoted 互不干扰（引号/反斜杠语义独立）",
+              ScriptEscaping.shellQuoted("a'b") == "'a'\\''b'"
+              && ScriptEscaping.appleScriptQuoted("a'b") == "a'b")
+    }
 }

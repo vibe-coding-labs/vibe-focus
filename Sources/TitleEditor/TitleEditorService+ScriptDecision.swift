@@ -17,9 +17,7 @@ extension TitleEditorService {
     /// `my \proj "x"` → `my \\proj \"x\"`
     /// ```
     static func escapingAppleScriptString(_ title: String) -> String {
-        title
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
+        ScriptEscaping.appleScriptQuoted(title)
     }
 
     /// 标题写入 AppleScript 模板决策表（纯函数）。

@@ -11,9 +11,7 @@ extension SpaceController {
     /// admin 提权 AppleScript 模板（纯函数，B41 提纯）：双引号/反斜杠转义防注入 +
     /// `with administrator privileges` 包装。模板决策与 NSAppleScript 执行分离（照 TitleEditor 模式）。
     static func makeAdminShellScript(_ command: String) -> String {
-        let escapedCommand = command
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
+        let escapedCommand = ScriptEscaping.appleScriptQuoted(command)
         return "do shell script \"\(escapedCommand)\" with administrator privileges"
     }
 

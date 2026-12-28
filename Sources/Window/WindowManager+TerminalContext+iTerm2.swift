@@ -54,9 +54,7 @@ extension WindowManager {
             return nil
         }
 
-        let escapedUUID = uuidPart
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
+        let escapedUUID = ScriptEscaping.appleScriptQuoted(uuidPart)
 
         let script = """
         osascript -e 'tell application "iTerm2"
@@ -134,9 +132,7 @@ extension WindowManager {
         }
 
         // 对 TTY 路径做 AppleScript 转义：替换双引号和反斜杠，防止注入
-        let escapedTTY = fullTTY
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
+        let escapedTTY = ScriptEscaping.appleScriptQuoted(fullTTY)
         let script = """
         osascript -e 'tell application "Terminal"
             set winCount to count of windows

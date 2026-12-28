@@ -311,6 +311,6 @@ enum ClaudeHookPreferences {
 
 extension String {
     func sanitizedForShell() -> String {
-        "'" + replacingOccurrences(of: "'", with: "'\\''") + "'"
+        ScriptEscaping.shellQuoted(self)
     }
 }

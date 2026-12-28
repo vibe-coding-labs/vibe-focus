@@ -13,7 +13,7 @@ enum SessionCommandBuilder {
     /// POSIX 单引号包裹（与 TerminalAutomationScript.shellQuoted 同义；此处独立
     /// 存在是因为本模块纯函数层无 MainActor 隔离，不能调用 @MainActor 静态）
     static func shellQuoted(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        ScriptEscaping.shellQuoted(value)
     }
 
     /// sessionID 的安全形态（UUID/字母数字-，拒绝空白与 shell 元字符）

@@ -30,9 +30,7 @@ enum TerminalAutomationScript {
     }
 
     static func appleScriptEscaped(_ value: String) -> String {
-        value
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
+        ScriptEscaping.appleScriptQuoted(value)
     }
 
     /// Quartz frame → Cocoa {l, t, r, b} 四元组字符串
@@ -152,7 +150,7 @@ enum TerminalAutomationScript {
 
     /// POSIX 单引号包裹（内部单引号走 `'\''` 惯用法）
     static func shellQuoted(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        ScriptEscaping.shellQuoted(value)
     }
 
     /// 恢复某个格子的完整 shell 命令行：cwd → 工作目录、sessionID → `claude --resume`、

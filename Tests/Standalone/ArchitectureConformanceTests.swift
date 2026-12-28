@@ -153,6 +153,23 @@ let rules: [ConformanceRule] = [
         contextAnyPatterns: [],
         allowedFiles: ["CoordinateKit+Screen.swift", "SpaceController+Query.swift"]
     ),
+    // R12/R13（第四十六轮 T2）：脚本字符串转义单一事实源收敛。
+    // 此前 AppleScript 双引号+反斜杠转义 5 处内联、POSIX 单引号转义 3 份实现，
+    // 任一处漏改即注入/断裂语义漂移——统一经 ScriptEscaping 唯一出口。
+    ConformanceRule(
+        id: "R12",
+        description: "AppleScript 反斜杠+引号转义只许 ScriptEscaping（另放行 Support 日志字段 sanitize）",
+        patterns: ["replacingOccurrences(of: \"\\\\\", with: \"\\\\\\\\\")"],
+        contextAnyPatterns: [],
+        allowedFiles: ["ScriptEscaping.swift", "Support.swift"]
+    ),
+    ConformanceRule(
+        id: "R13",
+        description: "POSIX 单引号转义只许 ScriptEscaping.shellQuoted",
+        patterns: ["replacingOccurrences(of: \"'\", with: \"'\\\\''\")"],
+        contextAnyPatterns: [],
+        allowedFiles: ["ScriptEscaping.swift"]
+    ),
 ]
 
 // MARK: - 扫描
@@ -198,6 +215,19 @@ do {
           && !isViolation(line: "    let sc = SpaceController.shared.exactNSScreen(forYabaiDisplayIndex: i)\n", basename: "Foo.swift", rule: r11))
     check("selftest: R11 放行白名单内回退线",
           !isViolation(line: "        return CoordinateKit.yabaiDisplayIndex(for: screen)\n", basename: "SpaceController+Query.swift", rule: r11))
+
+    let r12 = rules.first { $0.id == "R12" }!
+    check("selftest: R12 命中白名单外手写 AppleScript 转义",
+          isViolation(line: "            .replacingOccurrences(of: \"\\\\\", with: \"\\\\\\\\\")\n", basename: "Foo.swift", rule: r12))
+    check("selftest: R12 放行 ScriptEscaping 唯一定义处与 Support 日志字段",
+          !isViolation(line: "            .replacingOccurrences(of: \"\\\\\", with: \"\\\\\\\\\")\n", basename: "ScriptEscaping.swift", rule: r12)
+          && !isViolation(line: "        .replacingOccurrences(of: \"\\\\\", with: \"\\\\\\\\\")\n", basename: "Support.swift", rule: r12))
+
+    let r13 = rules.first { $0.id == "R13" }!
+    check("selftest: R13 命中白名单外手写 POSIX 单引号转义",
+          isViolation(line: "        \"'\" + value.replacingOccurrences(of: \"'\", with: \"'\\\\''\") + \"'\"\n", basename: "Foo.swift", rule: r13))
+    check("selftest: R13 放行 ScriptEscaping.shellQuoted 唯一定义处",
+          !isViolation(line: "        \"'\" + value.replacingOccurrences(of: \"'\", with: \"'\\\\''\") + \"'\"\n", basename: "ScriptEscaping.swift", rule: r13))
 }
 
 guard FileManager.default.fileExists(atPath: sourcesRoot.path) else {
