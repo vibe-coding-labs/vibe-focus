@@ -23,9 +23,14 @@ Sources/Bubble/InputBubbleArrivalMover.swift
 Sources/Bubble/InputBubbleDraftStore.swift
 Sources/Hook/ClaudeHookModels.swift
 Sources/Hook/ClaudeHookPreferences.swift
+Sources/Hook/ClaudeHookPreferences+Endpoint.swift
 Sources/Hook/CodexHookInstaller.swift
+Sources/Hook/CodexHookDocumentTransforms.swift
 Sources/Hook/HookInstaller.swift
+Sources/Hook/HookHelperFiles.swift
+Sources/Hook/ProjectHookInstaller.swift
 Sources/Hook/HookScriptGenerator.swift
+Sources/Hook/HookHooksJSONGenerator.swift
 Sources/Hook/HookSettingsComposition.swift
 Sources/Hook/HookWindowModels.swift
 Sources/Hook/LANHookPreferences.swift
@@ -91,3 +96,4 @@ Sources/TerminalGrid/GridTargetCatalog.swift
 Sources/TerminalGrid/ScreenLayoutMapper.swift
 Sources/Toggle/ToggleRecordStore.swift
 Sources/Bubble/InputBubbleHistoryStore.swift
+Sources/Bubble/InputBubbleHistoryModels.swift

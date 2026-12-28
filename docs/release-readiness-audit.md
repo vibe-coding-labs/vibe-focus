@@ -153,3 +153,20 @@ swiftc -o /tmp/arch Tests/Standalone/ArchitectureConformanceTests.swift && /tmp/
   Linux 82 源文件 / scripts 工具单测 / XCTest 仅完整 Xcode）。
 - **CHANGELOG.md Unreleased**：Fixed 段新增第四十五轮 6 处真缺陷修复与 T2 转义收敛、
   R12/R13 守护、两个新 Runner 回归域的记录。
+
+
+## 7. T1（第四十七轮）：>300 行 Linux 可编文件按职责机械拆分
+
+> 原则（docs/robustness-roadmap.md）：机械搬移、零行为变更；每步后 Linux 577 checks + 架构守护
+> 15 checks 全绿；新文件一并纳入 `Tests/Linux/pure_logic_files.txt` 保持 99.34% 覆盖率不回落。
+
+| 原文件（行数） | 拆出文件 | 职责边界 | 结果行数 |
+|---|---|---|---|
+| `Sources/Bubble/InputBubbleHistoryStore.swift` (313) | `InputBubbleHistoryModels.swift` | 数据模型（Status/Entry）+ 纯过滤/翻阅规则（Filter）与 @MainActor 持久化 store 解耦 | 223 + 100 |
+| `Sources/Hook/HookScriptGenerator.swift` (371) | `HookHooksJSONGenerator.swift` | bash 脚本模板 vs hooks JSON 字典生成 | 276 + 101 |
+| `Sources/Hook/HookInstaller.swift` (359) | `HookHelperFiles.swift` / `ProjectHookInstaller.swift` | 辅助脚本与 hook-config 写入 / settings.json 集成 vs 项目级公开 CLI 门面 | 230 + 120 + 17 |
+| `Sources/Hook/CodexHookInstaller.swift` (327) | `CodexHookDocumentTransforms.swift` | 装机/卸载 IO 壳 vs 纯文档变换（installedDocument/uninstalledDocument/mergedHooks/cleanVibeFocusHooks） | 234 + 99 |
+| `Sources/Hook/ClaudeHookPreferences.swift` (316) | `ClaudeHookPreferences+Endpoint.swift` | 偏好存储 vs 端点 URL/端口钳制纯函数 | 293 + 29 |
+
+- Linux 清单 82 → **88 个源文件**；行覆盖 **6143/6184 = 99.34%**（函数覆盖率见 `coverage_report.py` 输出）；
+- Linux 可编清单中已无 >300 行文件（拆分前 5 个）。

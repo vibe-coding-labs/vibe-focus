@@ -227,29 +227,6 @@ enum ClaudeHookPreferences {
         }
     }
 
-    static func endpointURLString(port: Int? = nil) -> String {
-        let effectivePort = normalizePort(port ?? listenPort)
-        let token = authToken ?? ""
-        log("ClaudeHookPreferences.endpointURLString()", level: .debug, fields: [
-            "port": String(effectivePort),
-            "hasToken": String(!token.isEmpty)
-        ])
-        if token.isEmpty {
-            return "http://127.0.0.1:\(effectivePort)\(endpointPath)"
-        }
-        return "http://127.0.0.1:\(effectivePort)\(endpointPath)?token=\(token)"
-    }
-
-    /// 设置表单端口校验（B34 提纯）：0 = 恢复默认端口；其余钳制 1024...65535。
-    /// 与 normalizePort 的差异仅在 0 值语义（用户清空输入框 = 回默认）。
-    static func clampedUserPort(_ raw: Int, defaultValue: Int = defaultPort) -> Int {
-        raw == 0 ? defaultValue : min(max(raw, 1024), 65535)
-    }
-
-    static func normalizePort(_ value: Int) -> Int {
-        min(max(value, 1024), 65535)
-    }
-
     // MARK: - Claude Settings Integration
 
     /// 依赖注入点（B33）：`home` 缺省生产家目录，测试注入临时目录即免真身 IO。
