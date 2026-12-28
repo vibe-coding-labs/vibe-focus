@@ -2204,6 +2204,14 @@ func t3PureH() {
                   path == fakeYabai && runOK?.exitCode == 0 && runOK?.stdout == "[1,2]\n"
                   && runOK?.stderr == "" && runFail?.exitCode == 3
                   && q == [1, 2] && qFail == nil)
+            // 第四十七轮回归：terminationHandler 先于 run() 安装——快命令 20 连跑全部成功
+            var yabaiFails = 0
+            for _ in 0..<20 {
+                if YabaiClient.run(arguments: ["-m", "query", "--spaces"])?.stdout != "[1,2]\n" {
+                    yabaiFails += 1
+                }
+            }
+            check("t3H: YabaiClient 快命令 20 连跑无 terminationHandler 竞态", yabaiFails == 0)
         }
         setenv("VIBEFOCUS_YABAI_PATH", "/nonexistent", 1)
         MainActor.assumeIsolated {

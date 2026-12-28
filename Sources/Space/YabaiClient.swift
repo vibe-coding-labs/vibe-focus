@@ -182,10 +182,13 @@ enum YabaiClient {
         let errPipe = Pipe()
         task.standardOutput = outPipe
         task.standardError = errPipe
+        // 2026-12-29 修复（第四十七轮，与 ShellRunner 同族竞态）：terminationHandler 必须在
+        // run() 之前安装——快命令可能在 run() 返回前就退出，赛后安装收不到信号 →
+        // sem.wait 恒超时误 terminate 返回 nil（Linux t3H 断言偶发 FAIL 的直接根因）。
+        let sem = DispatchSemaphore(value: 0)
+        task.terminationHandler = { _ in sem.signal() }
         do {
             try task.run()
-            let sem = DispatchSemaphore(value: 0)
-            task.terminationHandler = { _ in sem.signal() }
             let waitResult = sem.wait(timeout: .now() + timeout)
             if waitResult == .timedOut {
                 task.terminate()

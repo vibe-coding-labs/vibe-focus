@@ -451,6 +451,10 @@ final class RemoteSpoolDrainer: ObservableObject {
             errAccumulator.append(chunk)
         }
 
+        // 2026-12-29 修复（第四十七轮，与 ShellRunner 同族竞态）：terminationHandler 必须在
+        // run() 之前安装，避免快命令在 run() 返回前退出导致 sem.wait 恒超时误 terminate。
+        let sem = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in sem.signal() }
         do {
             try process.run()
         } catch {
@@ -459,8 +463,6 @@ final class RemoteSpoolDrainer: ObservableObject {
             return nil
         }
 
-        let sem = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in sem.signal() }
         if sem.wait(timeout: .now() + timeout) == .timedOut {
             process.terminate()
             outPipe.fileHandleForReading.readabilityHandler = nil
