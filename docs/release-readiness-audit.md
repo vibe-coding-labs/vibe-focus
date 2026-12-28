@@ -1,0 +1,109 @@
+# 发布前审计：单元测试覆盖率与整体架构（2026-12-28，第四十六轮 T1）
+
+> 目标：面向外部发布前的代码质量盘点——先量化覆盖率与架构现状，再按审计清单做重构与补齐。
+> 本报告所有数字均可在仓库根目录用给定命令复核；后续 T2/T3/T4 的改动会同步刷新本节。
+
+## 1. 当前覆盖率水位
+
+### 1.1 macOS CI 全量口径（最近可用基线）
+
+- 来源：CI run `52129922495`（main 上覆盖全量采集，artifact `coverage-report` / `coverage.lcov`）。
+  注：随后 2026-12-28 触发的 run `52174871794` 因 GitHub macOS runner 容量约束失败（非代码原因）。
+- Sources **246 个文件**：行 **31569 / 34360 = 91.88%**，函数 **4162 / 5013 = 83.02%**；
+  0 个 0% 覆盖文件；未覆盖 **2791 行 / 123 文件**。
+- 按模块行覆盖：Settings 83.93%、Window 91.11%、App 83.26%、Hook 94.93%、Support 94.45%、
+  Bubble 96.08%、HotKey 86.75%、Space 92.41%、Overlay 91.42%、TitleEditor 83.43%、
+  TerminalGrid 94.66%、Api 99.48%、SessionRestore 99.70%、Toggle 99.89%、
+  Layout 100.00%、Screen 100.00%。
+- 未覆盖最大文件（`missed_lines.py` / `coverage_report.py --top`）：
+  `SettingsView+InputBubbleSection` 138、`AppDelegate.swift` 133、`CrashSignalHandler` 104、
+  `SettingsView+ClaudeHookSection` 81、`LANSettingsView` 73、`SpaceController+SARecoveryAdmin` 68、
+  `AppDelegate+Menu` 67、`SettingsView+AgentAccessSection` 67、`AgentCLI` 67、
+  `WindowManager+MoveWindow` 62、`WindowManager` 62、`HotKeyManager` 58、
+  `HookEventHandler+SessionStart` 52、`ScreenIndexPreferences` 49、`WindowManager+Layout` 49 等。
+  归因结构：Settings UI 渲染树（C6）833 行、Window 390、App 335、Hook 237、Support 203、
+  Bubble 174、HotKey 145、Space 144、Overlay 111、TitleEditor 111、TerminalGrid 99。
+
+复核命令：
+```bash
+python3 scripts/coverage_report.py /path/to/coverage.lcov --root . --top 30
+python3 scripts/missed_lines.py /path/to/coverage.lcov --root . --json /tmp/missed.json
+# CI 全量采集：gh workflow run coverage-verify.yml --ref main
+```
+
+### 1.2 Linux 纯逻辑通道口径（本机快速反馈层）
+
+- 清单 `Tests/Linux/pure_logic_files.txt` **81 个源文件**（全仓 252 个 Sources Swift 文件）。
+- `bash scripts/linux_pure_logic_coverage.sh`：行 **6137 / 6178 = 99.34%**，
+  函数 **933 / 1008 = 92.56%**，0 个 0% 文件，未覆盖 41 行（台账第四十四轮 T3 节逐行归因）。
+- `bash scripts/linux_pure_logic_tests.sh`：**560 checks 全过**。
+
+```bash
+bash scripts/linux_pure_logic_tests.sh
+bash scripts/linux_pure_logic_coverage.sh
+python3 scripts/coverage_report.py .build-linux-pure/coverage.lcov --root . --top 20
+```
+
+## 2. 单元测试体系盘点
+
+| 层 | 位置 | 规模 | 运行方式 | 本机 Linux 可用 |
+|---|---|---|---|---|
+| Runner 主断言基线 | `Tests/Runner/`（245 个域文件 + main.swift 838 行） | 388 域 / 428 调用点 / ~6700 `check(` 调用 | macOS `swift run VibeFocusTestRunner`；CI `coverage-verify.yml` | ❌（需 macOS 工具链，语法/登记用 `swiftc -parse` + `check_runner_registration.py`） |
+| Standalone 脚本测试 | `Tests/Standalone/`（9 文件） | ArchitectureConformance 11 checks 可 Linux 编跑；其余多数可编（RestoreGuard 依赖 CoreGraphics 仅 macOS） | `bash Tests/run_all_tests.sh` | 部分 ✅ |
+| Linux 纯逻辑直测 | `Tests/Linux/`（PureLogicTests.swift 560 checks） | 81 源文件 + 平台垫片/HostStubs | `bash scripts/linux_pure_logic_tests.sh` | ✅ |
+| Python 工具测试 | `scripts/test_*.py`（26 tests） | 覆盖率解析/脚本行为/注册检查 | `python3 -m unittest discover -s scripts -p 'test_*.py'` | ✅ |
+| Swift Testing / XCTest 套件 | `Tests/XCTest/`（72 文件，均 `import Testing`） | 依赖 Xcode Testing 运行时 | `swift test`（完整 Xcode） | ❌（CLT 无运行时，现状保留） |
+
+复核命令：
+```bash
+python3 scripts/check_runner_registration.py --root .
+python3 -m unittest discover -s scripts -p 'test_*.py'
+swiftc -parse Tests/Standalone/ArchitectureConformanceTests.swift
+```
+
+## 3. 架构现状与热点
+
+- Sources 共 **252 个 Swift 文件 / 52148 行**，按模块：Bubble 21 文件 7050 行、Hook 33 文件 6815 行、
+  Settings 33 文件 6235 行、Support 35 文件 6203 行、Window 25 文件 6406 行、App 20 文件 3344 行、
+  Space 15 文件 2962 行、TerminalGrid 14 文件 2817 行、Overlay 11 文件 2183 行、SessionRestore 10 文件 1997 行、
+  TitleEditor 5 文件 950 行、Toggle 8 文件 1562 行、HotKey 6 文件 1530 行、Api 6 文件 1266 行等。
+- **>300 行的文件 50 个**（贡献指南建议 >300 行评估拆分）。TOP 15：
+  InputBubbleController 765、WindowManager+MoveWindow 764、InputBubbleLogic 621、
+  ToggleEngine+Restore+Stages 592、AgentCLI 570、InputBubbleViews 558、SettingsView+InputBubbleSection 549、
+  Doctor 539、RemoteSpoolDrain 506、InputBubbleHistoryPanel 500、InputBubbleAutoShow 481、
+  InputBubbleTheme 479、MarkdownLiveRenderPlan 476、HotKeyManager 466、InputBubbleThemeCatalog 461。
+  Linux 可编清单里 >300 行的 5 个：HookScriptGenerator 371、HookInstaller 359、CodexHookInstaller 327、
+  ClaudeHookPreferences 316、InputBubbleHistoryStore 313（T3 可做职责拆分候选）。
+- 架构守护（`Tests/Standalone/ArchitectureConformanceTests.swift`）11 条规则 R1–R11 全零违例，
+  覆盖 float/relayout 单出口、AX 帧写、查询缓存失效、管线/执行器唯一入口、显示器索引精确解析；
+  缺失项：R6（历史编号留空）、**转义函数无单出口规则**（见下）。
+- **重复实现热点（T2 收敛目标）**：
+  - POSIX 单引号转义 3 份：`TerminalAutomationScript.shellQuoted`、`SessionCommandBuilder.shellQuoted`、
+    `String.sanitizedForShell`（均 `'` → `'\''` 包裹）；
+  - AppleScript 反斜杠/双引号转义 5 处内联：`TerminalAutomationScript.appleScriptEscaped`、
+    `TitleEditorService.escapingAppleScriptString`、`WindowManager+TerminalContext+iTerm2` 两处、
+    `SpaceController+SARecoveryAdmin.makeAdminShellScript`；
+  - 其余重复同名函数经扫描多为不同命名空间（不同 enum 的 `decide`/`merge`/`parse`），非同一语义副本。
+
+复核命令：
+```bash
+find Sources -name '*.swift' -exec wc -l {} + | awk '$1>300 && $2!="总计"' | sort -rn | head -30
+grep -rn "replacingOccurrences(of: \"\\\\\\\\\"" Sources --include='*.swift'
+swiftc -o /tmp/arch Tests/Standalone/ArchitectureConformanceTests.swift && /tmp/arch && rm /tmp/arch
+```
+
+## 4. 发布前风险清单（按优先级）
+
+1. **文档误导（T4）**：`CONTRIBUTING.md` 仍写 `swift test` 作为必过命令（CLT 无 XCTest 运行时，
+   实际主基线是 `swift run VibeFocusTestRunner` + `bash Tests/run_all_tests.sh`）；README 未列
+   Linux 纯逻辑通道与 `Tests/Runner/` 的 388 域规模；CHANGELOG 的 Unreleased 已含主题/样式但
+   未记录本轮 6 处修复与第四十六轮审计。
+2. **转义逻辑漂移风险（T2）**：5+3 份副本随未来改动任一漏改即注入/断裂语义漂移；收敛单出口并加
+   R12/R13 架构守护规则。
+3. **超大文件可维护性（T3 评估）**：50 个 >300 行文件，Linux 可编的 5 个为可候选；拆分必须
+   职责边界（类型/IO/编排/纯函数）且有测试锁。
+4. **macOS CI 全量覆盖率非硬门禁**：`VIBEFOCUS_COVERAGE_MIN` 默认 0，仅报告；发布前建议用
+   基线 ratchet（`--baseline docs/coverage-baseline.tsv`）确认不回退。
+5. **遗留远端分支**：`origin/test/*` 5 条未合并分支（2026-12-02 旧测试缝提交，其改动已以不同
+   提交进入 main，或为当时未合入的旧方案）——不影响 main，但发布前应确认是否需要归档清理。
+6. **死代码/零引用**：粗扫未发现单引用 static 函数异常；T3 做一次系统化符号引用核对后归因。
