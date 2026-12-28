@@ -68,6 +68,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (enforced by `ArchitectureConformanceTests` rules R12/R13), and regression
   `RunnerCoverageRound45BugfixTests` / `RunnerCoverageRound45RunnerTests` domains were added.
 
+- **Fourth-sixth/seventh-round code-quality pass (2026-12-29).** Mechanical,
+  behavior-preserving splits of the largest source files: `InputBubbleHistoryStore`
+  (313→223 lines, models/filter extracted to `InputBubbleHistoryModels.swift`),
+  `HookScriptGenerator` (371→276, hooks JSON generation split out),
+  `HookInstaller` (359→230, helper-file IO and the `ProjectHookInstaller` facade split
+  out), `CodexHookInstaller` (327→234, pure document transforms split out),
+  `ClaudeHookPreferences` (316→293, endpoint/port helpers split out), `Doctor`
+  (539→286 + entry/reports extensions) and `AgentCLI` (570→106 + router/execution
+  extensions) — 50 → 43 files over 300 lines. Repeated helpers were converged into
+  `TextNormalization` (`nonEmpty`, `clampedUserPort`) with an R14 architecture guard;
+  the Linux pure-logic channel grew to 89 sources / 581 checks and
+  `ArchitectureConformanceTests` to 17 checks. Also fixed the same
+  `terminationHandler`-after-`run()` race in `YabaiClient` and `RemoteSpoolDrain`
+  that had caused sporadic fast-command timeouts.
+
 ### Changed
 
 - Bubble, history-panel and Markdown-preview colors, fonts and corner radii

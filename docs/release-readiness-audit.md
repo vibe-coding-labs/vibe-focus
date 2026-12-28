@@ -181,6 +181,11 @@ swiftc -o /tmp/arch Tests/Standalone/ArchitectureConformanceTests.swift && /tmp/
 
 ## 8. T2（第四十七轮）：重复 helper 收敛到 TextNormalization
 
+> 第四十七轮总览：第四十六轮 50 个 >300 行源文件 → 本轮拆 7 个（Doctor/AgentCLI 等）后 **43 个**；
+> Linux 纯逻辑清单 82 → **89 个源文件**（581 checks 全过），架构守护 R1–R14 共 **17 checks**；
+> 修复 3 处 `terminationHandler` 在 `run()` 之后安装的竞态（ShellRunner 上一轮，YabaiClient +
+> RemoteSpoolDrain 本轮，Linux t3H 断言 3 连跑复现 1 次后根治）。
+
 - 新增 `Sources/Support/TextNormalization.swift`（`nonEmpty(_:)` + `clampedUserPort(_:defaultValue:)`
   唯一出口，纳入 Linux 清单第 89 个文件）；
 - 旧入口全部改薄委托（调用方零改动）：`InputBubbleStyle.swift:226` / `InputBubbleTheme.swift:474`
