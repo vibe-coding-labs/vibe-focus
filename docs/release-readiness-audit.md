@@ -137,3 +137,19 @@ swiftc -o /tmp/arch Tests/Standalone/ArchitectureConformanceTests.swift && /tmp/
 5. **文档与代码漂移**：见 T4（CONTRIBUTING 的 `swift test` 误导、README 测试体系五层、CHANGELOG 本轮修复记录）。
 
 **结论**：全仓无零引用死代码需要删除；疑似重复 3 组均有明确保留理由（薄委托/互逆公式/文件私有 helper）。
+
+
+## 6. T4 发布前门禁与文档一致性（第四十六轮 T4）
+
+- **ArchitectureConformanceTests**：15 checks 全过（R1–R13 共 13 条规则 + 扫描文件数检查 +
+  零违例检查；R12/R13 为第四十六轮 T2 新增的转义单出口规则，自测 4 条在
+  `Tests/Standalone/ArchitectureConformanceTests.swift:220-231`）。
+- **CONTRIBUTING.md**：移除把 `swift test` 当必过命令的误导（CLT 无 XCTest 运行时），
+  改为真实五层门禁：`swift build` 零警告 / `bash Tests/run_all_tests.sh` /
+  `swift run VibeFocusTestRunner`（388 域）/ `python3 -m unittest discover -s scripts -p 'test_*.py'`（26 tests）/
+  `bash scripts/linux_pure_logic_tests.sh`（577 checks）；Pull Request Process 第 4 步同步更新。
+- **README.md / README.zh-CN.md**：开发段补 Python 工具单测与 Linux 纯逻辑通道命令（含
+  `linux_pure_logic_coverage.sh`），并写明五层测试体系（Runner 388 域 / Standalone 契约与架构守护 /
+  Linux 82 源文件 / scripts 工具单测 / XCTest 仅完整 Xcode）。
+- **CHANGELOG.md Unreleased**：Fixed 段新增第四十五轮 6 处真缺陷修复与 T2 转义收敛、
+  R12/R13 守护、两个新 Runner 回归域的记录。

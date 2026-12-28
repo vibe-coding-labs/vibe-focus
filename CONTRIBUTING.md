@@ -16,12 +16,25 @@ Thank you for your interest in contributing to VibeFocus! This guide will help y
 # Build
 swift build
 
-# Run tests
-swift test
+# Primary assertion baseline (fast; run before merging)
+swift run VibeFocusTestRunner
+
+# Standalone + script tests (ArchitectureConformanceTests, BundleIdentityContractTests, ...)
+bash Tests/run_all_tests.sh
+
+# Script/tooling unit tests (Python, no Swift toolchain needed)
+python3 -m unittest discover -s scripts -p 'test_*.py'
+
+# Linux-only pure-logic channel (no AppKit; runnable on any Linux host with Swift)
+bash scripts/linux_pure_logic_tests.sh
 
 # Run the app
 ./run.sh
 ```
+
+> `swift test` only works in a full Xcode install (the XCTest / Swift Testing runtime is
+> not shipped with Command Line Tools); the project's primary assertion baseline is
+> `swift run VibeFocusTestRunner` (Tests/Runner, 388 domains / 428 call sites).
 
 ### Install to ~/Applications
 
@@ -77,8 +90,13 @@ docs: update documentation
 
 ### Testing
 
-- All changes must pass the full test suite: `swift test`
-- New features should include corresponding tests
+- All changes must pass the full test baseline:
+  - `swift build` with zero warnings
+  - `bash Tests/run_all_tests.sh` (Standalone + Python tool tests + Runner registration check)
+  - `swift run VibeFocusTestRunner` (primary assertions; 388 domains registered in `Tests/Runner/main.swift`)
+  - `bash scripts/linux_pure_logic_tests.sh` for the pure-logic subset (also covers Linux CI hosts)
+- New features should include corresponding tests in `Tests/Runner/RunnerXxxTests.swift`
+  (and register the domain in `Tests/Runner/main.swift`) and, for pure logic, in the Linux channel
 - Pure logic should be extracted to static functions for testability
 
 ## Pull Request Process
@@ -86,7 +104,7 @@ docs: update documentation
 1. Fork the repository
 2. Create a feature branch from `main`
 3. Make your changes with clear commit messages
-4. Ensure `swift build` and `swift test` pass
+4. Ensure `swift build` (zero warnings), `bash Tests/run_all_tests.sh` and `swift run VibeFocusTestRunner` pass
 5. Open a pull request with a description of the changes
 
 ## Reporting Issues

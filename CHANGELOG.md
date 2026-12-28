@@ -54,6 +54,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `bubble style set --id <id>` on the CLI, and the installed skill documents the
   fields.
 
+- **Hardening fixes from the pre-release coverage/architecture audit (2026-12-28/29).**
+  Six real defects fixed with reproductions and regression assertions: yabai window/display
+  ids outside `UInt32` range (`SessionPanelLogic.geoMap`, `SpaceController+Switch` three sites,
+  `ScreenOverlayManager+SpaceQuery`) and corrupt SQLite `window_id` rows
+  (`WindowStateStore+Parsing`) no longer crash the process with Swift fatal errors;
+  `AgentApiRequestDecoder.decodeWindowID` rejects fractional `windowId` (5.5 was truncated to 5);
+  agent API `grid/create` with invalid `rows`/`cols` and `snapshots/capture|restore` with an
+  explicit invalid `name`/`id` now return 400 `bad_request` instead of silently falling back to
+  defaults (and creating a default grid); `ShellRunner` installs `terminationHandler` before
+  `run()` so fast commands cannot hit the race that turned them into spurious timeouts.
+  Also: `ScriptEscaping` is now the single source of truth for shell/AppleScript escaping
+  (enforced by `ArchitectureConformanceTests` rules R12/R13), and regression
+  `RunnerCoverageRound45BugfixTests` / `RunnerCoverageRound45RunnerTests` domains were added.
+
 ### Changed
 
 - Bubble, history-panel and Markdown-preview colors, fonts and corner radii

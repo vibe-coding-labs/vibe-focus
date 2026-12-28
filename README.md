@@ -320,10 +320,23 @@ bash Tests/run_all_tests.sh
 # Primary assertion baseline (fast; run before merging)
 swift run VibeFocusTestRunner
 
-# Coverage pipeline
+# Script/tooling unit tests (Python, no Swift toolchain needed)
+python3 -m unittest discover -s scripts -p 'test_*.py'
+
+# Linux pure-logic channel (82 pure source files, runnable on any Linux host with Swift)
+bash scripts/linux_pure_logic_tests.sh
+bash scripts/linux_pure_logic_coverage.sh
+
+# Coverage pipeline (macOS full run)
 bash scripts/coverage_test_runner.sh
 python3 scripts/coverage_report.py coverage.lcov --root .
 ```
+
+Test layers: `Tests/Runner/` is the primary assertion baseline (`VibeFocusTestRunner`,
+388 registered domains), `Tests/Standalone/` holds contract/architecture tests
+(`ArchitectureConformanceTests` R1–R13, bundle identity, website version),
+`Tests/Linux/` is the AppKit-free pure-logic channel, `scripts/test_*.py` covers tooling,
+and `Tests/XCTest/` holds Swift Testing suites (full Xcode only).
 
 The website lives in `website/`:
 
