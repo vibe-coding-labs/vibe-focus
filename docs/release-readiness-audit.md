@@ -177,3 +177,14 @@ swiftc -o /tmp/arch Tests/Standalone/ArchitectureConformanceTests.swift && /tmp/
   - `Sources/Support/AgentCLI.swift` 570 → `AgentCLI.swift` 106（命令模型）+ `AgentCLI+Router.swift` 217
     （参数解析纯函数）+ `AgentCLI+Execution.swift` 254（退出码/连接配置/执行器）。
 - 全仓 >300 行源文件：50 → **43 个**（第四十六轮审计基线 50 个；`MessageViews.swift` 等下轮继续）。
+
+
+## 8. T2（第四十七轮）：重复 helper 收敛到 TextNormalization
+
+- 新增 `Sources/Support/TextNormalization.swift`（`nonEmpty(_:)` + `clampedUserPort(_:defaultValue:)`
+  唯一出口，纳入 Linux 清单第 89 个文件）；
+- 旧入口全部改薄委托（调用方零改动）：`InputBubbleStyle.swift:226` / `InputBubbleTheme.swift:474`
+  的私有 `nonEmpty`；`SoundPreferencesModels.swift:88` 与 `ClaudeHookPreferences+Endpoint.swift:22`
+  的 `clampedUserPort`；
+- `ArchitectureConformanceTests` 新增 R14 端口钳制公式规则 + 2 条自测（15→17 checks，零违例）；
+- Linux 通道新增 `t4TextNormalizationRegressions`（3 checks，581 全过）。

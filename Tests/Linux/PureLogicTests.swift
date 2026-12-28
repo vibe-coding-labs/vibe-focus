@@ -62,6 +62,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t2bAuditRegressions()
     t4AuditRegressions()
     t4ScriptEscapingRegressions()
+    t4TextNormalizationRegressions()
     t3NewFilesBatchA()
     t3NewFilesBatchB()
     t3NewFilesBatchC()
@@ -4202,4 +4203,26 @@ func t4ScriptEscapingRegressions() {
               ScriptEscaping.shellQuoted("a'b") == "'a'\\''b'"
               && ScriptEscaping.appleScriptQuoted("a'b") == "a'b")
     }
+}
+
+
+// MARK: - T2（第四十七轮）TextNormalization 单一事实源回归：nonEmpty / clampedUserPort
+func t4TextNormalizationRegressions() {
+    check("t4: TextNormalization.nonEmpty 空白/空串/nil/正常",
+          TextNormalization.nonEmpty(nil) == nil
+          && TextNormalization.nonEmpty("") == nil
+          && TextNormalization.nonEmpty("  \t\n ") == nil
+          && TextNormalization.nonEmpty("  hi \n") == "hi"
+          && TextNormalization.nonEmpty("x") == "x")
+    check("t4: TextNormalization.clampedUserPort 0=默认/下限/上限/透传/负值",
+          TextNormalization.clampedUserPort(0, defaultValue: 39277) == 39277
+          && TextNormalization.clampedUserPort(80, defaultValue: 39277) == 1024
+          && TextNormalization.clampedUserPort(-5, defaultValue: 39277) == 1024
+          && TextNormalization.clampedUserPort(70000, defaultValue: 39277) == 65535
+          && TextNormalization.clampedUserPort(5000, defaultValue: 39277) == 5000
+          && TextNormalization.clampedUserPort(0, defaultValue: 0) == 0)
+    check("t4: 旧入口薄委托逐值等价（ClaudeHookPreferences.clampedUserPort）",
+          ClaudeHookPreferences.clampedUserPort(0) == ClaudeHookPreferences.defaultPort
+          && ClaudeHookPreferences.clampedUserPort(80, defaultValue: 8787) == 1024
+          && ClaudeHookPreferences.clampedUserPort(99999, defaultValue: 8787) == 65535)
 }

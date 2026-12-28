@@ -86,7 +86,7 @@ struct SoundPreferences: Codable, Equatable {
 
     /// 端口表单校验唯一事实源：0 = 恢复默认；其余钳制到 1024...65535。
     static func clampedUserPort(_ raw: Int, defaultValue: Int) -> Int {
-        raw == 0 ? defaultValue : min(max(raw, 1024), 65535)
+        TextNormalization.clampedUserPort(raw, defaultValue: defaultValue)
     }
 
     /// 新增一条空项目规则（默认音效，UI 中填项目名）

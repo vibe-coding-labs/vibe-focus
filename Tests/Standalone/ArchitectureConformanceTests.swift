@@ -170,6 +170,16 @@ let rules: [ConformanceRule] = [
         contextAnyPatterns: [],
         allowedFiles: ["ScriptEscaping.swift"]
     ),
+    // R14（第四十七轮 T2）：端口钳制公式单一事实源收敛。
+    // 此前 SoundPreferencesModels 与 ClaudeHookPreferences 各写一份同公式实现，
+    // 收敛到 TextNormalization.clampedUserPort，旧入口保留薄委托。
+    ConformanceRule(
+        id: "R14",
+        description: "端口钳制公式（min(max(raw, 1024), 65535)）只许 TextNormalization",
+        patterns: ["min(max(raw, 1024), 65535)"],
+        contextAnyPatterns: [],
+        allowedFiles: ["TextNormalization.swift"]
+    ),
 ]
 
 // MARK: - 扫描
@@ -228,6 +238,12 @@ do {
           isViolation(line: "        \"'\" + value.replacingOccurrences(of: \"'\", with: \"'\\\\''\") + \"'\"\n", basename: "Foo.swift", rule: r13))
     check("selftest: R13 放行 ScriptEscaping.shellQuoted 唯一定义处",
           !isViolation(line: "        \"'\" + value.replacingOccurrences(of: \"'\", with: \"'\\\\''\") + \"'\"\n", basename: "ScriptEscaping.swift", rule: r13))
+
+    let r14 = rules.first { $0.id == "R14" }!
+    check("selftest: R14 命中白名单外手写端口钳制公式",
+          isViolation(line: "        raw == 0 ? defaultValue : min(max(raw, 1024), 65535)\n", basename: "Foo.swift", rule: r14))
+    check("selftest: R14 放行 TextNormalization 唯一定义处",
+          !isViolation(line: "        raw == 0 ? defaultValue : min(max(raw, 1024), 65535)\n", basename: "TextNormalization.swift", rule: r14))
 }
 
 guard FileManager.default.fileExists(atPath: sourcesRoot.path) else {

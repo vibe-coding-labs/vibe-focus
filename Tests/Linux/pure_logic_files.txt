@@ -64,6 +64,7 @@ Sources/Support/MoveRollbackPlan.swift
 Sources/Support/PerfMonitorLogic.swift
 Sources/Support/RestoreInFlightRegistry.swift
 Sources/Support/ScriptEscaping.swift
+Sources/Support/TextNormalization.swift
 Sources/Support/VibeFocusConstants.swift
 Sources/Support/WindowFrameCommand.swift
 Sources/Support/WindowSettle.swift
