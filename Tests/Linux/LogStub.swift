@@ -17,6 +17,13 @@ func elapsedMilliseconds(since startAt: Date) -> Int {
     Int(Date().timeIntervalSince(startAt) * 1000)
 }
 
+/// 与 Sources/Support/Support.swift truncateForLog 语义一致的最小桩（SARecoveryState 引用）。
+func truncateForLog(_ text: String, limit: Int = 260) -> String {
+    guard text.count > limit else { return text }
+    let endIndex = text.index(text.startIndex, offsetBy: limit)
+    return "\(text[..<endIndex])..."
+}
+
 // YabaiAnimationGuard.swift 里的生产单例 `YabaiAnimationGuard.shared` 引用
 // SpaceController.shared.locateYabai()/runYabai(...)；真身依赖 AppKit/Yabai 全链
 // （Linux 不可编译）。纯逻辑集里只需让该单例的静态初始化能过类型检查——这里
@@ -24,6 +31,11 @@ func elapsedMilliseconds(since startAt: Date) -> Int {
 // YabaiAnimationGuard，不碰 shared 的真实发令）。
 final class SpaceController {
     static let shared = SpaceController()
+
+    /// 第四十八轮：SARecoveryState 真身引用的状态字段最小桩（纯逻辑通道不测恢复编排）。
+    var scriptingAdditionRecoverySucceeded = false
+    var canControlSpaces = false
+    var lastErrorMessage: String?
 
     /// 第四十八轮：FloatSettle 真身（已可 Linux 编译）引用的结局类型最小桩
     /// （纯逻辑通道不测 setWindowFloat 真身通道；仅让 FloatSettle 注入闭包类型成立）。

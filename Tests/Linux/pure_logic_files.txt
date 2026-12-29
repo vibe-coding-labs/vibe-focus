@@ -47,6 +47,7 @@ Sources/SessionRestore/SSHCommandParser.swift
 Sources/SessionRestore/SessionRestoreModels.swift
 Sources/Settings/MinimapRefreshPolicy.swift
 Sources/Space/CoordinateKit.swift
+Sources/Space/SpaceController+SARecoveryState.swift
 Sources/Space/SpaceController+Types.swift
 Sources/Space/YabaiClient.swift
 Sources/Space/YabaiErrorClassifier.swift

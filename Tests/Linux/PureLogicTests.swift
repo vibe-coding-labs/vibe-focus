@@ -68,6 +68,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t5WorkAreaLearningTests()
     t6RemoteSpoolTests()
     t6FloatSettleTests()
+    t6SARecoveryTests()
     t3NewFilesBatchA()
     t3NewFilesBatchB()
     t3NewFilesBatchC()
@@ -4523,4 +4524,54 @@ func t6FloatSettleTests() {
         read: { _ in nil }, clearCache: {}, sleep: { _ in }, pollSleep: { _ in })
     check("FS: knownWindowInfo 原样透传给 setFloat 闭包",
           passedInfo?.id == 10 && passedInfo?.title == "t" && passedInfo?.isMinimizedRaw == false)
+}
+
+// MARK: - T6（第四十八轮续）SARecoveryState 状态机真身直测（已纳入 Linux 清单）
+func t6SARecoveryTests() {
+    MainActor.assumeIsolated {
+    // recoveryVerdict 四态分类
+    check("SAR: recoveryVerdict 成功/SIP/用户取消/其它",
+          SpaceController.recoveryVerdict(success: true, outputOrError: "ok") == .succeeded
+          && SpaceController.recoveryVerdict(success: false, outputOrError: "System Integrity Protection is enabled") == .blockedBySIP
+          && SpaceController.recoveryVerdict(success: false, outputOrError: "User Canceled the operation") == .userDeclined
+          && SpaceController.recoveryVerdict(success: false, outputOrError: "yabai: load-sa failed") == .failedOther)
+    // autoRecoveryAllowed 四态退避
+    check("SAR: autoRecoveryAllowed SIP 永不重试 / succeeded 不需 / 7d / 24h",
+          !SpaceController.autoRecoveryAllowed(verdict: .blockedBySIP, hoursSince: 99999)
+          && !SpaceController.autoRecoveryAllowed(verdict: .succeeded, hoursSince: 99999)
+          && !SpaceController.autoRecoveryAllowed(verdict: .userDeclined, hoursSince: 7*24 - 1)
+          && SpaceController.autoRecoveryAllowed(verdict: .userDeclined, hoursSince: 7*24)
+          && !SpaceController.autoRecoveryAllowed(verdict: .failedOther, hoursSince: 24 - 1)
+          && SpaceController.autoRecoveryAllowed(verdict: .failedOther, hoursSince: 24))
+    // UserDefaults 隔离：load/record 协议（用真实 standard 快照-还原）
+    let d = UserDefaults.standard
+    let keys = ["saRecoveryVerdict", "saRecoveryVerdictAt", "scriptingAdditionRecoveryFailedAt"]
+    let saved = keys.map { d.object(forKey: $0) }
+    defer { for (k, v) in zip(keys, saved) { if let v { d.set(v, forKey: k) } else { d.removeObject(forKey: k) } } }
+    for k in keys { d.removeObject(forKey: k) }
+    MainActor.assumeIsolated {
+        let sc = SpaceController.shared
+        let empty = sc.loadRecoveryState()
+        check("SAR: 无持久化 → (nil, 0)", empty.verdict == nil && empty.hoursSince == 0)
+        sc.recordRecoveryState(.blockedBySIP, op: "t6", output: "SIP")
+        let loaded = sc.loadRecoveryState()
+        check("SAR: record blockedBySIP → load 回该 verdict 且 hoursSince>=0",
+              loaded.verdict == .blockedBySIP && loaded.hoursSince >= 0)
+        // 防降级：blockedBySIP 不被 failedOther 覆盖
+        sc.recordRecoveryState(.failedOther, op: "t6", output: "yabai fail")
+        check("SAR: blockedBySIP 不被 failedOther 降级覆盖（仅刷新时间戳）",
+              sc.loadRecoveryState().verdict == .blockedBySIP)
+        // record succeeded 更新状态字段真值（经桩属性）
+        sc.recordRecoveryState(.succeeded, op: "t6", output: "ok")
+        check("SAR: record succeeded → scriptingAdditionRecoverySucceeded=true + lastErrorMessage=nil",
+              sc.scriptingAdditionRecoverySucceeded && sc.canControlSpaces && sc.lastErrorMessage == nil)
+        d.removeObject(forKey: "saRecoveryVerdict")
+        d.removeObject(forKey: "saRecoveryVerdictAt")
+        d.set(12345.0, forKey: "scriptingAdditionRecoveryFailedAt")
+        let legacy = sc.loadRecoveryState()
+        check("SAR: legacy 失败时间戳迁移 → failedOther + 删除旧键",
+              legacy.verdict == .failedOther
+              && d.object(forKey: "scriptingAdditionRecoveryFailedAt") == nil)
+    }
+    }
 }
