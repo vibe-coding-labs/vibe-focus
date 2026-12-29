@@ -73,6 +73,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t6RemoteBindingTests()
     t6RemoteSpoolDrainerTests()
     t6RemoteSpoolDrainerMoreTests()
+    t7RemainingArms()
     t3NewFilesBatchA()
     t3NewFilesBatchB()
     t3NewFilesBatchC()
@@ -4830,5 +4831,67 @@ func t6RemoteSpoolDrainerMoreTests() {
         let acc = LockedDataAccumulator()
         acc.append(Data("ab".utf8)); acc.append(Data("cd".utf8))
         check("DR2: LockedDataAccumulator 累加", String(data: acc.value, encoding: .utf8) == "abcd")
+    }
+}
+
+// MARK: - T7（第四十八轮续）剩余可达臂：SARecoveryState 其余判决 / SessionActivityTracker 剪枝 / YabaiClient catch
+func t7RemainingArms() {
+    MainActor.assumeIsolated {
+        // 1) SARecoveryState record 其余三判决分支（userDeclined/failedOther 文案 + 字段）
+        let d = UserDefaults.standard
+        let keys = ["saRecoveryVerdict", "saRecoveryVerdictAt", "scriptingAdditionRecoveryFailedAt"]
+        let saved = keys.map { d.object(forKey: $0) }
+        defer { for (k, v) in zip(keys, saved) { if let v { d.set(v, forKey: k) } else { d.removeObject(forKey: k) } } }
+        for k in keys { d.removeObject(forKey: k) }
+        let sc = SpaceController.shared
+        sc.recordRecoveryState(.userDeclined, op: "t7", output: "x")
+        check("SAR7: userDeclined → 文案含「已取消」+ 状态 false",
+              sc.lastErrorMessage?.contains("已取消") == true
+              && !sc.scriptingAdditionRecoverySucceeded
+              && sc.loadRecoveryState().verdict == .userDeclined)
+        sc.recordRecoveryState(.failedOther, op: "t7", output: "y")
+        check("SAR7: failedOther → 文案含管理员权限 + 状态 false",
+              sc.lastErrorMessage?.contains("管理员权限") == true
+              && !sc.scriptingAdditionRecoverySucceeded
+              && sc.loadRecoveryState().verdict == .failedOther)
+        sc.recordRecoveryState(.blockedBySIP, op: "t7", output: "z")
+        check("SAR7: blockedBySIP → 文案含 SIP + 状态 false",
+              sc.lastErrorMessage?.contains("SIP") == true
+              && !sc.scriptingAdditionRecoverySucceeded)
+
+        // 2) SessionActivityTracker：prune 超龄/容量 + 非 persistable 不写文件
+        let tr = SessionActivityTracker.shared
+        tr.resetForTesting()
+        let base = Date()
+        tr.record(sessionID: "old", event: .stop, code: nil, at: base.addingTimeInterval(-90000))
+        tr.record(sessionID: "live", event: .stop, code: "ok", at: base)
+        check("SAT7: record 后 activity(for:) 命中且 prune 清超龄",
+              tr.activity(for: "live")?.lastCode == "ok" && tr.activity(for: "old") == nil)
+        // prune maxSessions 容量淘汰最旧（事件时间序）
+        for i in 0..<5 {
+            tr.record(sessionID: "s\(i)", event: .stop, code: nil, at: base.addingTimeInterval(Double(i)))
+        }
+        tr.prune(now: base.addingTimeInterval(10), maxAge: 3600, maxSessions: 2)
+        check("SAT7: prune maxSessions=2 保留事件时间最新（s4/s3）",
+              tr.activities.count == 2 && tr.activities["s4"] != nil && tr.activities["s3"] != nil)
+        tr.resetForTesting()
+        check("SAT7: resetForTesting 清空", tr.activities.isEmpty)
+
+        // 3) YabaiClient catch 臂可达性：注入不可执行路径
+        // findViaUserShell/findViaBashWhich 依赖 /usr/bin/env 与 /bin/bash 真实存在；catch 仅在
+        // Process.run 抛错时触发——用非可执行路径无法直接注入（无参数缝）。改为覆盖
+        // cachedPathBox 命中分支：先设置 VIBEFOCUS_YABAI_PATH 使 yabaiPath 返回注入并跳过缓存。
+        let savedYabai = ProcessInfo.processInfo.environment["VIBEFOCUS_YABAI_PATH"]
+        defer {
+            if let savedYabai { setenv("VIBEFOCUS_YABAI_PATH", savedYabai, 1) } else { unsetenv("VIBEFOCUS_YABAI_PATH") }
+        }
+        // 注入临时可执行脚本，验证 yabaiPath 返回它（注入缝命中行 43-46）
+        let fake = NSTemporaryDirectory() + "t7-yabai-\(UUID().uuidString).sh"
+        try? "#!/bin/sh\nexit 0\n".write(toFile: fake, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake)
+        defer { try? FileManager.default.removeItem(atPath: fake) }
+        setenv("VIBEFOCUS_YABAI_PATH", fake, 1)
+        check("YB7: VIBEFOCUS_YABAI_PATH 注入命中 yabaiPath",
+              YabaiClient.yabaiPath() == fake)
     }
 }
