@@ -90,6 +90,21 @@ if ! "$SWIFTC" -parse-as-library -D VIBEFOCUS_CLI_HARNESS -I "$SHIMS_DIR" -o "$B
   exit 2
 fi
 
+# --mcp 模式：编译真实 MCPProtocol 的 Linux stdio 桥（镜像 Sources/MCPBridge/main.swift）
+MCP_BIN="$OUT_DIR/linux_mcp_harness"
+if [ "${1:-}" = "--mcp" ]; then
+  echo "==> 编译 Linux MCP stdio 桥（真实 MCPProtocol + MCPBridge 同构壳）"
+  if ! "$SWIFTC" -parse-as-library -D VIBEFOCUS_CLI_HARNESS -I "$SHIMS_DIR" -o "$MCP_BIN" \
+      "${SOURCES[@]}" \
+      Tests/Linux/PlatformShims.swift Tests/Linux/HostStubs.swift Tests/Linux/CliStubs.swift Tests/Linux/LogStub.swift \
+      Tests/Linux/McpBridgeHarnessMain.swift 2>"$OUT_DIR/mcp-harness-build.log"; then
+    echo "linux_cli_harness: MCP 桥编译失败" >&2
+    grep -E "error:" "$OUT_DIR/mcp-harness-build.log" | head -20 >&2 || cat "$OUT_DIR/mcp-harness-build.log" >&2
+    exit 2
+  fi
+  echo "linux_cli_harness: MCP 桥构建完成 → $MCP_BIN"
+  exit 0
+fi
 if [ "${1:-}" = "--build-only" ]; then
   echo "linux_cli_harness: 仅构建完成 → $BIN"
   exit 0

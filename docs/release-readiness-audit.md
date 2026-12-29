@@ -321,3 +321,66 @@ swiftc -o /tmp/arch Tests/Standalone/ArchitectureConformanceTests.swift && /tmp/
   标记块）→ status registered=true → 重注册幂等 → unregister 两处摘除；bubble theme/style
   list 缺失零告警 / 合法自定义命中 / 损坏如实告警。
 - `/opt/swift/usr/bin/swift*` 已 symlink 到 `~/.local/bin/`（本机 PATH 直接可用）。
+
+
+## 11. Linux 可编译 / 可运行边界（第四十八轮 T5 结论）
+
+> 问题：vibe-focus 能在 Linux 下编译起来、跑起来吗？
+
+### 11.1 结论（一句话）
+
+**不能整包构建（macOS AppKit/SwiftUI 产品），但可用的「外部能力层」大部分可以在 Linux 真实编译并运行**：
+CLI（含 help/skill/mcp 自配置、bubble theme/style list、settings/notify 等 API 转发）与
+MCP stdio 桥（initialize/tools/list/tools/call）都已在 Linux 用真实 Sources 编译成可执行文件并端到端跑通；
+完整 App（窗口管理/气泡 UI/设置窗）仅限 macOS。
+
+### 11.2 量化：268 个 Swift 文件的可移植面
+
+按 `^import` 分类（无 AppKit/SwiftUI/Cocoa/Carbon/ApplicationServices/UserNotifications/
+ServiceManagement/QuartzCore/UniformTypeIdentifiers/Combine/GCDWebServer/CoreFoundation 依赖计可移植）：
+
+- **可移植（Linux 可编）**：124 个文件 / **18,429 行**（占全仓 52,516 行的 35%）；
+- **macOS 专有**：144 个文件：`AppKit` 109、`SwiftUI` 46、`ApplicationServices` 24、`Carbon` 14、
+  `Cocoa` 9、`UniformTypeIdentifiers` 7、`CoreFoundation` 4、`Combine` 3、`ServiceManagement` 1、
+  `UserNotifications` 1、`QuartzCore` 1、`GCDWebServer`（依赖 Foundation.h Objective-C，Linux 无法编）。
+- 可移植面按模块：Support 4,119 行、Hook 4,582、TerminalGrid 1,475、SessionRestore 1,159、
+  Space 1,156、Window 1,120、App 1,044、Bubble 1,002、Api 1,329（全部）、Overlay 265、Toggle 335、
+  TitleEditor 301、Layout 174、Screen 127、HotKey 100、Settings 67。
+- 复核命令：
+  ```bash
+  python3 - <<'PY'
+  import glob,re
+  mac={'AppKit','SwiftUI','Cocoa','Carbon','ApplicationServices','UserNotifications','ServiceManagement','QuartzCore','UniformTypeIdentifiers','Combine','GCDWebServer','CoreFoundation'}
+  ok=tot=0
+  for f in glob.glob('Sources/**/*.swift',recursive=True):
+      t=open(f).read(); n=len(t.splitlines()); tot+=n
+      if not (set(re.findall(r'^import\s+(\w+)',t,re.M)) & mac): ok+=n
+  print(ok,tot)
+  PY
+  ```
+
+### 11.3 已在 Linux 实测跑通的链路（本机 `/opt/swift` 6.1.2 真实编译）
+
+| 链路 | 可执行 | 实测 |
+|---|---|---|
+| CLI help / skill（Claude+Codex）/ mcp / bubble theme·style list | `.build-linux-pure/linux_cli_harness`（102 真身源文件） | `scripts/linux_cli_harness_tests.sh` **27/27** |
+| CLI 转发 App 命令 API（settings get/set、bubble theme/style set、401→4、不可达→3） | 同上 + 本地 127.0.0.1 模拟服务器 | `scripts/linux_cli_api_e2e_tests.sh` A1–A8 全过 |
+| MCP stdio 桥（真实 `MCPProtocol` 源，initialize/tools/list/tools/call 真打 curl） | `.build-linux-pure/linux_mcp_harness` | 同上 B1–B5 全过 |
+| 纯逻辑内核（81→89+ 源文件） | `.build-linux-pure/linux_pure_logic_tests` | **595 checks** |
+
+### 11.4 不能在 Linux 运行的部分（根因与边界）
+
+- AppKit/SwiftUI 视图与窗口管理（109+46 文件）：Linux 无 WindowServer/NSWindow/NSApp；
+- AX API（ApplicationServices 24 文件）、Carbon 全局热键（14 文件）、UserNotifications/ServiceManagement/QuartzCore；
+- GCDWebServer（`/claude/hook` 监听）: Objective-C 依赖 `Foundation/Foundation.h` 头，Linux 不能编
+  （CLI 的 API 路径仍用 curl 已验证；hook server 本身需 macOS 或换实现）；
+- 真实 yabai/AX 行为：Linux 无 yabai 与 WindowServer。
+
+因此「本地实际运行」的可运行入口为：
+```bash
+bash scripts/linux_cli_harness.sh --build-only   # CLI
+bash scripts/linux_cli_harness.sh --mcp          # MCP stdio 桥
+bash scripts/linux_cli_harness_tests.sh          # CLI E2E 27 断言
+bash scripts/linux_cli_api_e2e_tests.sh          # CLI 转发 + MCP E2E 13 断言
+bash scripts/linux_pure_logic_tests.sh           # 595 纯逻辑断言
+```

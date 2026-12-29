@@ -14,12 +14,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "linux_cli_harness.sh"
 BEHAVIOR = ROOT / "scripts" / "linux_cli_harness_tests.sh"
+API_E2E = ROOT / "scripts" / "linux_cli_api_e2e_tests.sh"
+MCP_MIRROR = ROOT / "Tests" / "Linux" / "McpBridgeHarnessMain.swift"
 STUB_FILES = [
     ROOT / "Tests" / "Linux" / "CliStubs.swift",
     ROOT / "Tests" / "Linux" / "CliMain.swift",
     ROOT / "Tests" / "Linux" / "shims" / "ApplicationServicesShim.swift",
     ROOT / "Tests" / "Linux" / "shims" / "CarbonShim.swift",
 ]
+LIST_FILE = ROOT / "Tests" / "Linux" / "pure_logic_files.txt"
 REAL_SOURCES = [
     "Sources/Api/AgentApiCore.swift",
     "Sources/Support/AgentCLI.swift",
@@ -39,7 +42,7 @@ REAL_SOURCES = [
 
 class LinuxCliHarnessTests(unittest.TestCase):
     def test_harness_and_stub_files_exist(self):
-        for path in [SCRIPT, BEHAVIOR] + STUB_FILES:
+        for path in [SCRIPT, BEHAVIOR, API_E2E, MCP_MIRROR] + STUB_FILES:
             self.assertTrue(path.is_file(), f"缺少文件: {path}")
 
     def test_harness_compiles_real_cli_sources(self):
@@ -48,6 +51,19 @@ class LinuxCliHarnessTests(unittest.TestCase):
             self.assertIn(rel, text, f"harness 未包含真身源文件: {rel}")
         self.assertIn("VIBEFOCUS_CLI_HARNESS", text)
         self.assertIn("-parse-as-library", text)
+        self.assertIn("--mcp", text)
+        self.assertIn("McpBridgeHarnessMain.swift", text)
+        # MCPProtocol 真身经纯逻辑清单进入编译集合（由 --mcp 模式使用）
+        listed = LIST_FILE.read_text(encoding="utf-8")
+        self.assertIn("Sources/Api/MCPProtocol.swift", listed)
+
+    def test_api_e2e_script_declares_forwarding_and_mcp_chain(self):
+        text = API_E2E.read_text(encoding="utf-8")
+        for marker in ["mock_app.py", "127.0.0.1", "X-VibeFocus-Token",
+                       "linux_mcp_harness", "jsonrpc", "tools/call", "vibefocus_settings"]:
+            self.assertIn(marker, text, f"API E2E 脚本缺少: {marker}")
+        # 防「默认 0.0.0.0 监听」红线：仅绑 127.0.0.1
+        self.assertNotIn("0.0.0.0", text)
 
     def test_behavior_script_declares_chain_assertions(self):
         text = BEHAVIOR.read_text(encoding="utf-8")

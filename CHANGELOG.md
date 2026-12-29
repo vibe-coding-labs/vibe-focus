@@ -107,6 +107,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after the T3 split and the public visibility of `AgentSkillHost`/`AgentSkillHostSelection`;
   `VIBEFOCUS_MCP_BINARY` env seam was added to `MCPRegistration.mcpBinaryPath`.
 
+- **Linux runnable surface verified (2026-12-30).** The MCP stdio bridge compiles on Linux
+  from the real `MCPProtocol` source (`scripts/linux_cli_harness.sh --mcp`) and a local
+  127.0.0.1 mock App API drives both the CLI curl-forwarding path and MCP
+  `initialize`/`tools/list`/`tools/call` end to end (`scripts/linux_cli_api_e2e_tests.sh`,
+  13 checks). No whole-package build on Linux: 124 of 268 Swift files (18,429 of 52,516 lines)
+  are portable; the rest depend on AppKit/SwiftUI/ApplicationServices/Carbon/GCDWebServer.
+
 ### Changed
 
 - Bubble, history-panel and Markdown-preview colors, fonts and corner radii
