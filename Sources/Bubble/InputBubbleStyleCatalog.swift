@@ -119,6 +119,18 @@ enum InputBubbleStyleCatalog {
         return result.warnings
     }
 
+    /// 从 home 目录读取 bubble-styles.json 并解析（缺失 = 空集零告警；损坏 = 告警）。
+    /// CLI bubble style list 专用（第四十八轮 T1：同主题侧修复）。
+    static func parseUserStylesFile(home: String = NSHomeDirectory())
+        -> (styles: [String: InputBubbleStyleSpec], warnings: [String]) {
+        let path = InputBubbleStyleFiles.stylesPath(home: home)
+        guard FileManager.default.fileExists(atPath: path) else { return ([:], []) }
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else {
+            return ([:], ["bubble-styles.json 无法读取，已忽略全部自定义样式"])
+        }
+        return parseUserStyles(data: data)
+    }
+
     /// 把用户样式 JSON 解析成样式表（纯函数主力；Runner 直测不碰文件系统）。
     /// 形态宽容：数组 / {"styles": [...]} / 单个对象。parent 链解析：内置 →
     /// 已知用户样式 → 缺失/循环 → standard 兜底并告警。

@@ -297,6 +297,19 @@ enum InputBubbleThemeCatalog {
         return result.warnings
     }
 
+    /// 从 home 目录读取 bubble-themes.json 并解析（文件不存在 = 空集零告警；
+    /// 存在但损坏 = 照常告警）。CLI bubble theme list 专用（第四十八轮 T1 修复：
+    /// 旧实现把缺失文件当 Data() 传 parseUserThemes，误报「不是合法 JSON」）。
+    static func parseUserThemesFile(home: String = NSHomeDirectory())
+        -> (themes: [String: InputBubbleThemeSpec], warnings: [String]) {
+        let path = InputBubbleThemeFiles.themesPath(home: home)
+        guard FileManager.default.fileExists(atPath: path) else { return ([:], []) }
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else {
+            return ([:], ["bubble-themes.json 无法读取，已忽略全部自定义主题"])
+        }
+        return parseUserThemes(data: data, home: home)
+    }
+
     /// 把用户主题 JSON 解析成主题表（纯函数主力；Runner 直测不碰文件系统）。
     /// parent 链解析：内置 → 已知用户主题 → 缺失/循环 → cream 兜底并告警。
     static func parseUserThemes(

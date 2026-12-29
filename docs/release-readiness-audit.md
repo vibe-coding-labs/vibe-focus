@@ -193,3 +193,50 @@ swiftc -o /tmp/arch Tests/Standalone/ArchitectureConformanceTests.swift && /tmp/
   的 `clampedUserPort`；
 - `ArchitectureConformanceTests` 新增 R14 端口钳制公式规则 + 2 条自测（15→17 checks，零违例）；
 - Linux 通道新增 `t4TextNormalizationRegressions`（3 checks，581 全过）。
+
+
+## 8. 第四十八轮（2026-12-30）：气泡主题/样式现状审计 + AI 配置闭环
+
+### 8.1 气泡主题/样式能力矩阵（T1 调研）
+
+| 能力 | 事实源 | 状态 |
+|---|---|---|
+| 内置主题 6 套（cream/sakura/midnight/terminal/paper/mono） | `InputBubbleThemeCatalog.builtins` | ✓ 已实现 |
+| 内置版式样式 4 套（standard/compact/relaxed/minimal） | `InputBubbleStyleCatalog.builtins` | ✓ 已实现 |
+| 自定义主题文件 ~/.vibefocus/bubble-themes.json（数组/{"themes":[]}/单对象，parent 继承、告警、钳制） | `InputBubbleThemeCatalog.parseUserThemes` | ✓ 已实现 |
+| 自定义样式文件 ~/.vibefocus/bubble-styles.json | `InputBubbleStyleCatalog.parseUserStyles` | ✓ 已实现 |
+| 设置页主题/样式选择器 + 刷新自定义 + 预览 | `SettingsView+InputBubbleSection.swift:163-260` | ✓ 已实现 |
+| 外观策略 system/light/dark | `ThemeAppearanceOverride + InputBubblePreferences.appearanceOverride` | ✓ 已实现 |
+| Agent 设置白名单 bubble.theme / bubble.style / bubble.appearance | `AgentSettingsCatalog.swift:142-145,304-325` | ✓ 已实现 |
+| CLI bubble theme list / set --id；bubble style list / set --id | `AgentCLI.swift / AgentCLI+Router.swift:156-193` | ✓ 已实现 |
+| SKILL.md 指引 AI 写 bubble-themes.json / bubble-styles.json 并启用 | `AgentOnboarding.swift:46-70` | ✓ 已实现 |
+| 模板落盘 bubble-themes.example.json / bubble-styles.example.json | `Catalog.writeExampleIfDirectoryExists` | ✓ 已实现 |
+| 缺口 1：CLI list 在用户文件不存在时误报告警 | `AgentCLI+Execution.swift:130-132 / 162-164` | 缺陷（T1 修） |
+| 缺口 2：SKILL 仅装 Claude (~/.claude/skills)，未覆盖 Codex (~/.codex/skills) | `AgentOnboarding.swift:14-20` | 缺陷（T2 修） |
+| 缺口 3：CLI 无 help / skill / mcp 配置命令，AI 只能靠 Setting 页点按钮 | `AgentCLIRouter.swift:39-42` | 缺陷（T2 修） |
+
+### 8.2 T1 缺陷修复：CLI bubble list 缺失文件误报 invalid JSON
+
+- **复现**（最小程序实测）：`/tmp/definitely-no-bubble-themes-*.json` 不存在 → `Data(contentsOf:)` 抛错
+  → `?? Data()` 得 0 字节 → `JSONSerialization.jsonObject(with: Data())` 返回 nil → 误命中「不是合法 JSON」
+  分支，输出告警 `bubble-themes.json 不是合法 JSON，已忽略全部自定义主题`。CLI 的
+  `runBubbleThemeList`（`AgentCLI+Execution.swift:130-132`）与 `runBubbleStyleList`（`:162-164`）都这么写；
+  SKILL 明确让 AI 看 warnings 自检文件——未写自定义文件的 AI 反而看到「文件坏了」的假告警。
+- **修复**：在 `InputBubbleThemeCatalog.parseUserThemesFile(home:)` / `InputBubbleStyleCatalog.parseUserStylesFile(home:)`
+  做「文件不存在 → ([:], []) 零告警；存在则按内容解析（损坏仍告警）」；CLI list 改调用它。
+- **回归断言**（Runner 新域 `RunnerAgentCliConfigAndBubbleFixTests`）：
+  1. 缺失文件 → 零告警（主题/样式两侧）；
+  2. 损坏 JSON → 仍产出「不是合法 JSON」告警；
+  3. 合法自定义文件 → 正常解析并保留用户主题/样式行；
+  4. `AgentCLI.run(.bubbleThemeList/.bubbleStyleList)` 退出码 0。
+
+### 8.3 T2：AI 配置闭环（CLI help / skill / mcp + Codex 技能目标）
+
+- `AgentOnboarding` 新增 `SkillHost`（claude/codex），路径分别为 `~/.claude/skills/vibefocus/SKILL.md`
+  与 `~/.codex/skills/vibefocus/SKILL.md`；保留旧签名 `installSkill(home:port:token:)` 默认 Claude（薄委托），
+  新增 host 参数变体；SKILL 正文补 `help` / `skill` / `mcp` 命令与宿主说明。
+- `AgentCLICommand` 增加：`help`、`skillList`、`skillInstall(host:)`、`skillUninstall(host:)`、
+  `mcpStatus`、`mcpRegister(host:)`、`mcpUnregister(host:)`（全部本地执行，不走 curl）；`AgentCLIRouter`
+  新增 `help`/`skill`/`mcp` 顶层动词及 `--host claude|codex|both` 解析；`.usage` 同步更新。
+- Linux 通道（`AgentOnboarding` 已在清单）新增双宿主 skill 安装/幂等/卸载/0600 断言；Runner 新域测试 CLI
+  解析矩阵、usage 覆盖、本地执行返回码与 JSON。

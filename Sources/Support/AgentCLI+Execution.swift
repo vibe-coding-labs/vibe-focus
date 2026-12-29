@@ -127,10 +127,8 @@ public enum AgentCLI {
     // 便于 AI 自检刚写的 JSON 是否合法。
     @MainActor
     private static func runBubbleThemeList(home: String) -> Int32 {
-        let result = InputBubbleThemeCatalog.parseUserThemes(
-            data: (try? Data(contentsOf: URL(fileURLWithPath: home + "/.vibefocus/bubble-themes.json"))) ?? Data(),
-            home: home
-        )
+        // 第四十八轮 T1 修复：文件缺失 → 空集零告警（旧实现 Data() 喂解析器误报非法 JSON）
+        let result = InputBubbleThemeCatalog.parseUserThemesFile(home: home)
         var rows: [[String: Any]] = InputBubbleThemeCatalog.builtins.map {
             ["id": $0.id, "name": $0.name, "builtin": true]
         }
@@ -159,9 +157,8 @@ public enum AgentCLI {
 
     @MainActor
     private static func runBubbleStyleList(home: String) -> Int32 {
-        let result = InputBubbleStyleCatalog.parseUserStyles(
-            data: (try? Data(contentsOf: URL(fileURLWithPath: home + "/.vibefocus/bubble-styles.json"))) ?? Data()
-        )
+        // 第四十八轮 T1 修复：同主题侧（缺失文件零告警）
+        let result = InputBubbleStyleCatalog.parseUserStylesFile(home: home)
         var rows: [[String: Any]] = InputBubbleStyleCatalog.builtins.map {
             ["id": $0.id, "name": $0.name, "builtin": true]
         }
