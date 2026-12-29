@@ -32,6 +32,13 @@ enum MCPRegistration {
     /// 桥二进制安装位置：与主二进制同目录（run.sh 随包分发，见 run.sh MCP_BIN 段）。
     /// 非装机态（裸 Runner / 开发调试）返回 nil——注册前必须先升级安装。
     static func mcpBinaryPath(bundleExecutableURL: URL? = Bundle.main.executableURL) -> String? {
+        // 第四十八轮 T4 注入缝（对齐 VIBEFOCUS_YABAI_PATH）：VIBEFOCUS_MCP_BINARY 显式指定
+        // 桥二进制路径（Linux CLI harness 端到端实测 / 自定义安装位置）。生产不设置该变量
+        // → 行为与原先完全一致（与主二进制同目录的 VibeFocusMCP）。
+        if let override = ProcessInfo.processInfo.environment["VIBEFOCUS_MCP_BINARY"],
+           !override.isEmpty {
+            return override
+        }
         guard let exe = bundleExecutableURL else { return nil }
         return exe.deletingLastPathComponent().appendingPathComponent("VibeFocusMCP").path
     }

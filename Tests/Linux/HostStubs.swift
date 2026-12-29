@@ -60,4 +60,16 @@ final class NSRunningApplication {
 // HistoryStore 只用它取容量默认值（测试注入 capacityOverride 时不读）。
 enum InputBubblePreferences {
     static var historyLimit: Int { 1000 }
+    /// 第四十八轮 T4：CLI harness 编译真实主题/样式目录时引用的偏好字段最小值
+    /// （纯逻辑通道不测偏好持久化；macOS Runner 用真身 InputBubblePreferences）。
+    /// appearanceOverride 类型用 StubThemeAppearance 占位——纯逻辑清单不含
+    /// ThemeAppearanceOverride（InputBubbleTheme.swift 未入清单），只有 CLI harness
+    /// 同时编译真身主题文件时才会看到真实枚举。为此偏好桩的该字段仅 CLI 侧用。
+    static var themeID: String { "cream" }
+    static var styleID: String { "standard" }
+    #if VIBEFOCUS_CLI_HARNESS
+    // 仅 CLI harness（额外编译 InputBubbleThemeDocument.swift 真身）提供；
+    // ThemeAppearanceOverride 真身枚举只在 CLI harness 的源文件集合里存在。
+    static var appearanceOverride: ThemeAppearanceOverride { .system }
+    #endif
 }

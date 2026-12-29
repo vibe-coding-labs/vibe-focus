@@ -228,8 +228,9 @@ enum InputBubbleThemeCatalog {
 
     // MARK: 用户主题缓存
 
-    private static var cachedUserThemes: [String: InputBubbleThemeSpec] = [:]
-    private static var cachedUserWarnings: [String] = []
+    // 第四十八轮 T4 修复：跨文件 extension（+UserFiles）读写 → 去 private 改 internal
+    static var cachedUserThemes: [String: InputBubbleThemeSpec] = [:]
+    static var cachedUserWarnings: [String] = []
 
     /// 用户主题文件当前解析出的主题（按 id 索引）；未调用 reload 时为空。
     static var userThemes: [String: InputBubbleThemeSpec] { cachedUserThemes }
@@ -251,7 +252,7 @@ enum InputBubbleThemeCatalog {
     }
 
     /// JSON 数组元素 → 主题文档（坏条目跳过并告警，不弃整文件）。
-    private static func decodeDocuments(
+    static func decodeDocuments(
         array: [Any], warnings: inout [String]
     ) -> [BubbleThemeDocument] {
         array.compactMap { element in

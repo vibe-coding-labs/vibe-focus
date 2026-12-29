@@ -97,6 +97,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (474→279 + `+UserFiles` 203) and `InputBubbleLogic` (621→237 + `+Layout` 159 + `+Plans` 235) —
   zero behavior change, 43 → 41 files over 300 lines.
 
+- **Linux CLI end-to-end harness (2026-12-30).** The real `AgentCLI`/`AgentOnboarding`/
+  `MCPRegistration`/theme-style catalog sources now compile to a Linux executable via
+  `scripts/linux_cli_harness.sh` (minimal AppKit/Carbon/CoreGraphics stubs only) and
+  `scripts/linux_cli_harness_tests.sh` (27 checks) drives `help`, `skill` and `mcp`
+  install/status/uninstall for both Claude Code and Codex, plus `bubble theme list` /
+  `bubble style list` across missing/valid/corrupt user JSON files. This real compilation
+  also caught and fixed the `private` cross-file visibility of `InputBubbleThemeCatalog`
+  after the T3 split and the public visibility of `AgentSkillHost`/`AgentSkillHostSelection`;
+  `VIBEFOCUS_MCP_BINARY` env seam was added to `MCPRegistration.mcpBinaryPath`.
+
 ### Changed
 
 - Bubble, history-panel and Markdown-preview colors, fonts and corner radii

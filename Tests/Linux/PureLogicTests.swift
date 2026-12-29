@@ -64,6 +64,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t4ScriptEscapingRegressions()
     t4TextNormalizationRegressions()
     t5SkillHostTests()
+    t5McpBinaryEnvSeam()
     t3NewFilesBatchA()
     t3NewFilesBatchB()
     t3NewFilesBatchC()
@@ -4290,4 +4291,21 @@ func t5SkillHostTests() {
           && body.contains("mcp status")
           && body.contains("--host claude|codex|both")
           && body.contains(".codex/skills/vibefocus"))
+}
+
+
+// MARK: - T4（第四十八轮）MCPRegistration.mcpBinaryPath 的 VIBEFOCUS_MCP_BINARY 注入缝
+func t5McpBinaryEnvSeam() {
+    let saved = ProcessInfo.processInfo.environment["VIBEFOCUS_MCP_BINARY"]
+    defer {
+        if let saved { setenv("VIBEFOCUS_MCP_BINARY", saved, 1) } else { unsetenv("VIBEFOCUS_MCP_BINARY") }
+    }
+    setenv("VIBEFOCUS_MCP_BINARY", "/tmp/custom/VibeFocusMCP", 1)
+    check("t4: VIBEFOCUS_MCP_BINARY 注入缝覆盖 bridge 路径",
+          MCPRegistration.mcpBinaryPath(bundleExecutableURL: nil) == "/tmp/custom/VibeFocusMCP"
+          && MCPRegistration.mcpBinaryPath(bundleExecutableURL: URL(fileURLWithPath: "/A/B/VibeFocus")) == "/tmp/custom/VibeFocusMCP")
+    unsetenv("VIBEFOCUS_MCP_BINARY")
+    check("t4: 未注入时回落主二进制同目录 VibeFocusMCP",
+          MCPRegistration.mcpBinaryPath(bundleExecutableURL: URL(fileURLWithPath: "/A/B/VibeFocus"))?
+            .hasSuffix("/A/B/VibeFocusMCP") == true)
 }

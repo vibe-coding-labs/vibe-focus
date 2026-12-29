@@ -265,3 +265,42 @@ swiftc -o /tmp/arch Tests/Standalone/ArchitectureConformanceTests.swift && /tmp/
   `InputBubbleLogic+Layout.swift` 159（InputBubbleLayout 几何与跟随定位）+
   `InputBubbleLogic+Plans.swift` 235（语音/失焦/休眠/粘贴落地/激活/前台身份/面板构建计划）。
 - 全仓 >300 行源文件：43 → 41（第四十七轮基线 43）。
+
+
+## 10. T4（第四十八轮）：Linux 下真实 Sources 的 CLI 端到端实测（新通道）
+
+> 背景：本机为 Linux，Swift 工具链在 `/opt/swift/usr/bin`（已 symlink 到 `~/.local/bin/swift*`）。
+> 全包 `swift build` 在 Linux 因 GCDWebServer(`Foundation.h`)/AppKit 不可编；新增**可执行 CLI
+> 镜像通道**用真实 Sources 编译出与 AppEntry 同构的 CLI 入口，跑整条命令链路。
+
+### 10.1 修复（Linux 编译暴露的 2 个真问题）
+
+1. `AgentSkillHost` / `AgentSkillHostSelection` 原为 internal，而 `public enum AgentCLICommand`
+   的关联值引用它们 → Swift 报 `enum case in a public enum uses an internal type`；改为 `public`
+   （`Sources/Api/AgentOnboarding.swift:11/32`，属性与函数补 public）。
+2. T3 拆分后 `InputBubbleThemeCatalog+UserFiles.swift` 跨文件访问 `cachedUserThemes/cachedUserWarnings/
+   decodeDocuments` 仍是 `private` → `swiftc` 报 `inaccessible due to 'private' protection level`；
+   去 private 改 internal（`Sources/Bubble/InputBubbleThemeCatalog.swift:231/232/255`）。
+   （此前只跑了 `swiftc -parse`，它不查可见性；本轮真实编译才发现。）
+3. 新增注入缝 `VIBEFOCUS_MCP_BINARY`（`Sources/Api/MCPRegistration.swift mcpBinaryPath`，对齐
+   `VIBEFOCUS_YABAI_PATH` 模式）：Linux harness 无 App bundle 内桥二进制 → mcp register 可真实
+   走写入链路；生产不设该变量行为不变；Linux `t5McpBinaryEnvSeam` 2 checks 锁定。
+
+### 10.2 新增可执行通道与脚本
+
+- `Tests/Linux/CliStubs.swift`（AppKit/Carbon/CoreGraphics 最小桩：NSFont/NSColor/NSEvent/
+  NSApplication/NSParagraphStyle/CGWindowListOption/键码常量）、`Tests/Linux/CliMain.swift`（@main
+  入口，与 AppEntry CLI 分发同构，加 `VIBEFOCUS_CLI_HOME` 隔离缝）、`Tests/Linux/shims/
+  ApplicationServicesShim.swift` 与 `CarbonShim.swift` 模块垫片。
+- `scripts/linux_cli_harness.sh [--build-only] [-- args...]`：编译 102 个真身源文件（纯逻辑清单 +
+  AgentApiCore/AgentCLI 三件/CGWindowEntry/LayoutAction/HotKeyConfiguration/主题与样式目录）为
+  `.build-linux-pure/linux_cli_harness` 并运行。
+- `scripts/linux_cli_harness_tests.sh`：27 条端到端断言（`linux_cli_harness_tests: 27 checks, 27 passed`）：
+  - A：help 用法/退 0、非法 `--host` 退 2 + 用法提示、未知动词 `notOurs`、sessions list 空表；
+  - B：skill 双宿主初始未装 → install 两宿主 SKILL.md 落盘 0600（frontmatter 与新命令）→ list
+    installed=true → 重装 changed=false 幂等 → uninstall 清空两宿主目录（空目录摘除）→ 再卸载幂等；
+  - C：mcp register 两宿主写 `~/.claude.json` 的 `mcpServers.vibefocus.command` 与
+    `~/.codex/config.toml` 标记块 → status registered=true → 重注册 changed=false → unregister
+    摘除两处；损坏/幂等已含；
+  - D：bubble theme/style list 缺失文件 → 6 主题/4 样式零告警；合法自定义 JSON → 7/5 + 自定义条目；
+    损坏/顶层非对象 → 告警保留。

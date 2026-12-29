@@ -8,11 +8,12 @@ import Foundation
 // 两者同源：正文都从 generateBody 派生（单一事实源），凭证由调用方传入。
 
 /// 技能包宿主目标（第四十八轮 T2）：Claude Code (~/.claude/skills) 与 Codex CLI (~/.codex/skills)。
-enum AgentSkillHost: String, CaseIterable, Equatable, Sendable {
+/// public：被 public enum AgentCLICommand 的关联值引用（Swift 要求 public 枚举的关联类型同为 public）。
+public enum AgentSkillHost: String, CaseIterable, Equatable, Sendable {
     case claude
     case codex
 
-    var displayName: String {
+    public var displayName: String {
         switch self {
         case .claude: return "Claude Code"
         case .codex: return "Codex CLI"
@@ -20,7 +21,7 @@ enum AgentSkillHost: String, CaseIterable, Equatable, Sendable {
     }
 
     /// 技能目录根（相对 home）
-    var skillsDirRelative: String {
+    public var skillsDirRelative: String {
         switch self {
         case .claude: return ".claude/skills"
         case .codex: return ".codex/skills"
@@ -29,12 +30,12 @@ enum AgentSkillHost: String, CaseIterable, Equatable, Sendable {
 }
 
 /// CLI `--host` 选择（claude / codex / both）。
-enum AgentSkillHostSelection: String, CaseIterable, Equatable, Sendable {
+public enum AgentSkillHostSelection: String, CaseIterable, Equatable, Sendable {
     case claude
     case codex
     case both
 
-    var hosts: [AgentSkillHost] {
+    public var hosts: [AgentSkillHost] {
         switch self {
         case .claude: return [.claude]
         case .codex: return [.codex]
