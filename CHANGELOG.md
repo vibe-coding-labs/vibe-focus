@@ -83,6 +83,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `terminationHandler`-after-`run()` race in `YabaiClient` and `RemoteSpoolDrain`
   that had caused sporadic fast-command timeouts.
 
+- **AI self-configuration through the CLI (2026-12-30).** Agents can now discover
+  and configure VibeFocus without the user clicking the settings page:
+  `VibeFocusHotkeys help` prints the full command reference; `skill list|install|uninstall
+  [--host claude|codex|both]` installs the bundled SKILL.md into `~/.claude/skills/vibefocus/`
+  and/or `~/.codex/skills/vibefocus/` (credentials embedded, 0600); `mcp status|register|unregister
+  [--host claude|codex|both]` manages the `vibefocus_*` MCP registration in `~/.claude.json` and
+  `~/.codex/config.toml`; and `bubble theme list` / `bubble style list` no longer emit a false
+  "not valid JSON" warning when the user theme/style file simply does not exist.
+
 ### Changed
 
 - Bubble, history-panel and Markdown-preview colors, fonts and corner radii

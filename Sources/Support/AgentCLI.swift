@@ -32,6 +32,14 @@ public enum AgentCLICommand: Equatable, Sendable {
     /// B385：气泡版式样式命令（与主题对称）
     case bubbleStyleList
     case bubbleStyleSet(id: String)
+    /// 第四十八轮 T2：AI 自配置命令（help / skill 安装与状态 / MCP 注册与状态）——全部本地执行
+    case help
+    case skillList(host: AgentSkillHostSelection)
+    case skillInstall(host: AgentSkillHostSelection)
+    case skillUninstall(host: AgentSkillHostSelection)
+    case mcpStatus(host: AgentSkillHostSelection)
+    case mcpRegister(host: AgentSkillHostSelection)
+    case mcpUnregister(host: AgentSkillHostSelection)
 
     /// 转发 App 的 API 端点；nil = 本地直读命令。
     var apiEndpoint: AgentApiEndpoint? {
@@ -64,7 +72,9 @@ public enum AgentCLICommand: Equatable, Sendable {
             return AgentApiEndpoint.match(method: "GET", path: "/api/v1/settings")
         case .settingsSet:
             return AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
-        case .bubbleThemeList, .bubbleStyleList, .windowsList, .sessionsList:
+        case .bubbleThemeList, .bubbleStyleList, .windowsList, .sessionsList,
+             .help, .skillList, .skillInstall, .skillUninstall,
+             .mcpStatus, .mcpRegister, .mcpUnregister:
             return nil
         case .bubbleThemeSet, .bubbleStyleSet:
             return AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
@@ -99,7 +109,9 @@ public enum AgentCLICommand: Equatable, Sendable {
         case .bubbleStyleSet(let id):
             return ["key": "bubble.style", "value": id]
         case .status, .windowsList, .sessionsList, .snapshotsList, .settingsGet,
-             .bubbleThemeList, .bubbleStyleList:
+             .bubbleThemeList, .bubbleStyleList, .help,
+             .skillList, .skillInstall, .skillUninstall,
+             .mcpStatus, .mcpRegister, .mcpUnregister:
             return [:]
         }
     }

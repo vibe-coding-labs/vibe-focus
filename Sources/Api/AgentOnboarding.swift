@@ -7,16 +7,52 @@ import Foundation
 //    Claude Code 会话原生自带「怎么用 vibe-focus」的知识，无需重复粘贴。
 // 两者同源：正文都从 generateBody 派生（单一事实源），凭证由调用方传入。
 
+/// 技能包宿主目标（第四十八轮 T2）：Claude Code (~/.claude/skills) 与 Codex CLI (~/.codex/skills)。
+enum AgentSkillHost: String, CaseIterable, Equatable, Sendable {
+    case claude
+    case codex
+
+    var displayName: String {
+        switch self {
+        case .claude: return "Claude Code"
+        case .codex: return "Codex CLI"
+        }
+    }
+
+    /// 技能目录根（相对 home）
+    var skillsDirRelative: String {
+        switch self {
+        case .claude: return ".claude/skills"
+        case .codex: return ".codex/skills"
+        }
+    }
+}
+
+/// CLI `--host` 选择（claude / codex / both）。
+enum AgentSkillHostSelection: String, CaseIterable, Equatable, Sendable {
+    case claude
+    case codex
+    case both
+
+    var hosts: [AgentSkillHost] {
+        switch self {
+        case .claude: return [.claude]
+        case .codex: return [.codex]
+        case .both: return [.claude, .codex]
+        }
+    }
+}
+
 enum AgentOnboarding {
 
     static let skillName = "vibefocus"
 
-    static func skillDirectory(home: String = NSHomeDirectory()) -> String {
-        (home as NSString).appendingPathComponent(".claude/skills/\(skillName)")
+    static func skillDirectory(home: String = NSHomeDirectory(), host: AgentSkillHost = .claude) -> String {
+        (home as NSString).appendingPathComponent("\(host.skillsDirRelative)/\(skillName)")
     }
 
-    static func skillFilePath(home: String = NSHomeDirectory()) -> String {
-        (skillDirectory(home: home) as NSString).appendingPathComponent("SKILL.md")
+    static func skillFilePath(home: String = NSHomeDirectory(), host: AgentSkillHost = .claude) -> String {
+        (skillDirectory(home: home, host: host) as NSString).appendingPathComponent("SKILL.md")
     }
 
     // MARK: - 正文（提示词与技能包共用）
@@ -41,7 +77,22 @@ enum AgentOnboarding {
         VibeFocusHotkeys settings get / settings set --key sound.volume --value 0.5
         VibeFocusHotkeys bubble theme list / bubble theme set --id <id>
         VibeFocusHotkeys bubble style list / bubble style set --id <id>
+        VibeFocusHotkeys help                   # 全部命令与参数一览
+        VibeFocusHotkeys skill list [--host claude|codex|both]
+        VibeFocusHotkeys skill install [--host claude|codex|both]
+        VibeFocusHotkeys skill uninstall [--host claude|codex|both]
+        VibeFocusHotkeys mcp status [--host claude|codex|both]
+        VibeFocusHotkeys mcp register [--host claude|codex|both]
+        VibeFocusHotkeys mcp unregister [--host claude|codex|both]
         ```
+
+        ## 给 AI 自己装上技能包与 MCP（AI 可自配，不靠人点设置页）
+        1. `skill list` 看已装状态；`skill install --host both` 把本技能装入
+           `~/.claude/skills/vibefocus/SKILL.md` 与 `~/.codex/skills/vibefocus/SKILL.md`
+           （凭证内嵌、0600 权限；只写自己目录，不碰用户其它技能）。
+        2. `mcp status` 看 MCP 注册；`mcp register --host both` 把 vibefocus_* 工具
+           注册进 `~/.claude.json` 与 `~/.codex/config.toml`（写标记块、幂等）；
+           `mcp unregister --host both` 摘除。
 
         ## 给输入气泡定制主题（SKILL 配置开发）
         1. 先 `VibeFocusHotkeys bubble theme list` 看现有主题与内置 id
@@ -110,18 +161,18 @@ enum AgentOnboarding {
         let message: String
     }
 
-    static func isSkillInstalled(home: String = NSHomeDirectory(), port: Int, token: String) -> Bool {
+    static func isSkillInstalled(home: String = NSHomeDirectory(), port: Int, token: String, host: AgentSkillHost = .claude) -> Bool {
         let expected = generateSKILLMarkdown(port: port, token: token)
-        guard let current = try? String(contentsOfFile: skillFilePath(home: home), encoding: .utf8) else {
+        guard let current = try? String(contentsOfFile: skillFilePath(home: home, host: host), encoding: .utf8) else {
             return false
         }
         return current == expected
     }
 
     @discardableResult
-    static func installSkill(home: String = NSHomeDirectory(), port: Int, token: String) -> InstallResult {
-        let dir = skillDirectory(home: home)
-        let path = skillFilePath(home: home)
+    static func installSkill(home: String = NSHomeDirectory(), port: Int, token: String, host: AgentSkillHost = .claude) -> InstallResult {
+        let dir = skillDirectory(home: home, host: host)
+        let path = skillFilePath(home: home, host: host)
         let content = generateSKILLMarkdown(port: port, token: token)
         if let current = try? String(contentsOfFile: path, encoding: .utf8), current == content {
             return InstallResult(ok: true, changed: false, message: "技能包已是最新（\(path)）")
@@ -138,15 +189,15 @@ enum AgentOnboarding {
     }
 
     @discardableResult
-    static func uninstallSkill(home: String = NSHomeDirectory()) -> InstallResult {
-        let path = skillFilePath(home: home)
+    static func uninstallSkill(home: String = NSHomeDirectory(), host: AgentSkillHost = .claude) -> InstallResult {
+        let path = skillFilePath(home: home, host: host)
         guard FileManager.default.fileExists(atPath: path) else {
             return InstallResult(ok: true, changed: false, message: "技能包未安装")
         }
         do {
             try FileManager.default.removeItem(atPath: path)
             // 目录若空一并摘除（不碰用户其他技能目录）。
-            let dir = skillDirectory(home: home)
+            let dir = skillDirectory(home: home, host: host)
             if let entries = try? FileManager.default.contentsOfDirectory(atPath: dir), entries.isEmpty {
                 try? FileManager.default.removeItem(atPath: dir)
             }

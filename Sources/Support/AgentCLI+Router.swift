@@ -34,11 +34,18 @@ public enum AgentCLIRouter {
       bubble theme set --id <主题 id>      切换气泡主题（需设置写授权）
       bubble style list                   列出可用版式样式（内置+自定义，本地直读）
       bubble style set --id <样式 id>      切换版式样式（需设置写授权）
+      help                                打印本用法（本地直读）
+      skill list [--host claude|codex|both]   查看技能包安装状态（默认 claude）
+      skill install [--host ...]          安装技能包到 ~/.claude/skills 与/或 ~/.codex/skills
+      skill uninstall [--host ...]        卸载技能包
+      mcp status [--host ...]             查看 MCP 注册状态
+      mcp register [--host ...]           注册 vibefocus_* MCP 工具（~/.claude.json / ~/.codex/config.toml）
+      mcp unregister [--host ...]         注销 MCP 注册
     """
 
     static let topLevelVerbs: Set<String> = [
         "status", "windows", "sessions", "snapshots", "grid", "notify", "space",
-        "settings", "bubble"
+        "settings", "bubble", "help", "skill", "mcp"
     ]
 
     /// args 不含 argv0。首 token 不是已知动词 → notOurs（App 正常启动）。
@@ -66,6 +73,12 @@ public enum AgentCLIRouter {
             return parseSettings(rest)
         case "bubble":
             return parseBubble(rest)
+        case "help":
+            return rest.isEmpty ? .command(.help) : .invalid("用法: help")
+        case "skill":
+            return parseSkill(rest)
+        case "mcp":
+            return parseMcp(rest)
         default:
             return .notOurs
         }
@@ -213,5 +226,54 @@ public enum AgentCLIRouter {
     static func flagValue(_ args: [String], _ flag: String) -> String? {
         guard let i = args.firstIndex(of: flag), args.count > i + 1 else { return nil }
         return args[i + 1]
+    }
+
+    /// --host 解析（缺省 claude；非法值报用法错）
+    static func parseHostSelection(_ args: [String]) -> AgentSkillHostSelection? {
+        guard let raw = flagValue(args, "--host") else { return .claude }
+        return AgentSkillHostSelection(rawValue: raw)
+    }
+
+    private static func parseSkill(_ rest: [String]) -> AgentCLIParseOutcome {
+        guard let sub = rest.first else {
+            return .invalid("用法: skill list|install|uninstall [--host claude|codex|both]")
+        }
+        let argTail = Array(rest.dropFirst())
+        guard let host = parseHostSelection(argTail) else {
+            return .invalid("--host 须为 claude|codex|both")
+        }
+        // 除 flagValue 消耗的 --host 值外不允许多余参数
+        var expectedCount = 0
+        if argTail.contains("--host") { expectedCount = 2 }
+        guard argTail.count == expectedCount else {
+            return .invalid("用法: skill \(sub) [--host claude|codex|both]")
+        }
+        switch sub {
+        case "list": return .command(.skillList(host: host))
+        case "install": return .command(.skillInstall(host: host))
+        case "uninstall": return .command(.skillUninstall(host: host))
+        default: return .invalid("用法: skill list|install|uninstall [--host claude|codex|both]")
+        }
+    }
+
+    private static func parseMcp(_ rest: [String]) -> AgentCLIParseOutcome {
+        guard let sub = rest.first else {
+            return .invalid("用法: mcp status|register|unregister [--host claude|codex|both]")
+        }
+        let argTail = Array(rest.dropFirst())
+        guard let host = parseHostSelection(argTail) else {
+            return .invalid("--host 须为 claude|codex|both")
+        }
+        var expectedCount = 0
+        if argTail.contains("--host") { expectedCount = 2 }
+        guard argTail.count == expectedCount else {
+            return .invalid("用法: mcp \(sub) [--host claude|codex|both]")
+        }
+        switch sub {
+        case "status": return .command(.mcpStatus(host: host))
+        case "register": return .command(.mcpRegister(host: host))
+        case "unregister": return .command(.mcpUnregister(host: host))
+        default: return .invalid("用法: mcp status|register|unregister [--host claude|codex|both]")
+        }
     }
 }

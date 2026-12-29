@@ -240,3 +240,10 @@ swiftc -o /tmp/arch Tests/Standalone/ArchitectureConformanceTests.swift && /tmp/
   新增 `help`/`skill`/`mcp` 顶层动词及 `--host claude|codex|both` 解析；`.usage` 同步更新。
 - Linux 通道（`AgentOnboarding` 已在清单）新增双宿主 skill 安装/幂等/卸载/0600 断言；Runner 新域测试 CLI
   解析矩阵、usage 覆盖、本地执行返回码与 JSON。
+- 落地位置：`Sources/Api/AgentOnboarding.swift`（`AgentSkillHost` claude/codex、
+  `AgentSkillHostSelection`、`skillDirectory/skillFilePath/installSkill/uninstallSkill/isSkillInstalled`
+  均加 `host:` 参数默认 `.claude` 保旧调用）；`Sources/Support/AgentCLI.swift`（新增 7 个本地命令）、
+  `AgentCLI+Router.swift`（`help`/`skill`/`mcp` 动词、`parseHostSelection`、usage）、
+  `AgentCLI+Execution.swift`（`runSkill*/runMcp*/help`）；
+  `Tests/Linux/PureLogicTests.swift` `t5SkillHostTests` 10 checks（Linux 591 全过）；
+  `Tests/Runner/RunnerAgentCliConfigAndBubbleFixTests.swift` R48-T2 块（CLI 解析矩阵 + 本地执行捕获 stdout）。

@@ -73,9 +73,92 @@ public enum AgentCLI {
             return runBubbleThemeListOnMain(home: home)
         case .bubbleStyleList:
             return runBubbleStyleListOnMain(home: home)
+        // 第四十八轮 T2：AI 自配置命令——全部本地执行（不依赖 App 在跑）
+        case .help:
+            print(AgentCLIRouter.usage)
+            return AgentCLIExitCode.ok
+        case .skillList(let host):
+            return runSkillList(home: home, host: host)
+        case .skillInstall(let host):
+            return runSkillInstall(home: home, host: host)
+        case .skillUninstall(let host):
+            return runSkillUninstall(home: home, host: host)
+        case .mcpStatus(let host):
+            return runMcpStatus(home: home, host: host)
+        case .mcpRegister(let host):
+            return runMcpRegister(home: home, host: host)
+        case .mcpUnregister(let host):
+            return runMcpUnregister(home: home, host: host)
         default:
             return runViaAPI(command, home: home, preferCFPreferences: preferCFPreferences)
         }
+    }
+
+    // MARK: - AI 自配置本地执行（skill / mcp）
+
+    private static func runSkillList(home: String, host: AgentSkillHostSelection) -> Int32 {
+        let config = AgentCLIConnection.load(home: home, preferCFPreferences: false)
+        let rows: [[String: Any]] = host.hosts.map { h in
+            let installed = AgentOnboarding.isSkillInstalled(
+                home: home, port: config.port, token: config.token ?? "", host: h)
+            return ["host": h.rawValue, "path": AgentOnboarding.skillFilePath(home: home, host: h),
+                    "installed": installed]
+        }
+        printJSON(["skills": rows])
+        return AgentCLIExitCode.ok
+    }
+
+    private static func runSkillInstall(home: String, host: AgentSkillHostSelection) -> Int32 {
+        let config = AgentCLIConnection.load(home: home, preferCFPreferences: false)
+        let rows: [[String: Any]] = host.hosts.map { h in
+            let r = AgentOnboarding.installSkill(
+                home: home, port: config.port, token: config.token ?? "", host: h)
+            return ["host": h.rawValue, "ok": r.ok, "changed": r.changed, "message": r.message]
+        }
+        let ok = rows.allSatisfy { ($0["ok"] as? Bool) == true }
+        printJSON(["results": rows])
+        return ok ? AgentCLIExitCode.ok : AgentCLIExitCode.operationFailed
+    }
+
+    private static func runSkillUninstall(home: String, host: AgentSkillHostSelection) -> Int32 {
+        let rows: [[String: Any]] = host.hosts.map { h in
+            let r = AgentOnboarding.uninstallSkill(home: home, host: h)
+            return ["host": h.rawValue, "ok": r.ok, "changed": r.changed, "message": r.message]
+        }
+        let ok = rows.allSatisfy { ($0["ok"] as? Bool) == true }
+        printJSON(["results": rows])
+        return ok ? AgentCLIExitCode.ok : AgentCLIExitCode.operationFailed
+    }
+
+    private static func runMcpStatus(home: String, host: AgentSkillHostSelection) -> Int32 {
+        let rows: [[String: Any]] = host.hosts.map { h in
+            let mcpHost: MCPRegistration.Host = (h == .claude) ? .claudeCode : .codex
+            return ["host": h.rawValue, "registered": MCPRegistration.status(mcpHost, home: home)]
+        }
+        printJSON(["mcp": rows])
+        return AgentCLIExitCode.ok
+    }
+
+    private static func runMcpRegister(home: String, host: AgentSkillHostSelection) -> Int32 {
+        let rows: [[String: Any]] = host.hosts.map { h in
+            let mcpHost: MCPRegistration.Host = (h == .claude) ? .claudeCode : .codex
+            let r = MCPRegistration.register(mcpHost, home: home)
+            return ["host": h.rawValue, "ok": r.ok, "changed": r.changed, "message": r.message]
+        }
+        let ok = rows.allSatisfy { ($0["ok"] as? Bool) == true }
+        printJSON(["results": rows])
+        return ok ? AgentCLIExitCode.ok : AgentCLIExitCode.operationFailed
+    }
+
+    private static func runMcpUnregister(home: String, host: AgentSkillHostSelection) -> Int32 {
+        let rows: [[String: Any]] = host.hosts.map { h in
+            let mcpHost: MCPRegistration.Host = (h == .claude) ? .claudeCode : .codex
+            let r = MCPRegistration.unregister(mcpHost, home: home)
+            return ["host": h.rawValue, "ok": r.ok, "changed": r.changed, "message": r.message]
+        }
+        let ok = rows.allSatisfy { ($0["ok"] as? Bool) == true }
+        printJSON(["results": rows])
+        return ok ? AgentCLIExitCode.ok : AgentCLIExitCode.operationFailed
     }
 
     // 本地直读：CG 窗口列表（免 AX、免 App 在跑）。默认只给「人眼可见」的

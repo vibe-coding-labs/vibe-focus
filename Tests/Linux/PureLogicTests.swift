@@ -63,6 +63,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t4AuditRegressions()
     t4ScriptEscapingRegressions()
     t4TextNormalizationRegressions()
+    t5SkillHostTests()
     t3NewFilesBatchA()
     t3NewFilesBatchB()
     t3NewFilesBatchC()
@@ -4225,4 +4226,68 @@ func t4TextNormalizationRegressions() {
           ClaudeHookPreferences.clampedUserPort(0) == ClaudeHookPreferences.defaultPort
           && ClaudeHookPreferences.clampedUserPort(80, defaultValue: 8787) == 1024
           && ClaudeHookPreferences.clampedUserPort(99999, defaultValue: 8787) == 65535)
+}
+
+
+// MARK: - T2（第四十八轮）AgentOnboarding 双宿主技能目标（Claude / Codex）
+func t5SkillHostTests() {
+    // A. 宿主枚举与路径映射
+    check("t5: AgentSkillHost 两宿主与显示名",
+          AgentSkillHost.allCases == [.claude, .codex]
+          && AgentSkillHost.claude.displayName == "Claude Code"
+          && AgentSkillHost.codex.displayName == "Codex CLI")
+    let home = NSTemporaryDirectory() + "vf-t5-skill-\(getpid())"
+    try? FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: home) }
+    check("t5: 双宿主技能路径（claude/.codex 分离）",
+          AgentOnboarding.skillFilePath(home: home, host: .claude).hasSuffix("/.claude/skills/vibefocus/SKILL.md")
+          && AgentOnboarding.skillFilePath(home: home, host: .codex).hasSuffix("/.codex/skills/vibefocus/SKILL.md")
+          && AgentOnboarding.skillDirectory(home: home, host: .codex).hasSuffix("/.codex/skills/vibefocus"))
+
+    // B. Codex 安装/状态/卸载（claude 不受影响）
+    check("t5: 未装时两宿主均为 false",
+          !AgentOnboarding.isSkillInstalled(home: home, port: 39277, token: "tk", host: .claude)
+          && !AgentOnboarding.isSkillInstalled(home: home, port: 39277, token: "tk", host: .codex))
+    let codexInstall = AgentOnboarding.installSkill(home: home, port: 39277, token: "tk", host: .codex)
+    let codexPath = AgentOnboarding.skillFilePath(home: home, host: .codex)
+    let codexAttrs = try? FileManager.default.attributesOfItem(atPath: codexPath)
+    check("t5: codex 安装落盘 0600 且 claude 仍未装",
+          codexInstall.ok && codexInstall.changed
+          && (codexAttrs?[.posixPermissions] as? Int) == 0o600
+          && AgentOnboarding.isSkillInstalled(home: home, port: 39277, token: "tk", host: .codex)
+          && !AgentOnboarding.isSkillInstalled(home: home, port: 39277, token: "tk", host: .claude))
+    let codexAgain = AgentOnboarding.installSkill(home: home, port: 39277, token: "tk", host: .codex)
+    check("t5: codex 重复安装幂等 changed=false", codexAgain.ok && !codexAgain.changed)
+    let claudeInstall = AgentOnboarding.installSkill(home: home, port: 39277, token: "tk", host: .claude)
+    check("t5: claude 同时安装互不覆盖",
+          claudeInstall.ok && claudeInstall.changed
+          && AgentOnboarding.isSkillInstalled(home: home, port: 39277, token: "tk", host: .claude)
+          && AgentOnboarding.isSkillInstalled(home: home, port: 39277, token: "tk", host: .codex))
+    let codexUninstall = AgentOnboarding.uninstallSkill(home: home, host: .codex)
+    check("t5: codex 卸载清空目录且 claude 保留",
+          codexUninstall.ok && codexUninstall.changed
+          && !FileManager.default.fileExists(atPath: codexPath)
+          && !FileManager.default.fileExists(atPath: AgentOnboarding.skillDirectory(home: home, host: .codex))
+          && AgentOnboarding.isSkillInstalled(home: home, port: 39277, token: "tk", host: .claude))
+    let codexUninstallAgain = AgentOnboarding.uninstallSkill(home: home, host: .codex)
+    check("t5: codex 未装卸载幂等 changed=false", codexUninstallAgain.ok && !codexUninstallAgain.changed)
+
+    // C. CLI 宿主选择枚举
+    check("t5: AgentSkillHostSelection 三态 hosts 展开",
+          AgentSkillHostSelection.claude.hosts == [.claude]
+          && AgentSkillHostSelection.codex.hosts == [.codex]
+          && AgentSkillHostSelection.both.hosts == [.claude, .codex]
+          && AgentSkillHostSelection(rawValue: "both") == .both
+          && AgentSkillHostSelection(rawValue: "evil") == nil)
+
+    // D. SKILL 正文包含新 CLI 配置命令与双宿说明
+    let body = AgentOnboarding.generateBody(port: 39277, token: "tk")
+    check("t5: SKILL 正文含 help/skill/mcp 配置命令",
+          body.contains("VibeFocusHotkeys help")
+          && body.contains("skill install")
+          && body.contains("skill uninstall")
+          && body.contains("mcp register")
+          && body.contains("mcp status")
+          && body.contains("--host claude|codex|both")
+          && body.contains(".codex/skills/vibefocus"))
 }

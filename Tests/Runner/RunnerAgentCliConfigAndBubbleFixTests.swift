@@ -11,6 +11,94 @@ import Foundation
 
 extension RunnerHarness {
     func runAgentCliConfigAndBubbleFixTests() {
+        // MARK: R48-T2. CLI help/skill/mcp 解析矩阵 + usage + 本地执行
+        do {
+            func invalid(_ o: AgentCLIParseOutcome) -> Bool { if case .invalid = o { return true }; return false }
+            check("r48t2 cli: help 解析合法/带参非法",
+                  AgentCLIRouter.parse(["help"]) == .command(.help)
+                  && invalid(AgentCLIRouter.parse(["help", "x"])))
+            check("r48t2 cli: skill 子命令缺省 host=claude",
+                  AgentCLIRouter.parse(["skill", "list"]) == .command(.skillList(host: .claude))
+                  && AgentCLIRouter.parse(["skill", "install"]) == .command(.skillInstall(host: .claude))
+                  && AgentCLIRouter.parse(["skill", "uninstall"]) == .command(.skillUninstall(host: .claude)))
+            check("r48t2 cli: skill --host codex/both",
+                  AgentCLIRouter.parse(["skill", "install", "--host", "codex"]) == .command(.skillInstall(host: .codex))
+                  && AgentCLIRouter.parse(["skill", "install", "--host", "both"]) == .command(.skillInstall(host: .both)))
+            check("r48t2 cli: skill 非法 host/未知子命令/空/多余参数均 invalid",
+                  invalid(AgentCLIRouter.parse(["skill", "list", "--host", "evil"]))
+                  && invalid(AgentCLIRouter.parse(["skill", "wipe"]))
+                  && invalid(AgentCLIRouter.parse(["skill"]))
+                  && invalid(AgentCLIRouter.parse(["skill", "list", "extra"])))
+            check("r48t2 cli: mcp status/register/unregister + host",
+                  AgentCLIRouter.parse(["mcp", "status"]) == .command(.mcpStatus(host: .claude))
+                  && AgentCLIRouter.parse(["mcp", "register", "--host", "both"]) == .command(.mcpRegister(host: .both))
+                  && AgentCLIRouter.parse(["mcp", "unregister", "--host", "codex"]) == .command(.mcpUnregister(host: .codex)))
+            check("r48t2 cli: mcp 非法 host/未知子命令/空 invalid",
+                  invalid(AgentCLIRouter.parse(["mcp", "status", "--host", "nope"]))
+                  && invalid(AgentCLIRouter.parse(["mcp", "evil"]))
+                  && invalid(AgentCLIRouter.parse(["mcp"])))
+            check("r48t2 cli: usage 覆盖 help/skill/mcp/host 文档",
+                  AgentCLIRouter.usage.contains("help")
+                  && AgentCLIRouter.usage.contains("skill install")
+                  && AgentCLIRouter.usage.contains("mcp register")
+                  && AgentCLIRouter.usage.contains("--host claude|codex|both"))
+            check("r48t2 cli: 新命令均为本地执行（apiEndpoint nil）",
+                  AgentCLICommand.help.apiEndpoint == nil
+                  && AgentCLICommand.skillInstall(host: .claude).apiEndpoint == nil
+                  && AgentCLICommand.mcpRegister(host: .both).apiEndpoint == nil)
+
+            // 本地执行（隔离 home + 捕获 stdout）
+            let isoHome = NSTemporaryDirectory() + "vf-r48t2-cli-\(UUID().uuidString)"
+            try? FileManager.default.createDirectory(atPath: isoHome + "/.vibefocus", withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(atPath: isoHome) }
+            func runCapture(_ command: AgentCLICommand) -> (Int32, String) {
+                let saved = dup(STDOUT_FILENO)
+                let pipe = Pipe()
+                dup2(pipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
+                let code = AgentCLI.run(command, home: isoHome, preferCFPreferences: false)
+                fflush(stdout)
+                dup2(saved, STDOUT_FILENO)
+                close(saved)
+                pipe.fileHandleForWriting.closeFile()
+                return (code, String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")
+            }
+            let (helpCode, helpOut) = runCapture(.help)
+            check("r48t2 cli: help 本地执行打印 usage 退 0",
+                  helpCode == AgentCLIExitCode.ok && helpOut.contains("用法: VibeFocusHotkeys"))
+            let (list1, listOut1) = runCapture(.skillList(host: .both))
+            let listPayload1 = (try? JSONSerialization.jsonObject(with: Data(listOut1.utf8))) as? [String: Any] ?? [:]
+            let rows1 = listPayload1["skills"] as? [[String: Any]] ?? []
+            check("r48t2 cli: skill list --host both 初始均未装",
+                  list1 == AgentCLIExitCode.ok && rows1.count == 2
+                  && rows1.allSatisfy { ($0["installed"] as? Bool) == false })
+            let (instCode, _) = runCapture(.skillInstall(host: .both))
+            let (list2, listOut2) = runCapture(.skillList(host: .both))
+            let listRows2 = ((try? JSONSerialization.jsonObject(with: Data(listOut2.utf8))) as? [String: Any] ?? [:])["skills"] as? [[String: Any]] ?? []
+            check("r48t2 cli: skill install --host both 后两宿主均 installed",
+                  instCode == AgentCLIExitCode.ok && list2 == AgentCLIExitCode.ok
+                  && listRows2.count == 2 && listRows2.allSatisfy { ($0["installed"] as? Bool) == true }
+                  && listRows2.allSatisfy { ($0["path"] as? String ?? "").hasSuffix("/skills/vibefocus/SKILL.md") })
+            let (uninstCode, _) = runCapture(.skillUninstall(host: .both))
+            check("r48t2 cli: skill uninstall --host both 退 0", uninstCode == AgentCLIExitCode.ok)
+
+            let (mcpStatusCode, mcpStatusOut) = runCapture(.mcpStatus(host: .both))
+            let mcpRows = ((try? JSONSerialization.jsonObject(with: Data(mcpStatusOut.utf8))) as? [String: Any] ?? [:])["mcp"] as? [[String: Any]] ?? []
+            check("r48t2 cli: mcp status --host both 输出两行 registered=false",
+                  mcpStatusCode == AgentCLIExitCode.ok && mcpRows.count == 2
+                  && mcpRows.allSatisfy { ($0["registered"] as? Bool) == false })
+            let (mcpUnregCode, _) = runCapture(.mcpUnregister(host: .both))
+            check("r48t2 cli: mcp unregister --host both 退 0（未注册幂等）", mcpUnregCode == AgentCLIExitCode.ok)
+            // skill 重装幂等（changed=false）与 --host claude 只动 claude 目录
+            let (claudeInst, _) = runCapture(.skillInstall(host: .claude))
+            let (againInst, _) = runCapture(.skillInstall(host: .claude))
+            let claudePath = AgentOnboarding.skillFilePath(home: isoHome, host: .claude)
+            let codexPath = AgentOnboarding.skillFilePath(home: isoHome, host: .codex)
+            check("r48t2 cli: skill install --host claude 只写 claude 目录且重装幂等",
+                  claudeInst == AgentCLIExitCode.ok && againInst == AgentCLIExitCode.ok
+                  && FileManager.default.fileExists(atPath: claudePath)
+                  && !FileManager.default.fileExists(atPath: codexPath))
+        }
+
         // MARK: A. 用户主题文件三态（缺失/损坏/合法）
         do {
             let home = NSTemporaryDirectory() + "vf-r48-theme-\(UUID().uuidString)"
