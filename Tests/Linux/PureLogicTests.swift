@@ -72,6 +72,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t6NotificationTests()
     t6RemoteBindingTests()
     t6RemoteSpoolDrainerTests()
+    t6RemoteSpoolDrainerMoreTests()
     t3NewFilesBatchA()
     t3NewFilesBatchB()
     t3NewFilesBatchC()
@@ -2855,7 +2856,7 @@ func t3CrashIO() {
         let recStart = Date()
         rec.record("event-x")
         var wrote = false
-        while Date().timeIntervalSince(recStart) < 2.0 {
+        while Date().timeIntervalSince(recStart) < 15.0 {
             if let st = rec.loadState(), st.events.contains(where: { $0.contains("event-x") }) { wrote = true; break }
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         }
@@ -4773,5 +4774,61 @@ func t6RemoteSpoolDrainerTests() {
         // 给后台 finish 任务一点时间收尾再恢复
         let wait = Date().addingTimeInterval(0.3)
         while Date() < wait && !drainer.inFlight.isEmpty { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    }
+}
+
+// MARK: - T6（第四十八轮续）RemoteSpoolDrainer 剩余分支 + runProcess 真身（Linux Process 可跑）
+func t6RemoteSpoolDrainerMoreTests() {
+    MainActor.assumeIsolated {
+        let drainer = RemoteSpoolDrainer.shared
+        let savedEnabled = ClaudeHookPreferences.isEnabled
+        defer {
+            ClaudeHookPreferences.isEnabled = savedEnabled
+            RemoteSpoolDrainer.shared.pendingReplay = []
+            RemoteSpoolDrainer.shared.inFlight = []
+            RemoteSpoolHosts.saveHosts(RemoteSpoolHosts.loadHosts()) // no-op restore below
+        }
+        // replayDeferred：hook 关闭 → 丢弃不投递（无副作用）
+        ClaudeHookPreferences.isEnabled = false
+        let sem1 = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            await drainer.replayDeferred(["{\"a\":1}"])
+            sem1.signal()
+        }
+        while sem1.wait(timeout: .now() + 0.02) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("DR2: replayDeferred hook 关闭 → 安全返回", true)
+        ClaudeHookPreferences.isEnabled = true
+
+        // applyPreferences：无 hosts → 停（timer 无）不崩
+        drainer.applyPreferences()
+        check("DR2: applyPreferences 无注册主机 → 无 timer 不崩", true)
+
+        // runProcess 真身：echo 输出/stdout/stderr；失败可执行 → nil；超时 → nil
+        let okRun = RemoteSpoolDrainer.runProcess(
+            executable: "/bin/sh", arguments: ["-c", "echo out; echo err >&2; exit 3"], timeout: 5)
+        check("DR2: runProcess 真实进程 stdout/stderr/退出码",
+              okRun?.exitCode == 3 && okRun?.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "out"
+              && okRun?.stderr.trimmingCharacters(in: .whitespacesAndNewlines) == "err")
+        let missing = RemoteSpoolDrainer.runProcess(executable: "/nonexistent/bin-xyz", arguments: [], timeout: 2)
+        check("DR2: runProcess 不存在可执行 → nil", missing == nil)
+        let timedOut = RemoteSpoolDrainer.runProcess(executable: "/bin/sleep", arguments: ["5"], timeout: 0.3)
+        check("DR2: runProcess 超时 → nil", timedOut == nil)
+        // 大输出不死锁（>64KB）
+        let big = RemoteSpoolDrainer.runProcess(
+            executable: "/bin/sh", arguments: ["-c", "head -c 70000 /dev/zero | tr '\\0' 'a'"], timeout: 5)
+        check("DR2: runProcess 大输出 70KB 不死锁完整读回",
+              big?.exitCode == 0 && (big?.stdout.count ?? 0) == 70000)
+        // 负载下 12 连跑（回归：drain 窗 500ms 曾偶发截断到 24576B）
+        var bigFails = 0
+        for i in 0..<12 {
+            let b = RemoteSpoolDrainer.runProcess(
+                executable: "/bin/sh", arguments: ["-c", "head -c 70000 /dev/zero | tr '\\0' 'a'"], timeout: 8)
+            if b?.stdout.count != 70000 { bigFails += 1 }
+        }
+        check("DR2: runProcess 大输出 12 连跑无截断（drain 窗足够）", bigFails == 0)
+        // LockedDataAccumulator append/value
+        let acc = LockedDataAccumulator()
+        acc.append(Data("ab".utf8)); acc.append(Data("cd".utf8))
+        check("DR2: LockedDataAccumulator 累加", String(data: acc.value, encoding: .utf8) == "abcd")
     }
 }

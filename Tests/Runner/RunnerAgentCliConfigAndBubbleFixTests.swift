@@ -11,6 +11,25 @@ import Foundation
 
 extension RunnerHarness {
     func runAgentCliConfigAndBubbleFixTests() {
+        // MARK: R48-T2b. RemoteSpoolDrainer.runProcess 大输出整读（drain 窗修复回归）
+        do {
+            let big = RemoteSpoolDrainer.runProcess(
+                executable: "/bin/sh",
+                arguments: ["-c", "head -c 70000 /dev/zero | tr '\\0' 'a'"],
+                timeout: 8)
+            check("r48t2 runProcess: 70KB 大输出完整读回（不截断/不死锁）",
+                  big?.exitCode == 0 && (big?.stdout.count ?? 0) == 70000)
+            var fails = 0
+            for _ in 0..<4 {
+                let b = RemoteSpoolDrainer.runProcess(
+                    executable: "/bin/sh",
+                    arguments: ["-c", "head -c 70000 /dev/zero | tr '\\0' 'a'"],
+                    timeout: 8)
+                if b?.stdout.count != 70000 { fails += 1 }
+            }
+            check("r48t2 runProcess: 4 连跑无截断", fails == 0)
+        }
+
         // MARK: R48-T2. CLI help/skill/mcp 解析矩阵 + usage + 本地执行
         do {
             func invalid(_ o: AgentCLIParseOutcome) -> Bool { if case .invalid = o { return true }; return false }

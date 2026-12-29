@@ -436,20 +436,14 @@ final class RemoteSpoolDrainer: ObservableObject {
         process.standardOutput = outPipe
         process.standardError = errPipe
 
-        // 跨线程累积器（readabilityHandler 队列写 / 本线程读）：锁守护，
-        // @unchecked Sendable 压掉闭包捕获告警——运行期竞态由锁排除。
+        // 跨线程累积器（读线程写 / 本线程读）：锁守护，@unchecked Sendable 压掉闭包捕获告警。
+        // 2026-12-30 第四十八轮修复（实锤 flaky）：旧实现用 readabilityHandler 攒块——
+        // Linux corelibs 下大输出（70KB）12 连跑出现 count=24576（3×8KB 块后 handler
+        // 不再回调）导致截断。改为 ShellRunner 同款并发 readDataToEndOfFile 读线程 +
+        // DispatchGroup EOF 兜底：读与进程生命周期并发、无管道缓冲死锁、退出后 EOF
+        // 立即到达；孙进程持写端的病理路径由 1s grace 兜底（语义与 ShellRunner 一致）。
         let outAccumulator = LockedDataAccumulator()
         let errAccumulator = LockedDataAccumulator()
-        outPipe.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            if chunk.isEmpty { handle.readabilityHandler = nil; return }
-            outAccumulator.append(chunk)
-        }
-        errPipe.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            if chunk.isEmpty { handle.readabilityHandler = nil; return }
-            errAccumulator.append(chunk)
-        }
 
         // 2026-12-29 修复（第四十七轮，与 ShellRunner 同族竞态）：terminationHandler 必须在
         // run() 之前安装，避免快命令在 run() 返回前退出导致 sem.wait 恒超时误 terminate。
@@ -458,28 +452,28 @@ final class RemoteSpoolDrainer: ObservableObject {
         do {
             try process.run()
         } catch {
-            outPipe.fileHandleForReading.readabilityHandler = nil
-            errPipe.fileHandleForReading.readabilityHandler = nil
             return nil
+        }
+
+        let drainGroup = DispatchGroup()
+        for (pipe, acc) in [(outPipe, outAccumulator), (errPipe, errAccumulator)] {
+            drainGroup.enter()
+            DispatchQueue.global(qos: .utility).async {
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                acc.append(data)
+                drainGroup.leave()
+            }
         }
 
         if sem.wait(timeout: .now() + timeout) == .timedOut {
             process.terminate()
-            outPipe.fileHandleForReading.readabilityHandler = nil
-            errPipe.fileHandleForReading.readabilityHandler = nil
             return nil
         }
-        // B272 修复（高负载实测竞态）：退出信号可能先于管道 EOF 到达，立即清 handler
-        // 会丢最后一块数据（stderr "err\n" 偶发丢失）。排空等待：handler 读到 EOF 自动
-        // 置 nil，最多再等 500ms 兜底。
-        let drainDeadline = Date().addingTimeInterval(0.5)
-        while Date() < drainDeadline,
-              outPipe.fileHandleForReading.readabilityHandler != nil
-              || errPipe.fileHandleForReading.readabilityHandler != nil {
-            usleep(5_000)
+        // 退出后子进程写端关闭 → EOF 立即到达；grace 只为孙进程继承写端不退的
+        // 病态场景兜底（超时语义与 ShellRunner 一致 = nil，不返回半截数据）。
+        guard drainGroup.wait(timeout: .now() + 1.0) == .success else {
+            return nil
         }
-        outPipe.fileHandleForReading.readabilityHandler = nil
-        errPipe.fileHandleForReading.readabilityHandler = nil
 
         return (
             exitCode: process.terminationStatus,
