@@ -71,6 +71,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t6SARecoveryTests()
     t6NotificationTests()
     t6RemoteBindingTests()
+    t6RemoteSpoolDrainerTests()
     t3NewFilesBatchA()
     t3NewFilesBatchB()
     t3NewFilesBatchC()
@@ -4669,5 +4670,108 @@ func t6RemoteBindingTests() {
         WindowManager.identityByWindowID = [:]
         check("RB: label 命中但窗口已关 → nil",
               handler.resolveRemoteBinding(label: "m1", sessionID: "s3") == nil)
+    }
+}
+
+// MARK: - T6（第四十八轮续）RemoteSpoolDrainer 生命周期直测（注入 processRunner，零 ssh）
+func t6RemoteSpoolDrainerTests() {
+    MainActor.assumeIsolated {
+        let savedEnabled = ClaudeHookPreferences.isEnabled
+        let suite = "vf-t6-drainer-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: suite)!
+        defer {
+            ClaudeHookPreferences.isEnabled = savedEnabled
+            RemoteSpoolHosts.saveHosts([], defaults: d)
+            d.removePersistentDomain(forName: suite)
+            RemoteSpoolDrainer.shared.pendingReplay = []
+            RemoteSpoolDrainer.shared.inFlight = []
+            RemoteSpoolDrainer.shared.processRunner = { executable, arguments, timeout in
+                RemoteSpoolDrainer.runProcess(executable: executable, arguments: arguments, timeout: timeout)
+            }
+        }
+        let drainer = RemoteSpoolDrainer.shared
+        // finishDrain 超时臂（result nil）→ streak+1, nextAttemptAt 设置
+        let sem1 = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            await drainer.finishDrain(host: "h1", result: nil)
+            sem1.signal()
+        }
+        while sem1.wait(timeout: .now() + 0.02) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("DR: finishDrain 超时 result=nil → lastError + streak=1 + nextAttemptAt 非 nil",
+              drainer.statuses["h1"]?.lastError == "ssh 超时或启动失败"
+              && drainer.statuses["h1"]?.failureStreak == 1
+              && drainer.statuses["h1"]?.nextAttemptAt != nil)
+        // ssh exit 255 → stderr 透传/空回退
+        let sem2 = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            await drainer.finishDrain(host: "h1", result: (255, "", "ssh: connect failed"))
+            sem2.signal()
+        }
+        while sem2.wait(timeout: .now() + 0.02) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("DR: finishDrain exit255 → lastError=stderr + streak=2",
+              drainer.statuses["h1"]?.lastError == "ssh: connect failed"
+              && drainer.statuses["h1"]?.failureStreak == 2)
+        // 成功空输出 → 清零
+        let sem3 = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            await drainer.finishDrain(host: "h1", result: (0, "", ""))
+            sem3.signal()
+        }
+        while sem3.wait(timeout: .now() + 0.02) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("DR: finishDrain 成功空输出 → lastError nil/streak 0/nextAttemptAt nil/lastEventCount 0",
+              drainer.statuses["h1"]?.lastError == nil
+              && drainer.statuses["h1"]?.failureStreak == 0
+              && drainer.statuses["h1"]?.nextAttemptAt == nil
+              && drainer.statuses["h1"]?.lastEventCount == 0)
+
+        // 有事件且 hook 关闭 → 丢弃不 pending 不投递
+        ClaudeHookPreferences.isEnabled = false
+        let sem4 = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            await drainer.finishDrain(host: "h1", result: (0, "{\"a\":1}\n", ""))
+            sem4.signal()
+        }
+        while sem4.wait(timeout: .now() + 0.02) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("DR: 事件到达但 hook 关 → lastEventCount=1 且 pendingReplay 为 0",
+              drainer.statuses["h1"]?.lastEventCount == 1 && drainer.pendingReplay.isEmpty)
+        // 有事件且 hook 开 + 超预算（6 个事件 > maxReplaysPerTick=4）→ pendingReplay 2 个
+        ClaudeHookPreferences.isEnabled = true
+        RemoteSpoolHosts.saveHosts(["h1"], defaults: d)
+        let lines = (0..<6).map { "{\"i\":\($0)}" }.joined(separator: "\n") + "\n"
+        let sem5 = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            await drainer.finishDrain(host: "h1", result: (0, lines, ""))
+            sem5.signal()
+        }
+        while sem5.wait(timeout: .now() + 0.02) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("DR: 6 事件超预算 → 4 立即回灌 + 2 顺延 pendingReplay",
+              drainer.pendingReplay.count == 2 && drainer.statuses["h1"]?.lastEventCount == 6)
+        // tick 优先消化 pendingReplay（预算 4 → 取 2 放空）
+        drainer.pendingReplay = ["{\"x\":1}", "{\"x\":2}"]
+        drainer.tick(force: true)
+        check("DR: tick 有积压时优先消化 pendingReplay（消费 2）", drainer.pendingReplay.isEmpty)
+
+        // startDrain 注入 processRunner 记录调用（不真 fork ssh）
+        drainer.inFlight = []
+        var recorded: [[String]] = []
+        final class Recorder: @unchecked Sendable { var args: [[String]] = [] }
+        let rec = Recorder()
+        drainer.processRunner = { _, arguments, _ in
+            rec.args.append(arguments)
+            return (0, "", "")
+        }
+        // 用注入 suite 隔离 hosts，避免污染真实 standard defaults（tick 里 loadHosts() 读 standard）
+        let stdSavedHosts = RemoteSpoolHosts.loadHosts()
+        defer { RemoteSpoolHosts.saveHosts(stdSavedHosts) }
+        RemoteSpoolHosts.saveHosts(["u@h"])
+        drainer.tick(force: true)
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline && rec.args.isEmpty { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("DR: tick force=true → startDrain 发起 ssh drain（注入 runner 记录 argv）",
+              rec.args.first?.count == 11 && rec.args.first?.first == "-o"
+              && (rec.args.first?.last ?? "").contains("find . -maxdepth 1"))
+        // 给后台 finish 任务一点时间收尾再恢复
+        let wait = Date().addingTimeInterval(0.3)
+        while Date() < wait && !drainer.inFlight.isEmpty { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
     }
 }
