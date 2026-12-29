@@ -384,3 +384,16 @@ bash scripts/linux_cli_harness_tests.sh          # CLI E2E 27 断言
 bash scripts/linux_cli_api_e2e_tests.sh          # CLI 转发 + MCP E2E 13 断言
 bash scripts/linux_pure_logic_tests.sh           # 595 纯逻辑断言
 ```
+
+
+### 11.5 T2 实测：本地模拟 App 服务器 + MCP stdio 桥（已完成）
+
+- `scripts/linux_cli_api_e2e_tests.sh`：Python `http.server.ThreadingHTTPServer` 只绑 `127.0.0.1` 临时端口，
+  校验 `X-VibeFocus-Token` 并记录请求；驱动 `.build-linux-pure/linux_cli_harness` 真 curl 转发
+  （`settings get`、`bubble theme set --id sakura`、`bubble style set --id compact`、错误 token→401→退出码 4、
+  不可达端口→退出码 3），并驱动 `.build-linux-pure/linux_mcp_harness`（真实 `MCPProtocol` 源 + MCPBridge 同构壳）
+  跑 `initialize` / `tools/list`（15 工具）/ `tools/call`（`vibefocus_settings` 回读、`vibefocus_settings_set`
+  `bubble.style=relaxed` 写穿、必填缺失 `isError:true`）。
+- 实测结果：`linux_cli_api_e2e_tests: 13 checks, 13 passed, 0 failed`。
+- 结论：Linux 下 **CLI 转发与 MCP stdio 这两条外部能力通道可完整运行**（真 curl + 真 MCPProtocol），
+  完整 App（AppKit UI/AX/yabai/GCDWebServer）仍需 macOS。
