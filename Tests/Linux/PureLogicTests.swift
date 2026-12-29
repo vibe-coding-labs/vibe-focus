@@ -65,6 +65,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t4TextNormalizationRegressions()
     t5SkillHostTests()
     t5McpBinaryEnvSeam()
+    t5WorkAreaLearningTests()
     t3NewFilesBatchA()
     t3NewFilesBatchB()
     t3NewFilesBatchC()
@@ -4316,4 +4317,65 @@ func t5McpBinaryEnvSeam() {
     check("t4: 未注入时回落主二进制同目录 VibeFocusMCP",
           MCPRegistration.mcpBinaryPath(bundleExecutableURL: URL(fileURLWithPath: "/A/B/VibeFocus"))?
             .hasSuffix("/A/B/VibeFocusMCP") == true)
+}
+
+
+// MARK: - T5（第四十八轮续）WorkAreaLearning 决策内核直测（本文件新纳入 Linux 清单）
+func t5WorkAreaLearningTests() {
+    let frame = CGRect(x: 0, y: 0, width: 1000, height: 800)
+    // 计划 cell 与实测 cell 完全一致 → 贴边（零保留区）
+    // 注意：inferInsets 只看「贴 planningFrame 边缘」的格子——单格需覆盖整 frame 四边。
+    let planned = [CGRect(x: 0, y: 0, width: 1000, height: 800)]
+    let exact = WorkAreaLearning.decide(
+        learned: .zero,
+        planned: planned,
+        actual: [CGRect(x: 0, y: 0, width: 1000, height: 800)],
+        planningFrame: frame
+    )
+    check("WAL: 零学习（贴边）且无既有学习 → 不探测、不重排",
+          exact.insets == .zero && !exact.learnedNonzero && !exact.shouldProbe && !exact.changedFromLearned)
+
+    // 实测右侧被系统保留区挤窄 → 学到非零 insets 并合并
+    let narrowed = WorkAreaLearning.decide(
+        learned: .zero,
+        planned: planned,
+        actual: [CGRect(x: 0, y: 0, width: 970, height: 800)],
+        planningFrame: frame
+    )
+    check("WAL: 实测窄 30px → learnedNonzero=true 且保留区非零",
+          narrowed.learnedNonzero && !narrowed.insets.isZero && narrowed.insets != .zero)
+
+    // 已有非零学习值但本轮贴边 → 应探测写（看能否缩回）
+    let probe = WorkAreaLearning.decide(
+        learned: WorkAreaInsets(top: 10, left: 0, bottom: 0, right: 30),
+        planned: planned,
+        actual: [CGRect(x: 0, y: 0, width: 1000, height: 800)],
+        planningFrame: frame
+    )
+    check("WAL: 本轮贴边+已有非零学习 → shouldProbe=true 且 insets 不变",
+          probe.shouldProbe && probe.insets == WorkAreaInsets(top: 10, left: 0, bottom: 0, right: 30)
+          && !probe.learnedNonzero && !probe.changedFromLearned)
+
+    // 新观测与既有学习一致/合并变化判定
+    let mergedSame = WorkAreaLearning.decide(
+        learned: WorkAreaInsets(top: 10, left: 0, bottom: 0, right: 30),
+        planned: planned,
+        actual: [CGRect(x: 0, y: 0, width: 970, height: 800)],
+        planningFrame: frame
+    )
+    check("WAL: 再观测相同保留区 → merged 与 learned 一致（changed=false）",
+          mergedSame.learnedNonzero
+          && mergedSame.insets == WorkAreaInsets(top: 10, left: 0, bottom: 0, right: 30)
+          && !mergedSame.changedFromLearned)
+
+    // 观测缺失（actual nil）→ 按 DisplayWorkArea 规则不学习，已有学习则探测
+    let missing = WorkAreaLearning.decide(
+        learned: WorkAreaInsets(top: 5, left: 0, bottom: 0, right: 0),
+        planned: planned,
+        actual: [nil],
+        planningFrame: frame
+    )
+    check("WAL: actual 缺失 → 不学习但已有非零学习触发探测",
+          !missing.learnedNonzero && missing.shouldProbe
+          && missing.insets == WorkAreaInsets(top: 5, left: 0, bottom: 0, right: 0))
 }
