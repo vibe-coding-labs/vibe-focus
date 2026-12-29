@@ -92,6 +92,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `~/.codex/config.toml`; and `bubble theme list` / `bubble style list` no longer emit a false
   "not valid JSON" warning when the user theme/style file simply does not exist.
 
+- **Mechanical split of the three remaining >300-line bubble files (2026-12-30).**
+  `InputBubbleTheme` (477→209 + `InputBubbleThemeDocument` 274), `InputBubbleThemeCatalog`
+  (474→279 + `+UserFiles` 203) and `InputBubbleLogic` (621→237 + `+Layout` 159 + `+Plans` 235) —
+  zero behavior change, 43 → 41 files over 300 lines.
+
 ### Changed
 
 - Bubble, history-panel and Markdown-preview colors, fonts and corner radii

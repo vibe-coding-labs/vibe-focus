@@ -247,3 +247,21 @@ swiftc -o /tmp/arch Tests/Standalone/ArchitectureConformanceTests.swift && /tmp/
   `AgentCLI+Execution.swift`（`runSkill*/runMcp*/help`）；
   `Tests/Linux/PureLogicTests.swift` `t5SkillHostTests` 10 checks（Linux 591 全过）；
   `Tests/Runner/RunnerAgentCliConfigAndBubbleFixTests.swift` R48-T2 块（CLI 解析矩阵 + 本地执行捕获 stdout）。
+
+
+## 9. T3（第四十八轮）：气泡主题/逻辑超大文件机械拆分
+
+- 原则：逐字搬移、零行为变更；每步后 ArchitectureConformanceTests（17 checks）、
+  `linux_pure_logic_tests.sh`（591 checks）与 Runner 登记全绿。
+- `Sources/Bubble/InputBubbleTheme.swift` 477 → `InputBubbleTheme.swift` 209（值模型：
+  ThemeHexColor/ThemeColorPair/ThemeFontRole/ThemeFontSpec/BubbleButtonStyle/InputBubbleThemeSpec）+
+  `InputBubbleThemeDocument.swift` 274（ThemeAppearanceOverride + BubbleThemeDocument /
+  ThemeColorDocument / ThemeFontDocument + InputBubbleThemeResolver）。
+- `Sources/Bubble/InputBubbleThemeCatalog.swift` 474 → `InputBubbleThemeCatalog.swift` 279
+  （hex 助手/文件路径/内置 6 主题/缓存/字体家族可用性）+ `InputBubbleThemeCatalog+UserFiles.swift` 203
+  （reloadUserThemes/parseUserThemes/parseUserThemesFile/生效主题/exampleJSON；decodeDocuments/indented
+  由 private 改 internal 供 extension 跨文件调用）。
+- `Sources/Bubble/InputBubbleLogic.swift` 621 → `InputBubbleLogic.swift` 237（决策计划）+
+  `InputBubbleLogic+Layout.swift` 159（InputBubbleLayout 几何与跟随定位）+
+  `InputBubbleLogic+Plans.swift` 235（语音/失焦/休眠/粘贴落地/激活/前台身份/面板构建计划）。
+- 全仓 >300 行源文件：43 → 41（第四十七轮基线 43）。
