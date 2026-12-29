@@ -70,6 +70,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t6FloatSettleTests()
     t6SARecoveryTests()
     t6NotificationTests()
+    t6RemoteBindingTests()
     t3NewFilesBatchA()
     t3NewFilesBatchB()
     t3NewFilesBatchC()
@@ -4641,5 +4642,32 @@ func t6NotificationTests() {
         while sem3.wait(timeout: .now() + 0.02) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         check("NOTIF: 开关关 → notification_disabled 且 zero poster",
               codeOff == "notification_disabled" && spyOff.posted.isEmpty)
+    }
+}
+
+// MARK: - T6（第四十八轮续）HookEventHandler+Remote resolveRemoteBinding 三路直测
+func t6RemoteBindingTests() {
+    MainActor.assumeIsolated {
+        let savedBindings = LANHookPreferences.remoteBindings
+        defer {
+            LANHookPreferences.remoteBindings = savedBindings
+            WindowManager.identityByWindowID = [:]
+            SessionWindowRegistry.lastDescription = ""
+        }
+        let handler = HookEventHandler.shared
+        // 路 1：label 未映射 → nil（label_not_found）
+        LANHookPreferences.remoteBindings = [:]
+        check("RB: 未映射 label → nil",
+              handler.resolveRemoteBinding(label: "unknown-label", sessionID: "s1") == nil)
+        // 路 2：label 命中且窗口在 → 返回 identity
+        LANHookPreferences.remoteBindings = ["m1": 4242]
+        WindowManager.identityByWindowID = [4242: WindowIdentity(windowID: 4242, pid: 9, bundleIdentifier: nil, appName: "iTerm2", title: "remote")] 
+        let hit = handler.resolveRemoteBinding(label: "m1", sessionID: "s2")
+        check("RB: label 命中且窗口在 → 返回身份（windowID/title）",
+              hit?.windowID == 4242 && hit?.title == "remote")
+        // 路 3：label 命中但窗口已不存在 → nil（window_gone）
+        WindowManager.identityByWindowID = [:]
+        check("RB: label 命中但窗口已关 → nil",
+              handler.resolveRemoteBinding(label: "m1", sessionID: "s3") == nil)
     }
 }

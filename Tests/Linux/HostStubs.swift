@@ -101,3 +101,15 @@ enum InputBubblePreferences {
     static var appearanceOverride: ThemeAppearanceOverride { .system }
     #endif
 }
+
+
+// MARK: - WindowManager 最小桩（HookEventHandler+Remote 真身引用 findWindowByCGWindowID）
+@MainActor
+final class WindowManager {
+    static let shared = WindowManager()
+    /// 测试可注入：windowID → WindowIdentity（默认空表恒 nil，走 window_gone 臂）
+    nonisolated(unsafe) static var identityByWindowID: [UInt32: WindowIdentity] = [:]
+    func findWindowByCGWindowID(_ targetWindowID: UInt32) -> WindowIdentity? {
+        Self.identityByWindowID[targetWindowID]
+    }
+}
