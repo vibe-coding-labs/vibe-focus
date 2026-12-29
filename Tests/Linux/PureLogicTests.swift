@@ -4283,6 +4283,14 @@ func t5SkillHostTests() {
 
     // D. SKILL 正文包含新 CLI 配置命令与双宿说明
     let body = AgentOnboarding.generateBody(port: 39277, token: "tk")
+    check("t5: generatePrompt 引子 + SKILL.md frontmatter 携带新命令段",
+          AgentOnboarding.generatePrompt(port: 39277, token: "tk").contains("请先读取现状")
+          && AgentOnboarding.generatePrompt(port: 39277, token: "tk").contains("mcp register")
+          && AgentOnboarding.generateSKILLMarkdown(port: 39277, token: "tk").hasPrefix("---\nname: vibefocus")
+          && AgentOnboarding.generateSKILLMarkdown(port: 39277, token: "tk").contains("--host claude|codex|both"))
+    check("t5: 旧默认 host=.claude 调用向后兼容（设置页路径不变）",
+          AgentOnboarding.skillDirectory(home: "/tmp/h") == "/tmp/h/.claude/skills/vibefocus"
+          && AgentOnboarding.skillFilePath(home: "/tmp/h").hasSuffix("/.claude/skills/vibefocus/SKILL.md"))
     check("t5: SKILL 正文含 help/skill/mcp 配置命令",
           body.contains("VibeFocusHotkeys help")
           && body.contains("skill install")

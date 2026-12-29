@@ -304,3 +304,20 @@ swiftc -o /tmp/arch Tests/Standalone/ArchitectureConformanceTests.swift && /tmp/
     摘除两处；损坏/幂等已含；
   - D：bubble theme/style list 缺失文件 → 6 主题/4 样式零告警；合法自定义 JSON → 7/5 + 自定义条目；
     损坏/顶层非对象 → 告警保留。
+
+
+### 10.3 T2 细化：断言补齐与文档对账
+
+- Linux 纯逻辑新增 2 checks（`Tests/Linux/PureLogicTests.swift t5SkillHostTests`）：
+  `generatePrompt` 与 `generateSKILLMarkdown` 携带新命令段与 `--host` 说明；
+  旧默认 `host=.claude` 调用路径不变（`skillDirectory/skillFilePath` 缺省仍是 `.claude/skills/vibefocus`）。
+  Linux 通道 **593 → 595 checks 全过**。
+- 新增 `scripts/test_linux_cli_harness.py`（3 tests）守卫 harness 脚本、桩/垫片文件存在、
+  13 个真身源文件在编译清单内、行为脚本包含关键链路断言标记。Python 工具测试 26 → 29 tests。
+- 端到端实测摘要（`bash scripts/linux_cli_harness_tests.sh` → 27 checks 27 passed）：
+  help 用法退 0；非法 `--host` 退 2；skill 双宿主 `.claude/skills/vibefocus/SKILL.md` /
+  `.codex/skills/vibefocus/SKILL.md` 落盘权限 0600、重装 `changed=false`、卸载清空目录；
+  mcp 两宿主写入（`~/.claude.json` mcpServers.vibefocus.command、`~/.codex/config.toml`
+  标记块）→ status registered=true → 重注册幂等 → unregister 两处摘除；bubble theme/style
+  list 缺失零告警 / 合法自定义命中 / 损坏如实告警。
+- `/opt/swift/usr/bin/swift*` 已 symlink 到 `~/.local/bin/`（本机 PATH 直接可用）。

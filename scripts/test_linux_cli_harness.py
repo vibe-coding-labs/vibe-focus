@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Behavior tests for scripts/linux_cli_harness.sh (T4/T2, 2026-12-30).
+
+Guards the Linux real-sources CLI harness plumbing without requiring a Swift
+toolchain: the script, stub and shim files exist, the script references the
+real CLI sources, and the behavior-test script declares the expected chain
+assertions. The end-to-end assertions themselves live in
+scripts/linux_cli_harness_tests.sh (27 checks, run by validate).
+"""
+
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "scripts" / "linux_cli_harness.sh"
+BEHAVIOR = ROOT / "scripts" / "linux_cli_harness_tests.sh"
+STUB_FILES = [
+    ROOT / "Tests" / "Linux" / "CliStubs.swift",
+    ROOT / "Tests" / "Linux" / "CliMain.swift",
+    ROOT / "Tests" / "Linux" / "shims" / "ApplicationServicesShim.swift",
+    ROOT / "Tests" / "Linux" / "shims" / "CarbonShim.swift",
+]
+REAL_SOURCES = [
+    "Sources/Api/AgentApiCore.swift",
+    "Sources/Support/AgentCLI.swift",
+    "Sources/Support/AgentCLI+Router.swift",
+    "Sources/Support/AgentCLI+Execution.swift",
+    "Sources/Support/CGWindowEntry.swift",
+    "Sources/Layout/LayoutAction.swift",
+    "Sources/HotKey/HotKeyConfiguration.swift",
+    "Sources/Bubble/InputBubbleTheme.swift",
+    "Sources/Bubble/InputBubbleThemeDocument.swift",
+    "Sources/Bubble/InputBubbleThemeCatalog.swift",
+    "Sources/Bubble/InputBubbleThemeCatalog+UserFiles.swift",
+    "Sources/Bubble/InputBubbleStyle.swift",
+    "Sources/Bubble/InputBubbleStyleCatalog.swift",
+]
+
+
+class LinuxCliHarnessTests(unittest.TestCase):
+    def test_harness_and_stub_files_exist(self):
+        for path in [SCRIPT, BEHAVIOR] + STUB_FILES:
+            self.assertTrue(path.is_file(), f"缺少文件: {path}")
+
+    def test_harness_compiles_real_cli_sources(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        for rel in REAL_SOURCES:
+            self.assertIn(rel, text, f"harness 未包含真身源文件: {rel}")
+        self.assertIn("VIBEFOCUS_CLI_HARNESS", text)
+        self.assertIn("-parse-as-library", text)
+
+    def test_behavior_script_declares_chain_assertions(self):
+        text = BEHAVIOR.read_text(encoding="utf-8")
+        for marker in ["help", "skill install --host both", "mcp register --host both",
+                       "mcp unregister --host both", "bubble theme list", "bubble style list",
+                       "VIBEFOCUS_MCP_BINARY", "不是合法 JSON"]:
+            self.assertIn(marker, text, f"端到端断言缺少: {marker}")
+
+
+if __name__ == "__main__":
+    unittest.main()
