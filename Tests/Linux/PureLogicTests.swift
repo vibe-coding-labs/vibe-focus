@@ -69,6 +69,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t6RemoteSpoolTests()
     t6FloatSettleTests()
     t6SARecoveryTests()
+    t6NotificationTests()
     t3NewFilesBatchA()
     t3NewFilesBatchB()
     t3NewFilesBatchC()
@@ -4573,5 +4574,72 @@ func t6SARecoveryTests() {
               legacy.verdict == .failedOther
               && d.object(forKey: "scriptingAdditionRecoveryFailedAt") == nil)
     }
+    }
+}
+
+// MARK: - T6（第四十八轮续）HookEventHandler+Notification 纯内容构造 + 投递门直测
+func t6NotificationTests() {
+    MainActor.assumeIsolated {
+        // makeNotificationContent 三态
+        let withCwd = HookEventHandler.makeNotificationContent(sessionID: "s1", message: "Claude needs permission", cwd: "/Users/x/projA")
+        check("NOTIF: cwd 尾段进标题 + message 原文进 body + identifier 绑 session",
+              withCwd.identifier == "vf-hook-s1"
+              && withCwd.title == "Claude 等待输入 · projA"
+              && withCwd.body == "Claude needs permission")
+        let blankMsg = HookEventHandler.makeNotificationContent(sessionID: "s2", message: "   ", cwd: nil)
+        check("NOTIF: 空白 message 回退默认文案 + 无 cwd 标题基础版",
+              blankMsg.title == "Claude 等待输入"
+              && blankMsg.body == "会话等待你的输入（权限确认或空闲等待）")
+        let noCwd = HookEventHandler.makeNotificationContent(sessionID: "s3", message: "hi", cwd: "")
+        check("NOTIF: 空 cwd 项目占位 nil（标题不带空段）",
+              noCwd.title == "Claude 等待输入" && noCwd.body == "hi")
+
+        // handleNotification 总开关关闭 → notification_disabled 且不投递；另用注入 poster 验证投递成功/失败两臂
+        let savedNotify = ClaudeHookPreferences.notifyOnNotification
+        defer { ClaudeHookPreferences.notifyOnNotification = savedNotify; SessionWindowRegistry.lastDescription = ""; SessionWindowRegistry.touchedSessions = [] }
+        final class SpyPoster: NotificationPosting {
+            var posted: [HookNotificationContent] = []
+            var result = true
+            func post(_ content: HookNotificationContent) async -> Bool { posted.append(content); return result }
+        }
+        let payload = ClaudeHookPayload(
+            event: .notification, sessionID: "s-notif", source: nil, timestamp: nil, cwd: "/tmp/p",
+            model: nil, terminalCtx: nil, lastAssistantMessage: nil, transcriptPath: nil, message: "waiting"
+        )
+        // 直接调默认/注入 poster 的主路径（同步等待 async）
+        let spy = SpyPoster()
+        ClaudeHookPreferences.notifyOnNotification = true
+        var status = -1; var code = ""
+        let sem = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            let r = await HookEventHandler.shared.handleNotification(payload: payload, poster: spy)
+            status = r.statusCode; code = r.response.code; sem.signal()
+        }
+        while sem.wait(timeout: .now() + 0.02) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("NOTIF: 开关开 → 注入 poster 收到 content 并回 notification_sent",
+              status == 200 && code == "notification_sent" && spy.posted.count == 1
+              && spy.posted.first?.identifier == "vf-hook-s-notif")
+        // 投递失败臂
+        let spyFail = SpyPoster(); spyFail.result = false
+        var codeFail = ""
+        let sem2 = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            let r = await HookEventHandler.shared.handleNotification(payload: payload, poster: spyFail)
+            codeFail = r.response.code; sem2.signal()
+        }
+        while sem2.wait(timeout: .now() + 0.02) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("NOTIF: 投递失败 → notification_post_failed", codeFail == "notification_post_failed")
+        // 开关关闭 → notification_disabled 且 poster 零投递
+        let spyOff = SpyPoster()
+        ClaudeHookPreferences.notifyOnNotification = false
+        var codeOff = ""
+        let sem3 = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            let r = await HookEventHandler.shared.handleNotification(payload: payload, poster: spyOff)
+            codeOff = r.response.code; sem3.signal()
+        }
+        while sem3.wait(timeout: .now() + 0.02) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("NOTIF: 开关关 → notification_disabled 且 zero poster",
+              codeOff == "notification_disabled" && spyOff.posted.isEmpty)
     }
 }

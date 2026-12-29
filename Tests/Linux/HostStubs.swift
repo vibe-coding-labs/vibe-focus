@@ -12,7 +12,9 @@ import Foundation
 // 不进入 SwiftPM target；生产行为由 macOS Runner 断言锁定。
 
 @MainActor
-final class HookEventHandler {}
+final class HookEventHandler {
+    static let shared = HookEventHandler()
+}
 
 @MainActor
 final class ClaudeHookServer: ObservableObject {
@@ -25,6 +27,26 @@ final class ClaudeHookServer: ObservableObject {
 
 @MainActor
 final class TitleEditorService {}
+
+/// SessionWindowRegistry 最小桩（HookEventHandler+Notification / +Remote 真身引用；
+/// 纯逻辑通道不测注册表真身，仅提供 setLastEventDescription/touch 占位）。
+@MainActor
+final class SessionWindowRegistry {
+    static let shared = SessionWindowRegistry()
+    nonisolated(unsafe) static var lastDescription = ""
+    nonisolated(unsafe) static var touchedSessions: [String] = []
+    func setLastEventDescription(_ message: String) { Self.lastDescription = message }
+    func touch(sessionID: String, message: String? = nil) { Self.touchedSessions.append(sessionID) }
+}
+
+/// 通知投递抽象最小桩（HookEventHandler+Notification 的默认参数 UserNotificationPoster.shared）
+@MainActor
+final class UserNotificationPoster {
+    static let shared = UserNotificationPoster()
+    func post(_ content: HookNotificationContent) async -> Bool { return false }
+}
+
+extension UserNotificationPoster: NotificationPosting {}
 
 final class ToggleEngine {}
 

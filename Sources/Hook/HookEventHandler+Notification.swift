@@ -37,8 +37,13 @@ extension HookEventHandler {
         message: String?,
         cwd: String?
     ) -> HookNotificationContent {
+        // 第四十八轮修复：空/空白 cwd 经 URL(fileURLWithPath: "").lastPathComponent 会
+        // 得到当前工作目录名（实测 Linux 得 "vibe-focus"）→ 标题误带无关项目段；
+        // 先 trim，空串按未提供 cwd 处理。
         let project: String? = cwd.flatMap { raw -> String? in
-            let name = URL(fileURLWithPath: raw).lastPathComponent
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            let name = URL(fileURLWithPath: trimmed).lastPathComponent
             return name.isEmpty ? nil : name
         }
         let title = project.map { "Claude 等待输入 · \($0)" } ?? "Claude 等待输入"

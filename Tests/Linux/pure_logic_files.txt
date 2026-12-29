@@ -91,6 +91,7 @@ Sources/Hook/HookEventHandler+SessionStart+Decision.swift
 Sources/Hook/RemoteSpoolDrain.swift
 Sources/Hook/HookEventHandler+WindowMove+Decision.swift
 Sources/Hook/HookEventHandler+PromptSubmit+Decision.swift
+Sources/Hook/HookEventHandler+Notification.swift
 Sources/TitleEditor/TitleEditorService+ScriptDecision.swift
 Sources/Toggle/ToggleEngine+Restore+Decision.swift
 Sources/Layout/LayoutPreferences.swift
