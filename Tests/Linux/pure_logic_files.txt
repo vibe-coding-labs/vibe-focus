@@ -57,6 +57,7 @@ Sources/Support/ConditionPolling.swift
 Sources/Support/CrashContextRecorder+IO.swift
 Sources/Support/CrashContextRecorder.swift
 Sources/Support/DiagnosticPath.swift
+Sources/Support/FloatSettle.swift
 Sources/Support/FrameConvergence.swift
 Sources/Support/FrameWriteExecutor.swift
 Sources/Support/MoveCooldownRegistry.swift
@@ -86,6 +87,7 @@ Sources/Support/PerfMonitor.swift
 Sources/Support/TerminalRegistry.swift
 Sources/Hook/ClaudeHookServer+Pure.swift
 Sources/Hook/HookEventHandler+SessionStart+Decision.swift
+Sources/Hook/RemoteSpoolDrain.swift
 Sources/Hook/HookEventHandler+WindowMove+Decision.swift
 Sources/Hook/HookEventHandler+PromptSubmit+Decision.swift
 Sources/TitleEditor/TitleEditorService+ScriptDecision.swift

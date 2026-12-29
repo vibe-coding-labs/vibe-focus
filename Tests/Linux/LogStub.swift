@@ -24,6 +24,14 @@ func elapsedMilliseconds(since startAt: Date) -> Int {
 // YabaiAnimationGuard，不碰 shared 的真实发令）。
 final class SpaceController {
     static let shared = SpaceController()
+
+    /// 第四十八轮：FloatSettle 真身（已可 Linux 编译）引用的结局类型最小桩
+    /// （纯逻辑通道不测 setWindowFloat 真身通道；仅让 FloatSettle 注入闭包类型成立）。
+    enum FloatToggleOutcome: Equatable {
+        case toggled
+        case skippedNoOp
+        var didToggle: Bool { self == .toggled }
+    }
     /// 2026-12-27 T3：与生产一致——环境注入 VIBEFOCUS_YABAI_PATH 时视为 yabai 可定位；
     /// 未注入时返回 nil（保持测试默认「无 yabai」语义，YabaiAnimationGuard.shared 静默）。
     func locateYabai() -> String? {

@@ -15,7 +15,13 @@ import Foundation
 final class HookEventHandler {}
 
 @MainActor
-final class ClaudeHookServer: ObservableObject {}
+final class ClaudeHookServer: ObservableObject {
+    static let shared = ClaudeHookServer()
+    /// 最小占位：RemoteSpoolDrain 回灌调用点引用（Linux 不跑真实 hook 分发）。
+    func handleHookRequest(body: Data, query: [String: String], headers: [String: String], peerAddress: String?) async -> (Int, Data) {
+        return (200, Data())
+    }
+}
 
 @MainActor
 final class TitleEditorService {}

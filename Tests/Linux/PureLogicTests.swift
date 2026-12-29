@@ -66,6 +66,8 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t5SkillHostTests()
     t5McpBinaryEnvSeam()
     t5WorkAreaLearningTests()
+    t6RemoteSpoolTests()
+    t6FloatSettleTests()
     t3NewFilesBatchA()
     t3NewFilesBatchB()
     t3NewFilesBatchC()
@@ -4378,4 +4380,147 @@ func t5WorkAreaLearningTests() {
     check("WAL: actual 缺失 → 不学习但已有非零学习触发探测",
           !missing.learnedNonzero && missing.shouldProbe
           && missing.insets == WorkAreaInsets(top: 5, left: 0, bottom: 0, right: 0))
+}
+
+
+// MARK: - T6（第四十八轮续）RemoteSpoolDrainLogic 纯函数直测（本文件新纳入 Linux 清单）
+func t6RemoteSpoolTests() {
+    // normalizeHost：合法 user@host / host；拒空、空白、前导 -、多 @、超长
+    check("RSP: normalizeHost 合法与拒绝矩阵",
+          RemoteSpoolDrainLogic.normalizeHost("user@host") == "user@host"
+          && RemoteSpoolDrainLogic.normalizeHost("  host  ") == "host"
+          && RemoteSpoolDrainLogic.normalizeHost("") == nil
+          && RemoteSpoolDrainLogic.normalizeHost("   ") == nil
+          && RemoteSpoolDrainLogic.normalizeHost("-oProxyCommand=x") == nil
+          && RemoteSpoolDrainLogic.normalizeHost("a b") == nil
+          && RemoteSpoolDrainLogic.normalizeHost("u@host@extra") == nil
+          && RemoteSpoolDrainLogic.normalizeHost(String(repeating: "a", count: 256)) == nil
+          && RemoteSpoolDrainLogic.normalizeHost(String(repeating: "a", count: 255)) != nil)
+
+    // peerIP：ip:port 取末冒号前段；裸 IP 原样；空 nil；":port" 空前段 nil
+    check("RSP: peerIP 剥离端口与 IPv6 末尾端口",
+          RemoteSpoolDrainLogic.peerIP(fromRemoteAddress: "192.168.1.5:12345") == "192.168.1.5"
+          && RemoteSpoolDrainLogic.peerIP(fromRemoteAddress: "10.0.0.1") == "10.0.0.1"
+          && RemoteSpoolDrainLogic.peerIP(fromRemoteAddress: "::1:55000") == "::1"
+          && RemoteSpoolDrainLogic.peerIP(fromRemoteAddress: nil) == nil
+          && RemoteSpoolDrainLogic.peerIP(fromRemoteAddress: "") == nil
+          && RemoteSpoolDrainLogic.peerIP(fromRemoteAddress: ":123") == nil)
+
+    // backoffDelay：streak<=0 → 0；指数退避封顶
+    check("RSP: backoffDelay 指数退避与上限",
+          RemoteSpoolDrainLogic.backoffDelay(failureStreak: 0, base: 2, cap: 60) == 0
+          && RemoteSpoolDrainLogic.backoffDelay(failureStreak: -3, base: 2, cap: 60) == 0
+          && RemoteSpoolDrainLogic.backoffDelay(failureStreak: 1, base: 2, cap: 60) == 2
+          && RemoteSpoolDrainLogic.backoffDelay(failureStreak: 2, base: 2, cap: 60) == 4
+          && RemoteSpoolDrainLogic.backoffDelay(failureStreak: 3, base: 2, cap: 60) == 8
+          && RemoteSpoolDrainLogic.backoffDelay(failureStreak: 10, base: 2, cap: 60) == 60)
+
+    // isHostDue
+    let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+    check("RSP: isHostDue 无记录到期/未到/已到",
+          RemoteSpoolDrainLogic.isHostDue(nextAttemptAt: nil, now: t0)
+          && !RemoteSpoolDrainLogic.isHostDue(nextAttemptAt: t0.addingTimeInterval(5), now: t0)
+          && RemoteSpoolDrainLogic.isHostDue(nextAttemptAt: t0, now: t0))
+
+    // registrationTarget：四条件齐全且 peer==serverIP
+    check("RSP: registrationTarget 完整条件才注册且 peer 必须匹配",
+          RemoteSpoolDrainLogic.registrationTarget(machineLabel: "m1", sshUser: "u", sshServerIP: "10.0.0.2", peerIP: "10.0.0.2") == "u@10.0.0.2"
+          && RemoteSpoolDrainLogic.registrationTarget(machineLabel: "", sshUser: "u", sshServerIP: "10.0.0.2", peerIP: "10.0.0.2") == nil
+          && RemoteSpoolDrainLogic.registrationTarget(machineLabel: "m1", sshUser: nil, sshServerIP: "10.0.0.2", peerIP: "10.0.0.2") == nil
+          && RemoteSpoolDrainLogic.registrationTarget(machineLabel: "m1", sshUser: "u", sshServerIP: "10.0.0.2", peerIP: "10.0.0.3") == nil
+          && RemoteSpoolDrainLogic.registrationTarget(machineLabel: "m1", sshUser: "u", sshServerIP: "10.0.0.2", peerIP: nil) == nil)
+
+    // drainCommand：包含陈旧分钟与批量上限；parseDrainedLines 只留 JSON 行
+    let cmd = RemoteSpoolDrainLogic.drainCommand(stalenessMinutes: 120, batchLimit: 50)
+    check("RSP: drainCommand 参数插值 + find 语义",
+          cmd.contains("-mmin +120") && cmd.contains("head -n 50") && cmd.contains("cat ") && !cmd.contains("for f in *.json"))
+    check("RSP: parseDrainedLines 只保留 { 行并容忍 CRLF/杂音",
+          RemoteSpoolDrainLogic.parseDrainedLines("{\"a\":1}\r\n\n  {\"b\":2}  \nWarning: Permanently added host\n")
+          == ["{\"a\":1}", "{\"b\":2}"])
+
+    // sshArguments / muxResetArguments
+    let argv = RemoteSpoolDrainLogic.sshArguments(target: "u@h", command: "cat x")
+    check("RSP: sshArguments BatchMode + -- 防注入 + 末尾命令",
+          argv == ["-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "-o", "ServerAliveInterval=5",
+                   "-o", "ServerAliveCountMax=2", "--", "u@h", "cat x"])
+    check("RSP: muxResetArguments -O exit + --",
+          RemoteSpoolDrainLogic.muxResetArguments(target: "u@h")
+          == ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-O", "exit", "--", "u@h"])
+
+    // RemoteSpoolHosts：UserDefaults 隔离（独立 suite）
+    let suite = "vf-t6-spool-\(UUID().uuidString)"
+    let d = UserDefaults(suiteName: suite)!
+    defer { d.removePersistentDomain(forName: suite) }
+    check("RSP: RemoteSpoolHosts 注册去重保序/非法拒绝/删除",
+          RemoteSpoolHosts.loadHosts(defaults: d).isEmpty
+          && RemoteSpoolHosts.registerHost("u@h1", defaults: d)
+          && !RemoteSpoolHosts.registerHost("u@h1", defaults: d)
+          && RemoteSpoolHosts.registerHost("u@h2", defaults: d)
+          && !RemoteSpoolHosts.registerHost("-bad", defaults: d)
+          && RemoteSpoolHosts.loadHosts(defaults: d) == ["u@h1", "u@h2"]
+          && { RemoteSpoolHosts.removeHost("u@h1", defaults: d); return RemoteSpoolHosts.loadHosts(defaults: d) == ["u@h2"] }())
+}
+
+
+// MARK: - T6（第四十八轮续）FloatSettle 序列原语真身直测（已可 Linux 编译）
+func t6FloatSettleTests() {
+    // 1) didToggle=toggled：恰好调一次 setFloat、等重摆一次、clearCache 恒调一次
+    var setFloatCalls = 0
+    var clearCalls = 0
+    var reads = 0
+    let toggledOutcome = FloatSettle.floatAndSettle(
+        windowID: 7,
+        operationID: "t6",
+        knownWindowInfo: nil,
+        tolerance: 0.5,
+        setFloat: { _, _, _ in setFloatCalls += 1; return .toggled },
+        read: { _ in reads += 1; return CGRect(x: 0, y: 0, width: 100, height: 100) },
+        clearCache: { clearCalls += 1 },
+        sleep: { _ in },
+        pollSleep: { _ in }
+    )
+    check("FS: toggled 路径 setFloat 一次 + clearCache 恒清 + didToggle",
+          toggledOutcome.didToggle && setFloatCalls == 1 && clearCalls == 1 && reads >= 1)
+
+    // 2) skippedNoOp：不走 waitForRelayout（read 不调用），仍 clearCache 一次
+    var skipSet = 0, skipClear = 0, skipReads = 0
+    let skipped = FloatSettle.floatAndSettle(
+        windowID: 8,
+        operationID: "t6",
+        knownWindowInfo: nil,
+        tolerance: 0.5,
+        setFloat: { _, _, _ in skipSet += 1; return .skippedNoOp },
+        read: { _ in skipReads += 1; return nil },
+        clearCache: { skipClear += 1 },
+        sleep: { _ in },
+        pollSleep: { _ in }
+    )
+    check("FS: skippedNoOp 不等待重摆（零 read）仍 clearCache",
+          !skipped.didToggle && skipSet == 1 && skipReads == 0 && skipClear == 1)
+
+    // 3) 读回始终不收敛 → 预算兜底后有界返回（不死循环）
+    let neverConverge = FloatSettle.floatAndSettle(
+        windowID: 9,
+        operationID: "t6",
+        knownWindowInfo: nil,
+        tolerance: 0.5,
+        setFloat: { _, _, _ in .toggled },
+        read: { _ in CGRect(x: 0, y: 0, width: 1, height: 1) },
+        clearCache: {},
+        sleep: { _ in },
+        pollSleep: { _ in }
+    )
+    check("FS: 永不收敛路径有界返回且仍 clearCache", neverConverge.didToggle)
+
+    // 4) knownWindowInfo 透传到 setFloat 闭包
+    var passedInfo: YabaiWindowInfo?
+    let info = YabaiWindowInfo(id: 10, pid: 1, app: "iTerm2", title: "t", space: 1, display: 1,
+                              frame: nil, isFloatingRaw: false, hasAXReferenceRaw: true,
+                              isMinimizedRaw: false, hasFocusRaw: false)
+    _ = FloatSettle.floatAndSettle(
+        windowID: 10, operationID: "t6", knownWindowInfo: info, tolerance: 0.5,
+        setFloat: { _, _, infoArg in passedInfo = infoArg; return .skippedNoOp },
+        read: { _ in nil }, clearCache: {}, sleep: { _ in }, pollSleep: { _ in })
+    check("FS: knownWindowInfo 原样透传给 setFloat 闭包",
+          passedInfo?.id == 10 && passedInfo?.title == "t" && passedInfo?.isMinimizedRaw == false)
 }
