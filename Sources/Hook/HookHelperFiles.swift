@@ -42,7 +42,7 @@ extension ClaudeHookPreferences {
             "port": listenPort,
             "token": authToken ?? ""
         ]
-        // // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：config 仅含 Int/String 两键，JSONSerialization 恒成功。
+        // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：config 仅含 Int/String 两键，JSONSerialization 恒成功。
         guard let data = try? JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .sortedKeys]) else {
             log("ClaudeHookPreferences.writeConfigFile() failed to serialize config", level: .debug)
             return
@@ -81,7 +81,7 @@ extension ClaudeHookPreferences {
         } catch {
             return (false, "无法创建目录: \(error.localizedDescription)")
         }
-        // // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：Swift String → UTF-8 编码恒成功。
+        // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：Swift String → UTF-8 编码恒成功。
         guard let data = content.data(using: .utf8) else {
             return (false, "无法生成辅助脚本")
         }

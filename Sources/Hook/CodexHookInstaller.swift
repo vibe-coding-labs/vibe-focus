@@ -181,7 +181,7 @@ enum CodexHookPreferences {
             ]
         )
 
-        // // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：document 由 JSON 解析结果或常量字典构造，JSONSerialization 恒成功。
+        // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：document 由 JSON 解析结果或常量字典构造，JSONSerialization 恒成功。
         guard let data = try? JSONSerialization.data(withJSONObject: document, options: [.prettyPrinted, .sortedKeys]) else {
             return (false, "无法序列化 JSON")
         }
@@ -220,7 +220,7 @@ enum CodexHookPreferences {
         let document = uninstalledDocument(existingData: data, scriptPath: scriptPath, targetURL: targetURL)
         log("[CodexHookPreferences] uninstalling hooks from \(path)", fields: ["topKeys": document.keys.sorted().joined(separator: ",")])
 
-        // // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：document 由已解析 JSON/常量字典构造，JSONSerialization 恒成功。
+        // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：document 由已解析 JSON/常量字典构造，JSONSerialization 恒成功。
         guard let outputData = try? JSONSerialization.data(withJSONObject: document, options: [.prettyPrinted, .sortedKeys]) else {
             return (false, "无法序列化配置")
         }

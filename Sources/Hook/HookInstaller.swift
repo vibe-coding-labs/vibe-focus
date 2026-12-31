@@ -143,7 +143,7 @@ extension ClaudeHookPreferences {
         )
         settings["hooks"] = desiredHooks
 
-        // // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：settings 由已解析 JSON/已知结构组成，JSONSerialization 恒成功。
+        // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：settings 由已解析 JSON/已知结构组成，JSONSerialization 恒成功。
         guard let data = try? JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys]) else {
             return (false, "无法序列化 JSON")
         }
@@ -213,7 +213,7 @@ extension ClaudeHookPreferences {
 
         log("[ClaudeHookPreferences] uninstalling hooks from \(path)", fields: ["remainingEvents": hooks.keys.sorted().joined(separator: ",")])
 
-        // // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：settings 来自已解析 JSON 对象，JSONSerialization 恒成功。
+        // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：settings 来自已解析 JSON 对象，JSONSerialization 恒成功。
         guard let outputData = try? JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys]) else {
             return (false, "无法序列化配置")
         }

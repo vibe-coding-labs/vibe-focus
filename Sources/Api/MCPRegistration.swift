@@ -203,7 +203,7 @@ enum MCPRegistration {
             }
             binary = path
         }
-        // // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：上一段 if/else 两臂均赋非 nil 值给 binary，此 guard 恒不失败（穷举防御臂）。
+        // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：上一段 if/else 两臂均赋非 nil 值给 binary，此 guard 恒不失败（穷举防御臂）。
         guard let binary else {
             return HostResult(host: host, ok: false, changed: false, message: "无法定位桥路径")
         }
@@ -229,7 +229,7 @@ enum MCPRegistration {
         case .claudeCode:
             let path = claudeConfigPath(home: home)
             let existing = try? String(contentsOfFile: path, encoding: .utf8)
-            // // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：ClaudeMCPConfig.remove 仅在 JSON 序列化失败时返 nil，而 updatedRoot 来自已解析 JSON 对象 → 恒非 nil（坏 JSON 走 changed=false 原样保留）。
+            // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：ClaudeMCPConfig.remove 仅在 JSON 序列化失败时返 nil，而 updatedRoot 来自已解析 JSON 对象 → 恒非 nil（坏 JSON 走 changed=false 原样保留）。
             guard let outcome = ClaudeMCPConfig.remove(existing) else {
                 return HostResult(host: host, ok: false, changed: false, message: "~/.claude.json 不是合法 JSON")
             }

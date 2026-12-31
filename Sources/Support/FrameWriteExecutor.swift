@@ -208,9 +208,7 @@ struct FrameWriteExecutor {
         case .mismatched(let attempts, _):
             convergedRounds = attempts
         case .writeFailed(let attempt):
-            // // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：上方 write 闭包硬编码 return true（yabai 写不返回硬失败），
-            // .writeFailed 仅由 FrameConvergence 直调产生；此处保留穷举 FrameWriteOutcome 的臂。
-            convergedRounds = attempt
+            convergedRounds = attempt // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：上方 write 闭包硬编码 return true（yabai 写不返回硬失败），.writeFailed 仅由 FrameConvergence 直调产生；此处保留穷举 FrameWriteOutcome 的臂。
         }
         return RunOutcome(
             outcome: outcome,
