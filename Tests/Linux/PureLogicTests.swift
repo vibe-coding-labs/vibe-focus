@@ -100,6 +100,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t3EnvTail()
     t8RemoteSpoolDrainArms()
     t9LinuxPortableExpansion()
+    t10ResidualCoverageArms()
     return LinuxCheck.summary()
 }
 
@@ -5827,5 +5828,161 @@ func t9SessionRestoreStore() {
         sr.remove(id: "x")
         check("T9-SR: legacy 损坏时 remove 不覆盖原文",
               store.loadPreference(key: "terminalGridSnapshots") == "{bad")
+    }
+}
+
+// MARK: - T10（第五十轮）残量收口：可达持久化/候选/默认闭包/周期快照臂 + 注入缝演练
+
+func t10ResidualCoverageArms() {
+    do {
+        // 1) SessionActivityTracker：storeURL/isPersistable 注入缝下的 init 回灌（75-80）与 persistAsync（123-127）
+        let satDir = tmpDir("t10-sat")
+        let satURL = URL(fileURLWithPath: satDir + "/session-activity.json")
+        let now = Date()
+        let seed: [String: SessionActivity] = [
+            "old": SessionActivity(lastEvent: .stop, at: now.addingTimeInterval(-25 * 3600), lastCode: "c-old"),
+            "fresh": SessionActivity(lastEvent: .sessionStart, at: now.addingTimeInterval(-60), lastCode: nil),
+        ]
+        try? SessionActivityTracker.encodeActivities(activities: seed)?.write(to: satURL)
+        SessionActivityTracker.storeURLOverride = satURL
+        SessionActivityTracker.isPersistableOverride = true
+        defer {
+            SessionActivityTracker.storeURLOverride = nil
+            SessionActivityTracker.isPersistableOverride = nil
+            try? FileManager.default.removeItem(atPath: satDir)
+        }
+        let restoredOK = MainActor.assumeIsolated { () -> Bool in
+            let restored = SessionActivityTracker.makeForTesting()
+            let ok = restored.activities["fresh"]?.lastEvent == .sessionStart
+                && restored.activities["fresh"]?.lastCode == nil
+                && restored.activities["old"] == nil
+            return ok && SessionActivityTracker.storeURL == satURL
+                && SessionActivityTracker.isPersistable
+        }
+        check("t10: SessionActivityTracker init 回灌恢复新鲜条目并 prune 超龄条目", restoredOK)
+        // init 读取失败臂：storeURL 指向不存在文件 → 空表不崩
+        SessionActivityTracker.storeURLOverride = URL(fileURLWithPath: satDir + "/missing-session-activity.json")
+        let restoredMissingEmpty = MainActor.assumeIsolated {
+            SessionActivityTracker.makeForTesting().activities.isEmpty
+        }
+        check("t10: SessionActivityTracker init 缺失文件 → 空表", restoredMissingEmpty)
+        // persistAsync：record 后 Task.detached 写回 storeURL
+        SessionActivityTracker.storeURLOverride = satURL
+        MainActor.assumeIsolated {
+            SessionActivityTracker.makeForTesting().record(sessionID: "persisted", event: .userPromptSubmit, code: "p", at: now)
+        }
+        let persistDeadline = Date().addingTimeInterval(3)
+        var persisted = false
+        while Date() < persistDeadline {
+            if let data = try? Data(contentsOf: satURL),
+               let parsed = SessionActivityTracker.parseActivities(data: data),
+               parsed["persisted"]?.lastEvent == .userPromptSubmit,
+               parsed["persisted"]?.lastCode == "p" {
+                persisted = true
+                break
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        check("t10: SessionActivityTracker persistAsync 后台写回 storeURL 可读回", persisted)
+        // isPersistable=false 时 persistAsync 早退：record 后不产生写文件
+        let noPersistURL = URL(fileURLWithPath: satDir + "/no-persist.json")
+        SessionActivityTracker.storeURLOverride = noPersistURL
+        SessionActivityTracker.isPersistableOverride = false
+        MainActor.assumeIsolated {
+            SessionActivityTracker.makeForTesting().record(sessionID: "ephemeral", event: .stop, code: nil, at: now)
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        check("t10: SessionActivityTracker 非持久化模式 record 不写文件",
+              !FileManager.default.fileExists(atPath: noPersistURL.path))
+
+        // 2) FloatSettle 默认 sleep/pollSleep 闭包（46/47）：不传两参数，toggled + 读回收敛
+        var defaultSettleReads = 0
+        let defaultOutcome = FloatSettle.floatAndSettle(
+            windowID: 11, operationID: "t10", knownWindowInfo: nil, tolerance: 0.5,
+            setFloat: { _, _, _ in .toggled },
+            read: { _ in defaultSettleReads += 1; return CGRect(x: 0, y: 0, width: 100, height: 100) },
+            clearCache: {}
+        )
+        check("t10: FloatSettle 省略 sleep/pollSleep 默认闭包可调用并收敛",
+              defaultOutcome.didToggle && defaultSettleReads >= 1)
+
+        // 3) AXSelfHeal.spawnRelaunchWatcher run 抛错 catch 臂（51/52）
+        AXSelfHeal.bashPathOverride = "/nonexistent/bash-t10"
+        let spawnFailed = AXSelfHeal.spawnRelaunchWatcher(pid: 999_999, bundlePath: "/nonexistent.app")
+        AXSelfHeal.bashPathOverride = nil
+        check("t10: AXSelfHeal.spawnRelaunchWatcher 不可执行 bash → catch 返回 false", !spawnFailed)
+
+        // 4) PerfMonitor 周期快照闭包（223-225）：短 interval 重排一次，落到注入临时路径
+        let snapDir = tmpDir("t10-perf-snap")
+        let snapPath = snapDir + "/perf-snapshot.json"
+        PerfMonitor.snapshotPathOverride = snapPath
+        let savedInterval = PerfMonitor.snapshotInterval
+        defer {
+            PerfMonitor.snapshotPathOverride = nil
+            PerfMonitor.snapshotInterval = savedInterval
+            try? FileManager.default.removeItem(atPath: snapDir)
+        }
+        PerfMonitor.shared.scheduleSnapshotForTesting(interval: 0.02)
+        let snapDeadline = Date().addingTimeInterval(3)
+        var periodicDecoded: PerfMonitorLogic.SnapshotFile? = nil
+        while Date() < snapDeadline {
+            if let decoded = PerfMonitor.loadSnapshotFile(path: snapPath) {
+                periodicDecoded = decoded
+                break
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        check("t10: PerfMonitor 周期快照闭包写出可解码 snapshot 并重排",
+              periodicDecoded != nil)
+
+        // 5) YabaiClient：候选路径命中（69/70）+ 缓存命中 + findViaBashWhich 在 yabaiPath 中命中（82/83）
+        //    + findViaUserShell/findViaBashWhich run 抛错 catch（125/126、153/154）
+        let yBin = tmpDir("t10-yabai")
+        let yCand = yBin + "/candidate-yabai"
+        try? "#!/bin/sh\necho '[]'\n".write(toFile: yCand, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: yCand)
+        let fakeBin = tmpDir("t10-fakebin")
+        let fakeY = fakeBin + "/yabai"
+        try? "#!/bin/sh\necho '[]'\n".write(toFile: fakeY, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeY)
+        let savedPATH = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+        let savedSHELL = ProcessInfo.processInfo.environment["SHELL"]
+        let savedYabaiOverride = ProcessInfo.processInfo.environment["VIBEFOCUS_YABAI_PATH"]
+        MainActor.assumeIsolated {
+            unsetenv("VIBEFOCUS_YABAI_PATH")
+            defer {
+                YabaiClient.resetPathCacheForTesting()
+                YabaiClient.candidatesOverride = nil
+                YabaiClient.bashPathOverride = nil
+                setenv("PATH", savedPATH, 1)
+                if let sh = savedSHELL { setenv("SHELL", sh, 1) } else { unsetenv("SHELL") }
+                if let ov = savedYabaiOverride { setenv("VIBEFOCUS_YABAI_PATH", ov, 1) }
+                try? FileManager.default.removeItem(atPath: yBin)
+                try? FileManager.default.removeItem(atPath: fakeBin)
+            }
+            // 5a) 候选路径命中（69/70）→ 写缓存；第二次走缓存（54）
+            YabaiClient.resetPathCacheForTesting()
+            YabaiClient.candidatesOverride = [yBin + "/missing-yabai", yCand]
+            let cand1 = YabaiClient.yabaiPath()
+            let cand2 = YabaiClient.yabaiPath()
+            check("t10: YabaiClient 候选路径命中写缓存且二次缓存命中", cand1 == yCand && cand2 == yCand)
+            // 5b) yabaiPath → findViaUserShell 失败(SHELL=/bin/false) → findViaBashWhich 命中（82/83）
+            YabaiClient.resetPathCacheForTesting()
+            YabaiClient.candidatesOverride = [yBin + "/missing-yabai"]
+            setenv("PATH", fakeBin + ":" + savedPATH, 1)
+            setenv("SHELL", "/bin/false", 1)
+            let viaBash = YabaiClient.yabaiPath()
+            check("t10: YabaiClient yabaiPath 经 findViaBashWhich 命中", viaBash == fakeY)
+            // 5c) findViaUserShell 第二段 run 抛错 catch → nil（125/126）
+            YabaiClient.resetPathCacheForTesting()
+            setenv("PATH", savedPATH, 1)
+            setenv("SHELL", "/nonexistent/shell-t10", 1)
+            let catchShell = YabaiClient.findViaUserShell()
+            check("t10: YabaiClient findViaUserShell 不存在 SHELL 可执行 → catch nil", catchShell == nil)
+            // 5d) findViaBashWhich run 抛错 catch → nil（153/154）
+            YabaiClient.bashPathOverride = "/nonexistent/bash-t10"
+            let catchBash = YabaiClient.findViaBashWhich()
+            check("t10: YabaiClient findViaBashWhich 不存在 bash 可执行 → catch nil", catchBash == nil)
+        }
     }
 }

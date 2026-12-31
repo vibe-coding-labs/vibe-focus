@@ -2900,3 +2900,42 @@ focusedWindowID 超界 nil）；Linux 通道 t3D geoMap 断言加越界/负 id�
 - CI 全量水位：本轮基线为 run `52129922495` 的 91.88%（31569/34360）；下一次全量
   coverage-verify.yml run 复核后刷新此水位（建议核对 UInt32 越界修复是否带来语句覆盖
   变更）。剩余大 UI 渲染树 / 生命周期 / 系统交互 / 真机 yabai 编排维持 C1–C7 既有归因。
+
+
+## 2026-12-29 覆盖率收口第五十轮（Linux 纯逻辑通道残量归因 + 水位）
+
+> 本轮主线 = 清理 Linux 纯逻辑通道（101 真身源文件）剩余未覆盖臂：可达臂补断言 + 最小注入缝，
+> 物理不可达/防御兜底臂在源码旁 `// C5 不可达豁免（…第五十轮）` 注释登记于此。
+
+### 本轮补齐的可达臂（`Tests/Linux/PureLogicTests.swift` t10ResidualCoverageArms，+11 checks → 853 checks）
+
+| 文件:行 | 臂 | 手段 |
+|---|---|---|
+| `Sources/Hook/SessionActivityTracker.swift:75-80,123-127` | init 冷启动回灌 + prune；persistAsync 后台写回 | 注入缝 `storeURLOverride` / `isPersistableOverride` / `makeForTesting()`（生产 nil = 默认行为） |
+| `Sources/Space/YabaiClient.swift:69,70,82,83,125,126,153,154` | 候选路径命中+缓存；findViaBashWhich 命中；两处 Process.run 抛错 catch | 注入缝 `candidatesOverride` / `bashPathOverride` / `resetPathCacheForTesting()`；SHELL=/nonexistent 走 catch |
+| `Sources/Support/FloatSettle.swift:46,47` | 默认 sleep/pollSleep 闭包 | 省略两参数直调 `floatAndSettle` |
+| `Sources/Support/AXSelfHeal.swift:51,52` | spawnRelaunchWatcher run 抛错 catch | 注入缝 `bashPathOverride`（指向不存在路径） |
+| `Sources/Support/PerfMonitor.swift:223,224,225` | 周期快照闭包体（writeSnapshot + 重排） | 注入缝 `snapshotInterval`(var, 默认 300s)/`snapshotPathOverride` + `scheduleSnapshotForTesting(interval:)` |
+
+### 本轮剩余不可覆盖行（21 行 / 9 文件，全部 C5 防御兜底或穷举臂，源码旁已注释）
+
+| 文件:行 | 近似行数 | 原因（实证） | 替代验证 |
+|---|---|---|---|
+| `Sources/Hook/HookHooksJSONGenerator.swift:68,69,82,97` | 4 | 输入仅 `[String: String]` 合法字典，`JSONSerialization.data` 与 UTF-8 解码恒成功 | 正常序列化输出已断言（t3J/HookSettingsComposition） |
+| `Sources/Hook/HookHelperFiles.swift:46,47,84` | 3 | `config` 仅 Int/String 两键恒可序列化；`String.data(using:.utf8)` 恒成功 | 配置写入/权限断言已测（t3H 等） |
+| `Sources/Support/CrashContextRecorder+IO.swift:116,117,202` | 3 | `SessionState` 基础 Codable 恒可编码；`lines.data(using:.utf8)` 恒成功 | persistState/captureTail 正常臂已测（t3CrashIO） |
+| `Sources/Api/MCPRegistration.swift:207,232` | 2 | 207：上一段 if/else 两臂均赋非 nil 给 `binary`，guard 恒不失败；232：`ClaudeMCPConfig.remove` 对坏 JSON 返回 changed=false 原样保留，nil 仅序列化失败恒不发生 | 坏 JSON/幂等卸载已断言（RunnerMCPRegistrationTests:142-149、t3H:1761） |
+| `Sources/Hook/CodexHookInstaller.swift:185,223` | 2 | `document` 来自 JSON 解析结果/常量字典，序列化恒成功 | 安装/卸载正常臂已测（t3J） |
+| `Sources/Hook/HookInstaller.swift:147,216` | 2 | `settings` 来自已解析 JSON 对象/已知结构，序列化恒成功 | 安装/卸载正常臂已测（HookSettingsComposition） |
+| `Sources/SessionRestore/SessionRestoreStore.swift:96,97` | 2 | `SessionRestoreSnapshot` 基础 Codable 恒可编码；UTF-8 解码恒成功 | save/load 往返已测（t9SessionRestoreStore） |
+| `Sources/TerminalGrid/TerminalGridStore.swift:142,143` | 2 | `TerminalGridSnapshot` 基础 Codable 恒可编码 | save/load 往返已测（t9TerminalGridStore） |
+| `Sources/Support/FrameWriteExecutor.swift:211` | 1 | `.writeFailed` 臂：上方 `write` 闭包硬编码 `return true`（yabai 写不返回硬失败），此臂为穷举 `FrameWriteOutcome` 保留 | `FrameConvergence.convergeFramePolling` 的 `.writeFailed` 已由 t3FrameWrite 直测 |
+
+### 本轮水位
+
+- Linux 纯逻辑通道：`bash scripts/linux_pure_logic_coverage.sh` → Sources/（97 文件）
+  **行 7428/7449 = 99.72%**，函数 1145/1225 = 93.47%；`missed_lines.py` → 9 文件 21 行（全 C5，见上表）。
+- Linux 纯逻辑断言：853 checks（上一轮 842 → +11，全过）。
+- CLI 通道回归：`linux_cli_harness_tests.sh` 27 checks 全过；`linux_cli_api_e2e_tests.sh` 13 checks 全过；
+  `python3 -m unittest discover -s scripts` 30 tests OK；`check_runner_registration.py` 389 domains / 429 call sites 全登记。
+- 注入缝均生产默认零变更（override 恒 nil / snapshotInterval 默认 300s / 路径字面量原样），仅测试用。
