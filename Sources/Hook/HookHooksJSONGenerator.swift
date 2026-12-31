@@ -63,6 +63,7 @@ extension ClaudeHookPreferences {
         #endif
         let hooks = generateHooksDict()
         let settings: [String: Any] = ["hooks": hooks]
+        // // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：settings 仅含 [[String: String]] 事件字典，JSONSerialization 与 UTF-8 解码恒成功。
         guard let data = try? JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys]),
               let json = String(data: data, encoding: .utf8) else {
             log("ClaudeHookPreferences.generateHooksJSON() failed to serialize", level: .debug)
@@ -77,6 +78,7 @@ extension ClaudeHookPreferences {
     /// 形状会嵌套出 "hooks" 键、三个真正的事件全部静默丢失（B84 实锤复现于
     /// 沙盒 HOME 行为测试）。
     static func generateHooksDictJSON(scriptPath: String = helperScriptPath) -> String {
+        // // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：generateHooksDict 只产出合法字符串字典，序列化/UTF-8 解码恒成功。
         guard let data = try? JSONSerialization.data(withJSONObject: generateHooksDict(scriptPath: scriptPath), options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8) else {
             return "{}"
@@ -92,6 +94,7 @@ extension ClaudeHookPreferences {
     /// 「提交后自动归位」开关 + PermissionRequest 恒注册（等用户批准→通知管线）+
     /// SessionEnd 按开关（超时 3s）。旧版 codex 无 Stop/UPS 事件时写入不触发。
     static func generateCodexHooksDictJSON(scriptPath: String = helperScriptPath) -> String {
+        // // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：codexHooksDict 只产出合法字符串字典，序列化/UTF-8 解码恒成功。
         guard let data = try? JSONSerialization.data(withJSONObject: CodexHookPreferences.codexHooksDict(scriptPath: scriptPath), options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8) else {
             return "{}"

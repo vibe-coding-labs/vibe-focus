@@ -30,6 +30,9 @@ enum AXSelfHeal {
     /// 自愈退出的审计 reason（防循环判据 + Doctor 时间线归因）
     static let exitReason = "ax-selfheal-relaunch"
 
+    /// 测试注入缝：替换看护脚本解释器路径（默认 /bin/bash）；生产恒 nil。
+    nonisolated(unsafe) static var bashPathOverride: String?
+
     /// 自愈看护脚本（纯函数，Runner 直测）：等 pid 死亡 → tccd 退让 → open 产物。
     /// 退让时长与 install-keepalive.sh wrapper 的 sleep 3 同源同义。
     static func relaunchScript(pid: Int32, bundlePath: String) -> String {
@@ -40,7 +43,7 @@ enum AXSelfHeal {
     /// 先退出、子进程被 launchd 收养继续执行——真实用户无 keepalive 也成立。
     static func spawnRelaunchWatcher(pid: Int32, bundlePath: String) -> Bool {
         let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/bin/bash")
+        proc.executableURL = URL(fileURLWithPath: Self.bashPathOverride ?? "/bin/bash")
         proc.arguments = ["-c", relaunchScript(pid: pid, bundlePath: bundlePath)]
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice

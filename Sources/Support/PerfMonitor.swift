@@ -30,8 +30,13 @@ final class PerfMonitor: @unchecked Sendable {
     static let stallErrorSeconds: Double = 1.0
     static let stallEscalationSeconds: Double = 1.0
     /// 快照落盘周期（常驻证据，--diagnose 读文件不依赖 app 进程内状态）。
-    static let snapshotInterval: TimeInterval = 300
-    static let snapshotPath: String = NSHomeDirectory() + "/Library/Logs/VibeFocus/perf-snapshot.json"
+    /// var + 注入缝：测试可调短周期直测周期快照闭包（生产默认 300s 不变）。
+    nonisolated(unsafe) static var snapshotInterval: TimeInterval = 300
+    /// 测试注入缝：快照路径覆盖（生产恒 nil，默认 ~/Library/Logs/VibeFocus/perf-snapshot.json）。
+    nonisolated(unsafe) static var snapshotPathOverride: String?
+    static var snapshotPath: String {
+        snapshotPathOverride ?? (NSHomeDirectory() + "/Library/Logs/VibeFocus/perf-snapshot.json")
+    }
     /// 调用栈采样只对 ≥1s（ERROR 级）停顿触发，且每次停顿只采一次。
     static let stackSampleMinSeconds: Double = 1.0
 
@@ -225,6 +230,15 @@ final class PerfMonitor: @unchecked Sendable {
         }
         snapshotWorkItem = item
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.snapshotInterval, execute: item)
+    }
+
+    /// 测试注入缝：以短周期触发一次周期快照闭包（走真身 scheduleSnapshot），
+    /// 随后立即恢复默认周期——首次触发写入后重排按恢复后的 300s 走，不会空转。
+    func scheduleSnapshotForTesting(interval: TimeInterval) {
+        let saved = Self.snapshotInterval
+        Self.snapshotInterval = interval
+        scheduleSnapshot()
+        Self.snapshotInterval = saved
     }
 
     func writeSnapshot(reason: String) {

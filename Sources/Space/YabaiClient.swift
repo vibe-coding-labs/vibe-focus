@@ -19,6 +19,16 @@ enum YabaiClient {
 
     nonisolated static let commandTimeout: TimeInterval = 2.0
 
+    /// 测试注入缝（对齐 VIBEFOCUS_YABAI_PATH）：候选路径列表与 bash 可执行路径覆盖；
+    /// 生产恒 nil（走默认 7 个候选与 /bin/bash）。
+    nonisolated(unsafe) static var candidatesOverride: [String]?
+    nonisolated(unsafe) static var bashPathOverride: String?
+
+    /// 测试缝：清空路径缓存（避免用例间缓存命中相互影响）。
+    nonisolated static func resetPathCacheForTesting() {
+        cachedPathBox.value = nil
+    }
+
     /// 后台串行队列 — yabai 只读查询专用，避免阻塞主线程。
     /// 串行保证 query 顺序一致；仅用于只读（query --spaces/--displays/--space）。
     /// toggle 后 overlay force refresh 的 yabai 查询在此队列执行，space 切换后
@@ -55,7 +65,7 @@ enum YabaiClient {
         }
 
         // 1. 检查常见安装路径
-        let candidates = [
+        let candidates = candidatesOverride ?? [
             "/opt/homebrew/bin/yabai",
             "/usr/local/bin/yabai",
             "/usr/bin/yabai",
@@ -136,7 +146,7 @@ enum YabaiClient {
         }
         #endif
         let task = Process()
-        task.launchPath = "/bin/bash"
+        task.launchPath = Self.bashPathOverride ?? "/bin/bash"
         task.arguments = ["-l", "-c", "which yabai"]
         let pipe = Pipe()
         task.standardOutput = pipe

@@ -112,6 +112,7 @@ extension CrashContextRecorder {
         }
         #endif
         log("CrashContextRecorder.persistState entry", level: .debug, fields: ["eventCount": String(state.events.count), "cleanExit": String(state.cleanExit)])
+        // // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：SessionState 仅含基础 Codable 字段，JSONEncoder 恒成功。
         guard let data = try? JSONEncoder().encode(state) else {
             log("[CRASH_CONTEXT] Failed to encode state", level: .error)
             return
@@ -198,6 +199,7 @@ extension CrashContextRecorder {
             .suffix(lineLimit)
             .joined(separator: "\n")
 
+        // // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：Swift String → UTF-8 编码恒成功。
         guard let tailData = lines.data(using: .utf8) else {
             return
         }

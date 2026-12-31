@@ -60,10 +60,17 @@ final class SessionActivityTracker: ObservableObject {
     static let maxSessions = 128
     /// 条目最大年龄：超龄条目在 prune 时清除（状态是实时信号，隔天即失效）。
     static let maxAge: TimeInterval = 24 * 3600
+    /// 测试注入缝（对齐 InputBubbleStyleCatalog.homeOverride 家法）：覆盖持久化路径
+    /// 与进程 Bundle 持久化判定；生产恒 nil（走默认 ~/.vibefocus/session-activity.json
+    /// 与 Bundle.main.bundleIdentifier 判定），让 Linux 裸进程也能直测回灌/写回臂。
+    nonisolated(unsafe) static var storeURLOverride: URL?
+    nonisolated(unsafe) static var isPersistableOverride: Bool?
+
     /// 持久化路径：--diagnose（独立 CLI 进程）与 app 重启都要能读回最近状态——
     /// 纯内存会让「面板」在真正需要它的排障现场（--diagnose）永远空白。
     nonisolated static var storeURL: URL {
-        URL(fileURLWithPath: (NSHomeDirectory() as NSString).appendingPathComponent(".vibefocus/session-activity.json"))
+        if let override = storeURLOverride { return override }
+        return URL(fileURLWithPath: (NSHomeDirectory() as NSString).appendingPathComponent(".vibefocus/session-activity.json"))
     }
 
     @Published private(set) var activities: [String: SessionActivity] = [:]
@@ -81,7 +88,13 @@ final class SessionActivityTracker: ObservableObject {
 
     /// app（有 bundle id）才持久化；Runner CLI 读不写防污染。
     static var isPersistable: Bool {
-        Bundle.main.bundleIdentifier != nil
+        if let override = isPersistableOverride { return override }
+        return Bundle.main.bundleIdentifier != nil
+    }
+
+    /// 测试注入缝：绕过私有 init 造独立实例验证冷启动回灌（不污染 shared 单例）。
+    static func makeForTesting() -> SessionActivityTracker {
+        SessionActivityTracker()
     }
 
     func record(sessionID: String, event: ClaudeHookEventType, code: String?, at: Date = Date()) {

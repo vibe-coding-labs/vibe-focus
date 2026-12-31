@@ -137,6 +137,7 @@ final class TerminalGridStore {
     }
 
     private func save(_ list: [TerminalGridSnapshot]) {
+        // // C5 不可达豁免（防御兜底 / 穷举臂，见 docs/coverage-exemption-ledger.md 第五十轮）：TerminalGridSnapshot 全字段基础 Codable，encode/UTF-8 解码恒成功。
         guard let data = try? JSONEncoder().encode(list),
               let json = String(data: data, encoding: .utf8) else {
             log("[TerminalGrid] snapshot encode failed", level: .error)
