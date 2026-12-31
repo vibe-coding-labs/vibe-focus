@@ -117,4 +117,34 @@ final class WindowManager {
     func findWindowByCGWindowID(_ targetWindowID: UInt32) -> WindowIdentity? {
         Self.identityByWindowID[targetWindowID]
     }
+    /// T2：ProjectSoundResolver 复用真身 WindowManager.projectName(fromCwd:)；
+    /// 真身在 WindowManager+Finding.swift（依赖 SwiftUI/AppKit 不入纯逻辑清单），
+    /// 此处按同一实现搬运：nil→nil；去掉首尾 `/` 后取末段，空→nil；小写归一。
+    nonisolated static func projectName(fromCwd cwd: String?) -> String? {
+        guard let cwd else { return nil }
+        let trimmed = cwd.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let last = trimmed.components(separatedBy: "/").last, !last.isEmpty else { return nil }
+        return last.lowercased()
+    }
+}
+
+// MARK: - WindowStateStore 内存桩（T2：TerminalGridStore / SessionRestoreStore 真身持久化）
+/// 真身在 WindowStateStore+Database.swift（SQLite），不进入纯逻辑通道；这里只提供
+/// preferences KV 的内存实现（每实例独立字典，测试可注入隔离 store）。
+final class WindowStateStore: @unchecked Sendable {
+    static let shared = WindowStateStore()
+    private let lock = NSLock()
+    private var preferences: [String: String] = [:]
+
+    init() {}
+
+    func loadPreference(key: String) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return preferences[key]
+    }
+
+    func savePreference(key: String, value: String) {
+        lock.lock(); defer { lock.unlock() }
+        preferences[key] = value
+    }
 }

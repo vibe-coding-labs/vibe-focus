@@ -41,3 +41,21 @@ extension sockaddr {
 typealias CFString = NSString
 
 func CFPreferencesCopyAppValue(_ key: CFString, _ domain: CFString) -> Any? { nil }
+
+// MARK: - CoordinateKit 屏幕半区最小桩（T2：TerminalAutomationScript.cocoaBoundsTuple）
+// 真身在 CoordinateKit+Screen.swift（AppKit/NSScreen，不进入纯逻辑清单）；
+// cocoaY/quartzY 仅依赖 mainScreenHeight = 主屏 Quartz 高度（无屏时 0）。
+// stubMainScreenHeight 供测试注入确定值。
+extension CoordinateKit {
+    nonisolated(unsafe) static var stubMainScreenHeight: CGFloat = 0
+
+    static var mainScreenHeight: CGFloat { stubMainScreenHeight }
+
+    static func cocoaY(fromQuartzY quartzY: CGFloat) -> CGFloat {
+        mainScreenHeight - quartzY
+    }
+
+    static func quartzY(fromCocoaY cocoaY: CGFloat) -> CGFloat {
+        mainScreenHeight - cocoaY
+    }
+}

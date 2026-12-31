@@ -99,6 +99,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t3End()
     t3EnvTail()
     t8RemoteSpoolDrainArms()
+    t9LinuxPortableExpansion()
     return LinuxCheck.summary()
 }
 
@@ -5060,5 +5061,771 @@ func t8RemoteSpoolDrainArms() {
         check("DR3: drainGraceSeconds 默认 1.0 且正常进程 stdout 不受影响",
               RemoteSpoolDrainer.drainGraceSeconds == 1.0
               && RemoteSpoolDrainer.runProcess(executable: "/bin/sh", arguments: ["-c", "echo ok"], timeout: 5)?.stdout == "ok\n")
+    }
+}
+
+
+// MARK: - T2 扩容：6 个新增可移植真身文件（TerminalAutomationScript / PaneEnumeration /
+// SoundPreferencesModels / ProjectSoundResolver / TerminalGridStore / SessionRestoreStore）
+
+func t9LinuxPortableExpansion() {
+    t9TerminalAutomationScript()
+    t9PaneEnumeration()
+    t9SoundPreferencesModels()
+    t9ProjectSoundResolver()
+    t9TerminalGridStore()
+    t9SessionRestoreStore()
+}
+
+func t9TerminalAutomationScript() {
+    MainActor.assumeIsolated {
+        typealias T = TerminalAutomationScript
+        do {
+            // 目标终端方言判定
+            check("T9-TA: automationBundleIDs 恰为 Terminal+iTerm2",
+                  T.automationBundleIDs == ["com.apple.Terminal", "com.googlecode.iterm2"])
+            check("T9-TA: isAutomationSupported 命中/未命中",
+                  T.isAutomationSupported("com.apple.Terminal")
+                  && T.isAutomationSupported("com.googlecode.iterm2")
+                  && !T.isAutomationSupported("com.mitchellh.ghostty"))
+            check("T9-TA: usesITermDialect 仅 iTerm2",
+                  T.usesITermDialect("com.googlecode.iterm2")
+                  && !T.usesITermDialect("com.apple.Terminal")
+                  && !T.usesITermDialect("com.apple.Terminal2"))
+            check("T9-TA: 转义委托 ScriptEscaping",
+                  T.appleScriptEscaped("say \"hi\" \\ end") == "say \\\"hi\\\" \\\\ end"
+                  && T.appleScriptEscaped("plain") == "plain"
+                  && T.shellQuoted("it's ok") == "'it'\\''s ok'"
+                  && T.shellQuoted("") == "''")
+        }
+        do {
+            // cocoaBoundsTuple：Quartz → Cocoa 换算（注入主屏高 1000）
+            let saved = CoordinateKit.stubMainScreenHeight
+            defer { CoordinateKit.stubMainScreenHeight = saved }
+            CoordinateKit.stubMainScreenHeight = 1000
+            let tuple = T.cocoaBoundsTuple(quartzFrame: CGRect(x: 10, y: 50, width: 200, height: 100))
+            check("T9-TA: cocoaBoundsTuple 基本换算 {10, 850, 210, 950}", tuple == "{10, 850, 210, 950}")
+            let rounded = T.cocoaBoundsTuple(quartzFrame: CGRect(x: 10.6, y: 50.2, width: 200.8, height: 99.9))
+            check("T9-TA: cocoaBoundsTuple 四舍五入", rounded == "{11, 850, 211, 950}")
+            check("T9-TA: CoordinateKit.cocoaY/quartzY 互逆",
+                  CoordinateKit.cocoaY(fromQuartzY: 150) == 850
+                  && CoordinateKit.quartzY(fromCocoaY: 850) == 150)
+        }
+        do {
+            // Terminal.app 脚本生成
+            let create = T.terminalCreateWindow(command: "echo \"x\"", quartzFrame: CGRect(x: 0, y: 0, width: 100, height: 100))
+            check("T9-TA: terminalCreateWindow 含 tell/do script/轮询/bounds/return id",
+                  create.contains("tell application id \"com.apple.Terminal\"")
+                  && create.contains("do script \"echo \\\"x\\\"\"")
+                  && create.contains("repeat until (count of windows) > priorWindowCount")
+                  && create.contains("set bounds of front window to {0, ")
+                  && create.contains("return id of front window"))
+            let createNil = T.terminalCreateWindow(command: nil, quartzFrame: CGRect(x: 0, y: 0, width: 100, height: 100))
+            check("T9-TA: terminalCreateWindow nil 命令 → 空 do script",
+                  createNil.contains("do script \"\""))
+            let enumScript = T.terminalEnumerateWindowTTYs()
+            check("T9-TA: terminalEnumerateWindowTTYs 含 window/tab/tty 枚举",
+                  enumScript.contains("repeat with w in windows")
+                  && enumScript.contains("tty of t")
+                  && enumScript.contains("linefeed"))
+            let getBounds = T.terminalGetBounds(windowID: 42)
+            check("T9-TA: terminalGetBounds 带 window id", getBounds.contains("return bounds of window id 42"))
+            let inject = T.terminalInjectCommand(windowID: 7, command: "ls -la")
+            check("T9-TA: terminalInjectCommand 含 do script in window id 7",
+                  inject.contains("do script \"ls -la\" in window id 7"))
+        }
+        do {
+            // iTerm2 脚本生成与 parseBounds
+            let iInject = T.itermInjectCommand(windowID: "W9", command: "echo \"a\"")
+            check("T9-TA: itermInjectCommand 含 write text 逃逸",
+                  iInject.contains("tell current session of window id W9 to write text \"echo \\\"a\\\"\""))
+            let iBounds = T.itermGetBounds(windowID: "W9")
+            check("T9-TA: itermGetBounds 带 window id", iBounds.contains("return bounds of window id W9"))
+            let iCreateNil = T.itermCreateWindow(command: nil, quartzFrame: CGRect(x: 0, y: 0, width: 50, height: 50))
+            check("T9-TA: itermCreateWindow nil/空命令无 write text 行",
+                  iCreateNil.contains("create window with default profile")
+                  && !iCreateNil.contains("write text")
+                  && iCreateNil.contains("return id of current window"))
+            let iCreateEmpty = T.itermCreateWindow(command: "", quartzFrame: CGRect(x: 0, y: 0, width: 50, height: 50))
+            check("T9-TA: itermCreateWindow 空串同 nil", !iCreateEmpty.contains("write text"))
+            let iCreateCmd = T.itermCreateWindow(command: "top", quartzFrame: CGRect(x: 0, y: 0, width: 50, height: 50))
+            check("T9-TA: itermCreateWindow 有命令 → write text 行",
+                  iCreateCmd.contains("tell current session of current window to write text \"top\"\n"))
+            let parsed = T.parseBounds("872, 578, 1726, 1118")
+            check("T9-TA: parseBounds 正常四元组",
+                  parsed != nil && parsed!.origin.x == 872 && parsed!.origin.y == 578
+                  && parsed!.width == 854 && parsed!.height == 540)
+            let parsedWS = T.parseBounds(" 10, 20, 30, 40 \n")
+            check("T9-TA: parseBounds 容忍首尾空白", parsedWS != nil && parsedWS!.origin.x == 10 && parsedWS!.width == 20)
+            check("T9-TA: parseBounds 非四段/非整数/空 → nil",
+                  T.parseBounds("1, 2, 3") == nil
+                  && T.parseBounds("1, 2, 3, x") == nil
+                  && T.parseBounds("1, 2, x, 4") == nil
+                  && T.parseBounds("") == nil)
+        }
+        do {
+            // cellCommand / parseWindowTTYMap
+            check("T9-TA: cellCommand 全空 nil", T.cellCommand(sessionID: nil, cwd: nil, launchCommand: nil) == nil)
+            check("T9-TA: cellCommand 仅 cwd", T.cellCommand(sessionID: nil, cwd: "/tmp/a b", launchCommand: nil) == "cd '/tmp/a b'")
+            check("T9-TA: cellCommand 仅 sessionID",
+                  T.cellCommand(sessionID: "S-1", cwd: nil, launchCommand: "ignored") == "claude --resume S-1")
+            check("T9-TA: cellCommand 仅 launchCommand",
+                  T.cellCommand(sessionID: "", cwd: nil, launchCommand: "nvim") == "nvim")
+            check("T9-TA: cellCommand cwd+sessionID 用 && 连接",
+                  T.cellCommand(sessionID: "S-2", cwd: "/p", launchCommand: nil) == "cd '/p' && claude --resume S-2")
+            check("T9-TA: cellCommand cwd+launch",
+                  T.cellCommand(sessionID: nil, cwd: "/p", launchCommand: "ls") == "cd '/p' && ls")
+            check("T9-TA: cellCommand 空串 cwd/launch 视作无",
+                  T.cellCommand(sessionID: nil, cwd: "", launchCommand: "") == nil)
+            let map = T.parseWindowTTYMap("123|ttys001\n124|/dev/ttys002\nbad|ttys\nnopipe\n\n5|ttys003\n5|ttys004\n")
+            check("T9-TA: parseWindowTTYMap 补 /dev/ 与坏行跳过",
+                  map.count == 3 && map[123] == "/dev/ttys001" && map[124] == "/dev/ttys002" && map[5] == "/dev/ttys004")
+            let pipeTty = T.parseWindowTTYMap("7|a|b\n")
+            check("T9-TA: parseWindowTTYMap 首 | 后整段视为 tty", pipeTty[7] == "/dev/a|b")
+            check("T9-TA: parseWindowTTYMap 空串 → 空表", T.parseWindowTTYMap("").isEmpty)
+        }
+        do {
+            // 实例守卫
+            check("T9-TA: isEphemeralInstancePath 三前缀 + 正常路径",
+                  T.isEphemeralInstancePath("/tmp/x")
+                  && T.isEphemeralInstancePath("/private/tmp/x")
+                  && T.isEphemeralInstancePath("/var/folders/ab/x")
+                  && !T.isEphemeralInstancePath("/Applications/iTerm.app/Contents/MacOS/iTerm2")
+                  && !T.isEphemeralInstancePath("/tmp"))
+            check("T9-TA: processPathMatchesCanonicalExec",
+                  T.processPathMatchesCanonicalExec("/Applications/iTerm.app/Contents/MacOS/iTerm2", canonicalExecName: "iTerm2")
+                  && !T.processPathMatchesCanonicalExec("/Applications/iTerm.app/Contents/MacOS/foo", canonicalExecName: "iTerm2"))
+            let filtered = T.filterRoutableInstances(
+                [(pid: 1, executablePath: nil), (pid: 2, executablePath: "/a"), (pid: 3, executablePath: "/gone")],
+                fileExists: { $0 == "/a" })
+            check("T9-TA: filterRoutableInstances 保留 nil/存在，丢弃缺失",
+                  filtered.count == 2 && filtered[0].pid == 1 && filtered[1].pid == 2)
+            check("T9-TA: 空实例 → .notRunning", T.automationInstanceVerdict(instances: []) == .notRunning)
+            check("T9-TA: 单实例正常路径 → .clean",
+                  T.automationInstanceVerdict(instances: [(pid: 10, executablePath: "/Applications/iTerm.app/Contents/MacOS/iTerm2")]) == .clean)
+            check("T9-TA: 单实例 nil 路径 → .ephemeralOnly(路径未知)",
+                  T.automationInstanceVerdict(instances: [(pid: 11, executablePath: nil)])
+                    == .ephemeralOnly(detail: "pid 11：路径未知"))
+            check("T9-TA: 单实例 /tmp 副本 → .ephemeralOnly",
+                  T.automationInstanceVerdict(instances: [(pid: 12, executablePath: "/tmp/iTerm2")])
+                    == .ephemeralOnly(detail: "pid 12：/tmp/iTerm2"))
+            check("T9-TA: 两实例 → .ambiguous 列出两者",
+                  T.automationInstanceVerdict(instances: [(pid: 1, executablePath: "/a"), (pid: 2, executablePath: nil)])
+                    == .ambiguous(detail: "pid 1：/a；pid 2：路径未知"))
+            let many = (1...5).map { (pid: pid_t($0), executablePath: "/p\($0)" as String?) }
+            check("T9-TA: >3 实例 detail 仅列前 3 + 等共 N 个",
+                  T.automationInstanceVerdict(instances: many)
+                    == .ambiguous(detail: "pid 1：/p1；pid 2：/p2；pid 3：/p3；等共 5 个"))
+        }
+        do {
+            // 守卫文案
+            check("T9-TA: clean 文案 nil", T.instanceGuardFailureMessage(for: .clean, appName: "iTerm2") == nil)
+            check("T9-TA: notRunning 文案",
+                  T.instanceGuardFailureMessage(for: .notRunning, appName: "iTerm2") == "iTerm2 未运行，无法创建终端窗口")
+            let eph = T.instanceGuardFailureMessage(for: .ephemeralOnly(detail: "D1"), appName: "iTerm2")
+            check("T9-TA: ephemeralOnly 文案含 detail 与中止提示",
+                  eph == "检测到的唯一 iTerm2 实例不是正式安装版（D1），疑似自动化测试的临时副本——窗口建进去会随副本退出而丢失，已中止创建")
+            let amb = T.instanceGuardFailureMessage(for: .ambiguous(detail: "D2"), appName: "Terminal")
+            check("T9-TA: ambiguous 文案含 appName/detail",
+                  amb == "检测到 Terminal 有多个实例并存（D2），AppleScript 按 bundle id 寻址会在实例间随机路由，窗口可能建进错误实例——若正在跑自动化测试请等其结束后重试")
+        }
+        do {
+            // 重试表与回读判定
+            check("T9-TA: maxCellCreateAttempts == 3", T.maxCellCreateAttempts == 3)
+            check("T9-TA: cellCreateRetryDelayNanos 线性封顶 800ms",
+                  T.cellCreateRetryDelayNanos(failedAttempts: 0) == 0
+                  && T.cellCreateRetryDelayNanos(failedAttempts: 1) == 400_000_000
+                  && T.cellCreateRetryDelayNanos(failedAttempts: 2) == 800_000_000
+                  && T.cellCreateRetryDelayNanos(failedAttempts: 9) == 800_000_000)
+            check("T9-TA: cellLocateRetryDelayNanos 表与越界 nil",
+                  T.cellLocateRetryDelaysNanos == [400_000_000, 600_000_000, 900_000_000, 1_400_000_000, 2_000_000_000]
+                  && T.cellLocateRetryDelayNanos(attempt: -1) == nil
+                  && T.cellLocateRetryDelayNanos(attempt: 0) == 400_000_000
+                  && T.cellLocateRetryDelayNanos(attempt: 4) == 2_000_000_000
+                  && T.cellLocateRetryDelayNanos(attempt: 5) == nil)
+            check("T9-TA: cellLocateSettled 两者齐才算 settled",
+                  T.cellLocateSettled(readback: CGRect(x: 0, y: 0, width: 1, height: 1), cgID: 5)
+                  && !T.cellLocateSettled(readback: CGRect(x: 0, y: 0, width: 1, height: 1), cgID: nil)
+                  && !T.cellLocateSettled(readback: nil, cgID: 5)
+                  && !T.cellLocateSettled(readback: nil, cgID: nil))
+            check("T9-TA: terminalLaunchRetryDelayNanos 表与越界 nil",
+                  T.terminalLaunchRetryDelaysNanos == [500_000_000, 800_000_000, 1_200_000_000, 1_800_000_000, 2_600_000_000, 3_600_000_000]
+                  && T.terminalLaunchRetryDelayNanos(attempt: -1) == nil
+                  && T.terminalLaunchRetryDelayNanos(attempt: 0) == 500_000_000
+                  && T.terminalLaunchRetryDelayNanos(attempt: 5) == 3_600_000_000
+                  && T.terminalLaunchRetryDelayNanos(attempt: 6) == nil)
+            check("T9-TA: needsTerminalLaunch 仅 notRunning",
+                  T.needsTerminalLaunch(.notRunning)
+                  && !T.needsTerminalLaunch(.clean)
+                  && !T.needsTerminalLaunch(.ephemeralOnly(detail: "x"))
+                  && !T.needsTerminalLaunch(.ambiguous(detail: "x")))
+        }
+        do {
+            // resolveCGWindowID 语义矩阵
+            let near = CGRect(x: 100, y: 100, width: 200, height: 100)
+            let b0 = CGRect(x: 100, y: 100, width: 200, height: 100)
+            check("T9-TA: resolveCGWindowID nearBounds nil → nil",
+                  T.resolveCGWindowID(candidates: [(1, b0, true)], nearBounds: nil, excluding: []) == nil)
+            check("T9-TA: resolveCGWindowID onScreen 池优先",
+                  T.resolveCGWindowID(
+                    candidates: [(windowID: 1, bounds: b0, isOnScreen: false), (windowID: 2, bounds: b0, isOnScreen: true)],
+                    nearBounds: near, excluding: []) == 2)
+            let off = CGRect(x: 105, y: 100, width: 200, height: 100)
+            check("T9-TA: resolveCGWindowID 无 onScreen 候选时回落全量池",
+                  T.resolveCGWindowID(candidates: [(windowID: 3, bounds: off, isOnScreen: false)], nearBounds: near, excluding: []) == 3)
+            check("T9-TA: resolveCGWindowID excluding 排除已认领",
+                  T.resolveCGWindowID(candidates: [(windowID: 3, bounds: b0, isOnScreen: true)], nearBounds: near, excluding: [3]) == nil)
+            check("T9-TA: resolveCGWindowID bounds nil 候选忽略",
+                  T.resolveCGWindowID(candidates: [(windowID: 4, bounds: nil, isOnScreen: true)], nearBounds: near, excluding: []) == nil)
+            let at30 = CGRect(x: 130, y: 100, width: 200, height: 100)
+            let at40 = CGRect(x: 140, y: 100, width: 200, height: 100)
+            check("T9-TA: resolveCGWindowID 距离 40 严格拒配 / 30 通过",
+                  T.resolveCGWindowID(candidates: [(5, at40, true)], nearBounds: near, excluding: []) == nil
+                  && T.resolveCGWindowID(candidates: [(5, at30, true)], nearBounds: near, excluding: []) == 5)
+            check("T9-TA: resolveCGWindowID 自定义 maxDistance",
+                  T.resolveCGWindowID(candidates: [(5, at30, true)], nearBounds: near, excluding: [], maxDistance: 10) == nil)
+            check("T9-TA: resolveCGWindowID 取最近候选",
+                  T.resolveCGWindowID(
+                    candidates: [(windowID: 6, bounds: at30, isOnScreen: true), (windowID: 7, bounds: off, isOnScreen: true)],
+                    nearBounds: near, excluding: []) == 7)
+        }
+        do {
+            // describeScriptFailure 三分支
+            check("T9-TA: describeScriptFailure nil → 启动/超时文案",
+                  T.describeScriptFailure(nil) == "无法启动 osascript（进程未启动或 30s 超时）")
+            check("T9-TA: describeScriptFailure exit 0 → nil（忽略 stderr）",
+                  T.describeScriptFailure(YabaiClient.YabaiResult(exitCode: 0, stdout: "", stderr: "warn")) == nil)
+            check("T9-TA: describeScriptFailure 非零 + stderr → 原文 trim",
+                  T.describeScriptFailure(YabaiClient.YabaiResult(exitCode: 2, stdout: "", stderr: "  boom \n")) == "boom")
+            check("T9-TA: describeScriptFailure 非零 + 空 stderr → 带退出码文案",
+                  T.describeScriptFailure(YabaiClient.YabaiResult(exitCode: 3, stdout: "", stderr: "  \n"))
+                    == "osascript 异常退出（退出码 3，无错误输出）")
+        }
+    }
+}
+
+func t9PaneEnumeration() {
+    MainActor.assumeIsolated {
+        typealias P = PaneEnumeration
+        do {
+            // 枚举脚本
+            let script = P.itermEnumerateSessions()
+            check("T9-PE: itermEnumerateSessions 含 sessions/tty/name 字段",
+                  script.contains("repeat with s in sessions of t")
+                  && script.contains("tty of s")
+                  && script.contains("name of s"))
+        }
+        do {
+            // parseITermSessions
+            let one = P.parseITermSessions("W1|1|2|ttys005|10,20,310,220|proj")
+            check("T9-PE: parseITermSessions 正常一行",
+                  one.count == 1 && one[0].windowASID == "W1" && one[0].tabIndex == 1 && one[0].sessionIndex == 2
+                  && one[0].tty == "/dev/ttys005" && one[0].name == "proj"
+                  && one[0].windowBounds.origin.x == 10 && one[0].windowBounds.origin.y == 20
+                  && one[0].windowBounds.width == 300 && one[0].windowBounds.height == 200)
+            let withDev = P.parseITermSessions("W2|1|1|/dev/ttys009|0,0,10,10|")
+            check("T9-PE: parseITermSessions 保留 /dev/ 前缀且 name 可空",
+                  withDev.count == 1 && withDev[0].tty == "/dev/ttys009" && withDev[0].name.isEmpty)
+            let pipeName = P.parseITermSessions("W3|1|1|ttys1|0,0,10,10|a|b|c")
+            check("T9-PE: parseITermSessions name 含 | 时拼回",
+                  pipeName.count == 1 && pipeName[0].name == "a|b|c")
+            let malformed = P.parseITermSessions(
+                """
+                OK|1|1|ttys0|0,0,1,1|good
+
+                SHORT|1|1|ttys|0,0,1
+                ZERO|0|1|ttys|0,0,1,1|n
+                ZSESS|1|0|ttys|0,0,1,1|n
+                BADTAB|x|1|ttys|0,0,1,1|n
+                BADIDX|1|x|ttys|0,0,1,1|n
+                NOTTY|1|1||0,0,1,1|n
+                NONINT|1|1|ttys|10,20,abc,40|n
+                THREE|1|1|ttys|10,20,30|n
+                FIVE|1|1|ttys|10,20,30,40,50|n
+                """)
+            check("T9-PE: parseITermSessions 坏行全部跳过仅留合法首条",
+                  malformed.count == 1 && malformed[0].windowASID == "OK" && malformed[0].name == "good")
+            let trimmed = P.parseITermSessions("  W9|1|1|ttys2|0,0,10,10|proj  \n")
+            check("T9-PE: parseITermSessions 行首尾空白裁剪",
+                  trimmed.count == 1 && trimmed[0].name == "proj")
+            let two = P.parseITermSessions("W1|1|1|ttys1|0,0,10,10|a\nW2|2|3|ttys2|0,0,20,20|b")
+            check("T9-PE: parseITermSessions 多行保序", two.count == 2 && two[0].windowASID == "W1" && two[1].windowASID == "W2")
+            check("T9-PE: parseITermSessions 空输出 → 空数组", P.parseITermSessions("").isEmpty)
+        }
+        do {
+            // parseTerminalTabTTYs
+            let map = P.parseTerminalTabTTYs("123|ttys001\n124|/dev/ttys002\n123|ttys003\nbad|ttys\nnopipe\n123|   \n123|\n")
+            check("T9-PE: parseTerminalTabTTYs 聚合同窗多 tab 保序且补 /dev/",
+                  map.count == 2 && map[123] == ["/dev/ttys001", "/dev/ttys003"] && map[124] == ["/dev/ttys002"])
+            check("T9-PE: parseTerminalTabTTYs 空输出 → 空表", P.parseTerminalTabTTYs("").isEmpty)
+        }
+        do {
+            // 注入脚本
+            let append = P.itermAppendTab(windowASID: "W9", command: "echo \"hi\"")
+            check("T9-PE: itermAppendTab 含 tell window/create tab/write text 逃逸",
+                  append.contains("tell window id W9")
+                  && append.contains("create tab with default profile")
+                  && append.contains("write text \"echo \\\"hi\\\"\""))
+            let toSession = P.itermWriteToSession(windowASID: "W9", tabIndex: 1, sessionIndex: 2, command: "ls")
+            check("T9-PE: itermWriteToSession 定位 session/tab/window",
+                  toSession.contains("tell session 2 of tab 1 of window id W9 to write text \"ls\""))
+            check("T9-PE: itermWriteToWindow 委托 itermInjectCommand",
+                  P.itermWriteToWindow(windowASID: "W9", command: "ls")
+                    == TerminalAutomationScript.itermInjectCommand(windowID: "W9", command: "ls"))
+            check("T9-PE: terminalWriteToWindow 委托 terminalInjectCommand",
+                  P.terminalWriteToWindow(windowCGID: 42, command: "ls")
+                    == TerminalAutomationScript.terminalInjectCommand(windowID: 42, command: "ls"))
+        }
+        do {
+            // matchITermWindow
+            let cg = CGRect(x: 100, y: 100, width: 200, height: 100)
+            let near = CGRect(x: 100, y: 100, width: 200, height: 100)
+            let far30 = CGRect(x: 130, y: 100, width: 200, height: 100)
+            let at40 = CGRect(x: 140, y: 100, width: 200, height: 100)
+            check("T9-PE: matchITermWindow 取最近候选",
+                  P.matchITermWindow(cgFrame: cg,
+                                     candidates: [(windowASID: "A", bounds: far30), (windowASID: "B", bounds: near)],
+                                     usedASIDs: []) == "B")
+            check("T9-PE: matchITermWindow usedASIDs 排除已用",
+                  P.matchITermWindow(cgFrame: cg, candidates: [(windowASID: "B", bounds: near)], usedASIDs: ["B"]) == nil)
+            check("T9-PE: matchITermWindow 距离 40 严格拒配 / 30 通过",
+                  P.matchITermWindow(cgFrame: cg, candidates: [(windowASID: "C", bounds: at40)], usedASIDs: []) == nil
+                  && P.matchITermWindow(cgFrame: cg, candidates: [(windowASID: "C", bounds: far30)], usedASIDs: []) == "C")
+            check("T9-PE: matchITermWindow 自定义 maxDistance",
+                  P.matchITermWindow(cgFrame: cg, candidates: [(windowASID: "C", bounds: far30)], usedASIDs: [], maxDistance: 10) == nil)
+            check("T9-PE: matchITermWindow 空候选 → nil",
+                  P.matchITermWindow(cgFrame: cg, candidates: [], usedASIDs: []) == nil)
+        }
+    }
+}
+
+func t9SoundPreferencesModels() {
+    do {
+        // CompletionSoundType
+        check("T9-SP: CompletionSoundType 7 个 case 与 rawValue",
+              CompletionSoundType.allCases.count == 7
+              && CompletionSoundType.allCases.map(\.rawValue)
+                == ["none", "system_default", "builtin_ding", "builtin_ping", "builtin_complete", "builtin_are_you_ok", "custom"])
+        check("T9-SP: displayName 全表",
+              CompletionSoundType.none.displayName == "无"
+              && CompletionSoundType.systemDefault.displayName == "系统默认"
+              && CompletionSoundType.builtinDing.displayName == "Ding"
+              && CompletionSoundType.builtinPing.displayName == "Ping"
+              && CompletionSoundType.builtinComplete.displayName == "Complete"
+              && CompletionSoundType.builtinAreYouOk.displayName == "Are You OK"
+              && CompletionSoundType.custom.displayName == "自定义文件")
+        check("T9-SP: isBuiltin 仅四个 builtin 为 true",
+              CompletionSoundType.allCases.filter(\.isBuiltin).map(\.rawValue)
+                == ["builtin_ding", "builtin_ping", "builtin_complete", "builtin_are_you_ok"])
+        check("T9-SP: 未知 rawValue → nil", CompletionSoundType(rawValue: "bogus") == nil)
+    }
+    do {
+        // CustomSoundStatus
+        check("T9-SP: evaluate nil/空 → .notSet",
+              CustomSoundStatus.evaluate(path: nil) == .notSet && CustomSoundStatus.evaluate(path: "") == .notSet)
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("vf-t9-\(UUID().uuidString)")
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("ding.aiff")
+        fm.createFile(atPath: file.path, contents: Data())
+        defer { try? fm.removeItem(at: dir) }
+        check("T9-SP: evaluate 存在文件 → .valid / 缺失 → .missing",
+              CustomSoundStatus.evaluate(path: file.path) == .valid
+              && CustomSoundStatus.evaluate(path: dir.appendingPathComponent("missing.aiff").path) == .missing)
+        check("T9-SP: uiDescription 三态文案",
+              CustomSoundStatus.notSet.uiDescription == "未选择文件"
+              && CustomSoundStatus.valid.uiDescription == "已选择"
+              && CustomSoundStatus.missing.uiDescription == "⚠️ 文件不存在，完成音将降级为系统默认")
+    }
+    do {
+        // SoundPreferences default/init/变更
+        let def = SoundPreferences.default
+        check("T9-SP: default 字段",
+              def.soundType == .none && def.customSoundPath == nil && def.volume == 0.7
+              && def.minPlayIntervalSeconds == 2 && !def.quietHoursEnabled
+              && def.quietStartHour == 22 && def.quietEndHour == 8 && def.projectRules.isEmpty)
+        let mw = SoundPreferences(soundType: .builtinDing, customSoundPath: nil, volume: 0.5)
+        check("T9-SP: memberwise init 默认值",
+              mw.minPlayIntervalSeconds == 2 && !mw.quietHoursEnabled
+              && mw.quietStartHour == 22 && mw.quietEndHour == 8 && mw.projectRules.isEmpty)
+        check("T9-SP: clampedUserPort",
+              SoundPreferences.clampedUserPort(0, defaultValue: 8080) == 8080
+              && SoundPreferences.clampedUserPort(500, defaultValue: 8080) == 1024
+              && SoundPreferences.clampedUserPort(1024, defaultValue: 8080) == 1024
+              && SoundPreferences.clampedUserPort(65535, defaultValue: 8080) == 65535
+              && SoundPreferences.clampedUserPort(70000, defaultValue: 8080) == 65535)
+        var prefs = SoundPreferences.default
+        prefs.addProjectRule()
+        prefs.addProjectRule(defaultSound: .builtinPing)
+        check("T9-SP: addProjectRule 追加默认 Complete 与自定义音效",
+              prefs.projectRules.count == 2
+              && prefs.projectRules[0].projectName == ""
+              && prefs.projectRules[0].soundRawValue == CompletionSoundType.builtinComplete.rawValue
+              && prefs.projectRules[1].soundRawValue == CompletionSoundType.builtinPing.rawValue)
+        prefs.setProjectRuleName(at: 0, "vibefocus")
+        prefs.setProjectRuleSound(at: 1, .custom)
+        prefs.setProjectRuleName(at: 9, "ignored")
+        prefs.setProjectRuleSound(at: -1, .none)
+        check("T9-SP: setProjectRuleName/Sound 命中与越界忽略",
+              prefs.projectRules[0].projectName == "vibefocus"
+              && prefs.projectRules[1].soundRawValue == "custom"
+              && prefs.projectRules.count == 2)
+        prefs.removeProjectRule(at: 0)
+        prefs.removeProjectRule(at: 99)
+        check("T9-SP: removeProjectRule 命中与越界忽略",
+              prefs.projectRules.count == 1 && prefs.projectRules[0].soundRawValue == "custom")
+        prefs.updateMinPlayInterval(-5)
+        check("T9-SP: updateMinPlayInterval 负值归零", prefs.minPlayIntervalSeconds == 0)
+        prefs.updateMinPlayInterval(9)
+        check("T9-SP: updateMinPlayInterval 正值", prefs.minPlayIntervalSeconds == 9)
+        prefs.updateQuietHours(enabled: true, startHour: -3, endHour: 30)
+        check("T9-SP: updateQuietHours 钳制 0...23 且开关生效",
+              prefs.quietHoursEnabled && prefs.quietStartHour == 0 && prefs.quietEndHour == 23)
+        prefs.updateQuietHours(enabled: false, startHour: 12, endHour: 0)
+        check("T9-SP: updateQuietHours 正常值",
+              !prefs.quietHoursEnabled && prefs.quietStartHour == 12 && prefs.quietEndHour == 0)
+    }
+    do {
+        // Codable 容错解码
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        var full = SoundPreferences.default
+        full.soundType = .builtinAreYouOk
+        full.customSoundPath = "/tmp/x.aiff"
+        full.volume = 0.33
+        full.minPlayIntervalSeconds = 5
+        full.quietHoursEnabled = true
+        full.updateQuietHours(enabled: true, startHour: 21, endHour: 7)
+        full.addProjectRule()
+        full.setProjectRuleName(at: 0, "proj")
+        full.setProjectRuleSound(at: 0, .builtinDing)
+        let data = try! encoder.encode(full)
+        let roundTripped = try! decoder.decode(SoundPreferences.self, from: data)
+        check("T9-SP: Codable 往返相等", roundTripped == full)
+        let minimal = try! decoder.decode(SoundPreferences.self, from: Data(#"{"soundType":"builtin_ping"}"#.utf8))
+        check("T9-SP: 旧 JSON 缺字段走 decodeIfPresent 默认值",
+              minimal.soundType == .builtinPing && minimal.customSoundPath == nil && minimal.volume == 0.7
+              && minimal.minPlayIntervalSeconds == 2 && !minimal.quietHoursEnabled
+              && minimal.quietStartHour == 22 && minimal.quietEndHour == 8 && minimal.projectRules.isEmpty)
+        var threwMissing = false
+        do { _ = try decoder.decode(SoundPreferences.self, from: Data(#"{"volume":0.5}"#.utf8)) } catch { threwMissing = true }
+        check("T9-SP: 缺 soundType 必填字段 → 解码抛错", threwMissing)
+        var threwBad = false
+        do { _ = try decoder.decode(SoundPreferences.self, from: Data(#"{"soundType":"nope"}"#.utf8)) } catch { threwBad = true }
+        check("T9-SP: 非法 soundType → 解码抛错", threwBad)
+        let withRules = try! decoder.decode(
+            SoundPreferences.self,
+            from: Data(#"{"soundType":"custom","customSoundPath":"/a","projectRules":[{"projectName":"p","soundRawValue":"builtin_ping"}]}"#.utf8))
+        check("T9-SP: projectRules 解码保留",
+              withRules.projectRules.count == 1 && withRules.projectRules[0].projectName == "p"
+              && withRules.projectRules[0].soundType == .builtinPing)
+    }
+}
+
+func t9ProjectSoundResolver() {
+    do {
+        // ProjectSoundRule
+        let rule = ProjectSoundRule(projectName: "MyProj", soundType: .builtinPing)
+        check("T9-PS: init 存 rawValue 且 soundType 可回读",
+              rule.soundRawValue == "builtin_ping" && rule.soundType == .builtinPing && rule.effectiveSoundType == .builtinPing)
+        var bad = ProjectSoundRule(projectName: "x", soundType: .none)
+        bad.soundRawValue = "drift"
+        check("T9-PS: 非法 rawValue → soundType nil / effective 兜底 Complete",
+              bad.soundType == nil && bad.effectiveSoundType == .builtinComplete)
+        let data = try! JSONEncoder().encode(rule)
+        check("T9-PS: ProjectSoundRule Codable 往返",
+              (try? JSONDecoder().decode(ProjectSoundRule.self, from: data)) == rule)
+    }
+    do {
+        // projectName 提取（走 WindowManager 桩）
+        check("T9-PS: WindowManager.projectName 末段小写归一",
+              WindowManager.projectName(fromCwd: "/Users/x/MyProj/") == "myproj"
+              && WindowManager.projectName(fromCwd: "/a/b") == "b"
+              && WindowManager.projectName(fromCwd: "/a/b//") == "b")
+        check("T9-PS: WindowManager.projectName 边界 nil",
+              WindowManager.projectName(fromCwd: nil) == nil
+              && WindowManager.projectName(fromCwd: "") == nil
+              && WindowManager.projectName(fromCwd: "/") == nil
+              && WindowManager.projectName(fromCwd: "///") == nil)
+        check("T9-PS: projectName 优先 claudeProjectDir，缺失回落 cwd",
+              ProjectSoundResolver.projectName(claudeProjectDir: "/Users/x/ProjA", cwd: "/Users/x/ProjB") == "proja"
+              && ProjectSoundResolver.projectName(claudeProjectDir: nil, cwd: "/Users/x/ProjB") == "projb"
+              && ProjectSoundResolver.projectName(claudeProjectDir: nil, cwd: nil) == nil)
+    }
+    do {
+        // ruleMatches
+        check("T9-PS: ruleMatches 双侧归一（绝对路径也可命中）",
+              ProjectSoundResolver.ruleMatches(ruleName: "Proj", liveProjectName: "/Users/x/proj")
+              && ProjectSoundResolver.ruleMatches(ruleName: "/a/PROJ/", liveProjectName: "proj"))
+        check("T9-PS: ruleMatches 不匹配/空归一 → false",
+              !ProjectSoundResolver.ruleMatches(ruleName: "a", liveProjectName: "b")
+              && !ProjectSoundResolver.ruleMatches(ruleName: "/", liveProjectName: "proj")
+              && !ProjectSoundResolver.ruleMatches(ruleName: "", liveProjectName: ""))
+    }
+    do {
+        // resolvedType 矩阵
+        var badRule = ProjectSoundRule(projectName: "badRaw", soundType: .none)
+        badRule.soundRawValue = "drift"
+        let rules = [
+            badRule,
+            ProjectSoundRule(projectName: "ProjA", soundType: .builtinDing),
+            ProjectSoundRule(projectName: "projb", soundType: .builtinPing),
+        ]
+        check("T9-PS: resolvedType projectName nil/空 → 全局",
+              ProjectSoundResolver.resolvedType(projectName: nil, rules: rules, globalType: .systemDefault) == .systemDefault
+              && ProjectSoundResolver.resolvedType(projectName: "", rules: rules, globalType: .systemDefault) == .systemDefault)
+        check("T9-PS: resolvedType 命中第一条规则（跳过非法 rawValue 规则）",
+              ProjectSoundResolver.resolvedType(projectName: "proja", rules: rules, globalType: .none) == .builtinDing)
+        check("T9-PS: resolvedType 命中靠后规则（大小写归一）",
+              ProjectSoundResolver.resolvedType(projectName: "/Users/x/ProjB", rules: rules, globalType: .none) == .builtinPing)
+        check("T9-PS: resolvedType 无命中 → 全局",
+              ProjectSoundResolver.resolvedType(projectName: "other", rules: rules, globalType: .custom) == .custom
+              && ProjectSoundResolver.resolvedType(projectName: "proja", rules: [], globalType: .custom) == .custom)
+        var onlyBadRule = ProjectSoundRule(projectName: "proja", soundType: .none)
+        onlyBadRule.soundRawValue = "drift"
+        let onlyBad = [onlyBadRule]
+        check("T9-PS: resolvedType 命中规则但 rawValue 非法 → 跳过回落全局",
+              ProjectSoundResolver.resolvedType(projectName: "proja", rules: onlyBad, globalType: .systemDefault) == .systemDefault)
+        let dup = [
+            ProjectSoundRule(projectName: "proja", soundType: .builtinPing),
+            ProjectSoundRule(projectName: "proja", soundType: .builtinDing),
+        ]
+        check("T9-PS: resolvedType 同项目多规则首条生效",
+              ProjectSoundResolver.resolvedType(projectName: "proja", rules: dup, globalType: .none) == .builtinPing)
+    }
+}
+
+func t9TerminalGridStore() {
+    let std = UserDefaults.standard
+    let keys = [
+        TerminalGridPreferences.rowsKey, TerminalGridPreferences.colsKey,
+        TerminalGridPreferences.displayModeKey, TerminalGridPreferences.targetKey,
+        TerminalGridPreferences.appPreferenceKey, TerminalGridPreferences.launchCommandKey,
+        TerminalGridPreferences.gapKey, TerminalGridPreferences.autoRestoreEnabledKey,
+        TerminalGridPreferences.autoRestoreSnapshotIDKey,
+    ]
+    let saved = keys.map { std.object(forKey: $0) }
+    defer {
+        for (i, k) in keys.enumerated() {
+            if let v = saved[i] { std.set(v, forKey: k) } else { std.removeObject(forKey: k) }
+        }
+    }
+    for k in keys { std.removeObject(forKey: k) }
+    do {
+        // AppPreference
+        check("T9-TG: AppPreference rawValue",
+              TerminalGridPreferences.AppPreference.auto.rawValue == "auto"
+              && TerminalGridPreferences.AppPreference.terminal.rawValue == "terminal"
+              && TerminalGridPreferences.AppPreference.iterm2.rawValue == "iterm2")
+        check("T9-TG: AppPreference 三分支文案",
+              TerminalGridPreferences.AppPreference.auto.selectionDetailText == "自动识别你最常用的终端（优先当前在运行者）；也可手动指定。"
+              && TerminalGridPreferences.AppPreference.terminal.selectionDetailText == "手动指定 Terminal.app（完整支持：建窗/注入/tty/精确恢复）。"
+              && TerminalGridPreferences.AppPreference.iterm2.selectionDetailText == "手动指定 iTerm2（完整支持：建窗/注入/tty 枚举/会话恢复）。")
+        check("T9-TG: appPreference 默认 .auto", TerminalGridPreferences.appPreference == .auto)
+        TerminalGridPreferences.appPreference = .iterm2
+        check("T9-TG: appPreference 写 iterm2 回读", TerminalGridPreferences.appPreference == .iterm2)
+        std.set("weird", forKey: TerminalGridPreferences.appPreferenceKey)
+        check("T9-TG: appPreference 非法存储值 → .auto", TerminalGridPreferences.appPreference == .auto)
+        TerminalGridPreferences.appPreference = .terminal
+        check("T9-TG: appPreference 写 terminal", TerminalGridPreferences.appPreference == .terminal)
+    }
+    do {
+        // rows / cols 默认与钳制
+        check("T9-TG: rows/cols 未设置默认 2",
+              TerminalGridPreferences.rows == 2 && TerminalGridPreferences.cols == 2)
+        TerminalGridPreferences.rows = 3
+        TerminalGridPreferences.cols = 1
+        check("T9-TG: rows/cols 写入可回读",
+              TerminalGridPreferences.rows == 3 && TerminalGridPreferences.cols == 1)
+        TerminalGridPreferences.rows = 10
+        TerminalGridPreferences.cols = 99
+        check("T9-TG: rows/cols 上限钳到 maxGridSize(4)",
+              TerminalGridPreferences.rows == 4 && TerminalGridPreferences.cols == 4
+              && TerminalGridPreferences.rows == TerminalGridPlanner.maxGridSize)
+        TerminalGridPreferences.rows = 0
+        TerminalGridPreferences.cols = -5
+        check("T9-TG: rows/cols 下限钳到 1",
+              TerminalGridPreferences.rows == 1 && TerminalGridPreferences.cols == 1)
+        std.set(77, forKey: TerminalGridPreferences.rowsKey)
+        std.set(-3, forKey: TerminalGridPreferences.colsKey)
+        check("T9-TG: rows/cols get 侧越界钳制",
+              TerminalGridPreferences.rows == 4 && TerminalGridPreferences.cols == 1)
+        std.removeObject(forKey: TerminalGridPreferences.rowsKey)
+        check("T9-TG: rows 删除后回落默认 2", TerminalGridPreferences.rows == 2)
+    }
+    do {
+        // target 迁移与回退
+        check("T9-TG: target 未设置且 displayMode 未设 → main",
+              TerminalGridPreferences.target == "main")
+        std.set("focused", forKey: TerminalGridPreferences.displayModeKey)
+        check("T9-TG: target 缺失 + displayMode focused → 迁移 focused",
+              TerminalGridPreferences.target == "focused")
+        std.set("main", forKey: TerminalGridPreferences.displayModeKey)
+        check("T9-TG: target 缺失 + displayMode main → main",
+              TerminalGridPreferences.target == "main")
+        TerminalGridPreferences.target = "d12s3"
+        check("T9-TG: target 显式合法值直读", TerminalGridPreferences.target == "d12s3")
+        TerminalGridPreferences.target = "focused"
+        std.set("main", forKey: TerminalGridPreferences.displayModeKey)
+        check("T9-TG: target 显式 focused 优先于 displayMode", TerminalGridPreferences.target == "focused")
+        TerminalGridPreferences.target = "garbage"
+        std.set("focused", forKey: TerminalGridPreferences.displayModeKey)
+        check("T9-TG: target 非法值 + displayMode focused → 回落 focused",
+              TerminalGridPreferences.target == "focused")
+        std.removeObject(forKey: TerminalGridPreferences.displayModeKey)
+        check("T9-TG: target 非法值 + displayMode 未设 → main",
+              TerminalGridPreferences.target == "main")
+    }
+    do {
+        // 其余偏好
+        check("T9-TG: launchCommand 默认空串", TerminalGridPreferences.launchCommand == "")
+        TerminalGridPreferences.launchCommand = "top"
+        check("T9-TG: launchCommand 写回读", TerminalGridPreferences.launchCommand == "top")
+        check("T9-TG: autoRestoreEnabled 默认 false", !TerminalGridPreferences.autoRestoreEnabled)
+        TerminalGridPreferences.autoRestoreEnabled = true
+        check("T9-TG: autoRestoreEnabled 写 true", TerminalGridPreferences.autoRestoreEnabled)
+        check("T9-TG: autoRestoreSnapshotID 未设 → nil", TerminalGridPreferences.autoRestoreSnapshotID == nil)
+        TerminalGridPreferences.autoRestoreSnapshotID = ""
+        check("T9-TG: autoRestoreSnapshotID 空串 → nil", TerminalGridPreferences.autoRestoreSnapshotID == nil)
+        TerminalGridPreferences.autoRestoreSnapshotID = "snap-1"
+        check("T9-TG: autoRestoreSnapshotID 非空往返", TerminalGridPreferences.autoRestoreSnapshotID == "snap-1")
+        check("T9-TG: gap 默认 0（未设）", TerminalGridPreferences.gap == 0)
+        TerminalGridPreferences.gap = 8.5
+        check("T9-TG: gap 可写回读 8.5", TerminalGridPreferences.gap == 8.5)
+        TerminalGridPreferences.gap = 100
+        check("T9-TG: gap 上限 40", TerminalGridPreferences.gap == 40)
+        TerminalGridPreferences.gap = -3
+        check("T9-TG: gap 下限 0 且显式 0 生效", TerminalGridPreferences.gap == 0)
+        std.set(-9.0, forKey: TerminalGridPreferences.gapKey)
+        check("T9-TG: gap get 侧对越界存储值钳制到 0", TerminalGridPreferences.gap == 0)
+        std.set("not-a-number", forKey: TerminalGridPreferences.gapKey)
+        check("T9-TG: gap 非数值存储 → 0", TerminalGridPreferences.gap == 0)
+    }
+    MainActor.assumeIsolated {
+        // TerminalGridStore 快照 CRUD（隔离内存 store）
+        func makeSnapshot(id: String, name: String, at: Date) -> TerminalGridSnapshot {
+            TerminalGridSnapshot(
+                id: id, name: name, appBundleID: "com.apple.Terminal", displayID: 1,
+                displayYabaiIndex: nil, rows: 1, cols: 1, cells: [], launchCommand: nil, capturedAt: at)
+        }
+        let store = WindowStateStore()
+        let gridStore = TerminalGridStore(store: store)
+        check("T9-TG: snapshots 空 store → []", gridStore.snapshots().isEmpty)
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        let t1 = Date(timeIntervalSince1970: 2_000)
+        let t2 = Date(timeIntervalSince1970: 3_000)
+        gridStore.upsert(makeSnapshot(id: "A", name: "a1", at: t0))
+        gridStore.upsert(makeSnapshot(id: "B", name: "b1", at: t1))
+        check("T9-TG: upsert 新增两条保序", gridStore.snapshots().map(\.id) == ["A", "B"])
+        gridStore.upsert(makeSnapshot(id: "A", name: "a2", at: t2))
+        let afterReplace = gridStore.snapshots()
+        check("T9-TG: upsert 同 id 原位替换",
+              afterReplace.count == 2 && afterReplace[0].id == "A" && afterReplace[0].name == "a2")
+        check("T9-TG: latest 取 capturedAt 最大",
+              gridStore.latest()?.id == "A" && gridStore.latest()?.name == "a2")
+        gridStore.remove(id: "B")
+        check("T9-TG: remove 删除指定 id", gridStore.snapshots().map(\.id) == ["A"])
+        gridStore.remove(id: "not-exist")
+        check("T9-TG: remove 不存在 id 无副作用", gridStore.snapshots().map(\.id) == ["A"])
+        let persistedJSON = store.loadPreference(key: "terminalGridSnapshots")
+        let persistedDecodable: Bool = {
+            guard let json = persistedJSON, let data = json.data(using: .utf8) else { return false }
+            return (try? JSONDecoder().decode([TerminalGridSnapshot].self, from: data)) != nil
+        }()
+        check("T9-TG: 持久化 key 为 terminalGridSnapshots 且内容为可解码 JSON",
+              persistedJSON != nil && persistedDecodable)
+        let badStore = WindowStateStore()
+        badStore.savePreference(key: "terminalGridSnapshots", value: "{not json")
+        let badGridStore = TerminalGridStore(store: badStore)
+        check("T9-TG: 损坏 JSON → snapshots [] 且 latest nil",
+              badGridStore.snapshots().isEmpty && badGridStore.latest() == nil)
+    }
+}
+
+func t9SessionRestoreStore() {
+    func snap(_ id: String, at: Date, format: Int = SessionRestoreSnapshot.currentFormatVersion) -> SessionRestoreSnapshot {
+        let win = SessionWindowSnapshot(
+            appBundleID: "com.apple.Terminal", frame: CGRect(x: 0, y: 0, width: 10, height: 10),
+            displayID: 1, panes: [SessionPaneSnapshot(kind: .shell)])
+        return SessionRestoreSnapshot(id: id, name: "n-\(id)", windows: [win], launchCommand: nil,
+                                      capturedAt: at, formatVersion: format)
+    }
+    func legacy(_ id: String, at: Date) -> TerminalGridSnapshot {
+        let cell = TerminalGridCellSnapshot(
+            index: 0, x: 0, y: 0, width: 10, height: 10, ttyPath: "/dev/ttys1",
+            sessionID: nil, cwd: "/p", title: "t")
+        return TerminalGridSnapshot(
+            id: id, name: "legacy-\(id)", appBundleID: "com.apple.Terminal", displayID: 1,
+            displayYabaiIndex: nil, rows: 1, cols: 1, cells: [cell], launchCommand: nil, capturedAt: at)
+    }
+    do {
+        // merge 纯函数（nonisolated 直调）
+        let a = snap("a", at: Date(timeIntervalSince1970: 1))
+        let b = snap("b", at: Date(timeIntervalSince1970: 2))
+        let c = snap("c", at: Date(timeIntervalSince1970: 3))
+        let merged = SessionRestoreStore.merge(v2: [a, b], legacyConverted: [b, c])
+        check("T9-SR: merge v2 优先同 id 去重、稳定序",
+              merged.map(\.id) == ["a", "b", "c"] && merged[1].name == "n-b")
+        check("T9-SR: merge 空两端",
+              SessionRestoreStore.merge(v2: [], legacyConverted: []).isEmpty
+              && SessionRestoreStore.merge(v2: [a], legacyConverted: []).map(\.id) == ["a"]
+              && SessionRestoreStore.merge(v2: [], legacyConverted: [c, a]).map(\.id) == ["c", "a"])
+    }
+    MainActor.assumeIsolated {
+        let store = WindowStateStore()
+        let sr = SessionRestoreStore(store: store)
+        check("T9-SR: 空 store snapshots [] latest nil",
+              sr.snapshots().isEmpty && sr.latest() == nil)
+        let t1 = Date(timeIntervalSince1970: 1_000)
+        let t2 = Date(timeIntervalSince1970: 2_000)
+        let t3 = Date(timeIntervalSince1970: 3_000)
+        sr.upsert(snap("A", at: t2))
+        sr.upsert(snap("B", at: t1))
+        check("T9-SR: snapshots 按 capturedAt 升序",
+              sr.snapshots().map(\.id) == ["B", "A"])
+        sr.upsert(snap("A", at: t3, format: SessionRestoreSnapshot.currentFormatVersion))
+        let replaced = sr.snapshots()
+        check("T9-SR: upsert 同 id 原位替换且排序重算",
+              replaced.count == 2 && replaced.map(\.id) == ["B", "A"] && replaced[1].capturedAt == t3)
+        check("T9-SR: latest 取最大 capturedAt", sr.latest()?.id == "A")
+        check("T9-SR: upsert 不写旧 legacy key",
+              store.loadPreference(key: "terminalGridSnapshots") == nil
+              && store.loadPreference(key: "sessionRestoreSnapshotsV2") != nil)
+        let legacyData = try! JSONEncoder().encode([legacy("L", at: t1)])
+        store.savePreference(key: "terminalGridSnapshots", value: String(data: legacyData, encoding: .utf8)!)
+        let withLegacy = sr.snapshots()
+        check("T9-SR: snapshots 并入 legacy 迁移（按 capturedAt 升序：B/L 同 t1、A t3）",
+              withLegacy.map(\.id) == ["B", "L", "A"])
+        let migratedL = withLegacy.first { $0.id == "L" }
+        check("T9-SR: legacy 迁移保留 id/name/launchCommand/帧",
+              migratedL?.name == "legacy-L" && migratedL?.windows.count == 1
+              && migratedL?.windows[0].panes[0].kind == .shell
+              && migratedL?.windows[0].panes[0].tty == "/dev/ttys1"
+              && migratedL?.launchCommand == nil)
+        let dupLegacy = try! JSONEncoder().encode([legacy("B", at: t1), legacy("Z", at: t3)])
+        store.savePreference(key: "terminalGridSnapshots", value: String(data: dupLegacy, encoding: .utf8)!)
+        let mergedDup = sr.snapshots()
+        check("T9-SR: v2 与 legacy 同 id → v2 优先且 legacy 其余并入",
+              mergedDup.map(\.id) == ["B", "A", "Z"] && mergedDup[0].name == "n-B")
+        let rawV2 = try! JSONEncoder().encode([snap("A", at: t3), snap("OLD", at: t2, format: 1)])
+        store.savePreference(key: "sessionRestoreSnapshotsV2", value: String(data: rawV2, encoding: .utf8)!)
+        let filtered = sr.snapshots()
+        check("T9-SR: loadV2 只保留 currentFormatVersion 条目",
+              !filtered.contains { $0.id == "OLD" } && filtered.contains { $0.id == "A" })
+        sr.remove(id: "A")
+        let afterRemoveA = sr.snapshots()
+        check("T9-SR: remove 删 v2 与 legacy 同 id（B/Z 保留）",
+              afterRemoveA.contains { $0.id == "B" } && !afterRemoveA.contains { $0.id == "A" }
+              && afterRemoveA.contains { $0.id == "Z" })
+        sr.remove(id: "B")
+        let afterRemoveB = sr.snapshots()
+        check("T9-SR: remove 清掉 legacy 同 id（迁移视图不再出现）",
+              !afterRemoveB.contains { $0.id == "B" })
+        store.savePreference(key: "sessionRestoreSnapshotsV2", value: "not-json")
+        store.savePreference(key: "terminalGridSnapshots", value: "{bad")
+        check("T9-SR: 双库损坏 JSON → snapshots []", sr.snapshots().isEmpty)
+        sr.remove(id: "x")
+        check("T9-SR: legacy 损坏时 remove 不覆盖原文",
+              store.loadPreference(key: "terminalGridSnapshots") == "{bad")
     }
 }

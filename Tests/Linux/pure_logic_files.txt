@@ -104,3 +104,9 @@ Sources/Toggle/ToggleRecordStore.swift
 Sources/Bubble/InputBubbleHistoryStore.swift
 Sources/Bubble/InputBubbleHistoryModels.swift
 Sources/Screen/WorkAreaLearning.swift
+Sources/TerminalGrid/TerminalAutomationScript.swift
+Sources/SessionRestore/PaneEnumeration.swift
+Sources/App/SoundPreferencesModels.swift
+Sources/App/ProjectSoundResolver.swift
+Sources/TerminalGrid/TerminalGridStore.swift
+Sources/SessionRestore/SessionRestoreStore.swift
