@@ -98,6 +98,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t3Last()
     t3End()
     t3EnvTail()
+    t8RemoteSpoolDrainArms()
     return LinuxCheck.summary()
 }
 
@@ -4893,5 +4894,171 @@ func t7RemainingArms() {
         setenv("VIBEFOCUS_YABAI_PATH", fake, 1)
         check("YB7: VIBEFOCUS_YABAI_PATH 注入命中 yabaiPath",
               YabaiClient.yabaiPath() == fake)
+    }
+}
+
+// MARK: - T1（第四十九轮）RemoteSpoolDrainer 剩余臂：timer 启停 / drainNow / token 头 / runProcess 孙进程 EOF grace
+
+func t8RemoteSpoolDrainArms() {
+    MainActor.assumeIsolated {
+        let drainer = RemoteSpoolDrainer.shared
+        let std = UserDefaults.standard
+        let savedEnabled = ClaudeHookPreferences.isEnabled
+        let savedToken = ClaudeHookPreferences.authToken
+        let savedHostsRaw = std.object(forKey: RemoteSpoolHosts.hostsKey)
+        let savedRunner = drainer.processRunner
+        defer {
+            drainer.processRunner = savedRunner
+            drainer.pendingReplay = []
+            drainer.inFlight = []
+            // 先关轮询（清 hosts + 关开关），再恢复原始偏好
+            ClaudeHookPreferences.isEnabled = false
+            RemoteSpoolHosts.saveHosts([])
+            drainer.applyPreferences()
+            if let v = savedHostsRaw { std.set(v, forKey: RemoteSpoolHosts.hostsKey) } else { std.removeObject(forKey: RemoteSpoolHosts.hostsKey) }
+            ClaudeHookPreferences.authToken = savedToken
+            ClaudeHookPreferences.isEnabled = savedEnabled
+        }
+
+        // 1) applyPreferences：启用 + 有主机 → 创建 timer；重复调用幂等（guard timer != nil）
+        ClaudeHookPreferences.isEnabled = true
+        RemoteSpoolHosts.saveHosts(["vf-arm-1"])
+        drainer.applyPreferences()
+        check("DR3: applyPreferences 启用+有主机 → 轮询已启动（isPolling）", drainer.isPolling)
+        drainer.applyPreferences()
+        check("DR3: applyPreferences 重复调用幂等（仍 polling）", drainer.isPolling)
+        // 关闭开关 → timer invalidate
+        ClaudeHookPreferences.isEnabled = false
+        drainer.applyPreferences()
+        check("DR3: 关开关 applyPreferences → 轮询停止", !drainer.isPolling)
+        // 有主机但无开关 → 不启动；重复调用仍无 timer（guard timer != nil 早退）
+        drainer.applyPreferences()
+        check("DR3: 无开关重复 applyPreferences 不建 timer", !drainer.isPolling)
+        // 有开关但无主机 → 不启动
+        ClaudeHookPreferences.isEnabled = true
+        RemoteSpoolHosts.saveHosts([])
+        drainer.applyPreferences()
+        check("DR3: 启用但无主机 → 不建 timer", !drainer.isPolling)
+
+        // 2) drainNow：启用+有主机走 force 一轮；runner 记录 argv
+        RemoteSpoolHosts.saveHosts(["vf-arm-2"])
+        final class Rec: @unchecked Sendable { var args: [[String]] = [] }
+        let rec = Rec()
+        drainer.processRunner = { _, arguments, _ in rec.args.append(arguments); return (0, "", "") }
+        drainer.inFlight = []
+        drainer.pendingReplay = []
+        drainer.drainNow()
+        check("DR3: drainNow 启动轮询（isPolling）", drainer.isPolling)
+        let dl1 = Date().addingTimeInterval(2)
+        while Date() < dl1 && rec.args.isEmpty { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("DR3: drainNow → 立即 force tick 发起 ssh drain",
+              rec.args.first?.last?.contains("find . -maxdepth 1") == true)
+        let dl1b = Date().addingTimeInterval(0.5)
+        while Date() < dl1b && !drainer.inFlight.isEmpty { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        // 真实轮询一拍：runloop 泵过 pollInterval(2s) → Timer 回调体触发 tick 再 drain 一次
+        let dl1c = Date().addingTimeInterval(3.0)
+        while Date() < dl1c && rec.args.count < 2 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        check("DR3: 轮询 Timer 回调体 reignite tick（2s 后第二轮 drain）", rec.args.count >= 2)
+        let dl1d = Date().addingTimeInterval(0.5)
+        while Date() < dl1d && !drainer.inFlight.isEmpty { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        // 停轮询避免定时器串场后续断言
+        RemoteSpoolHosts.saveHosts([])
+        drainer.applyPreferences()
+        check("DR3: drainNow 后清主机停轮询", !drainer.isPolling)
+
+        // 3) replayDeferred 带 token → X-VibeFocus-Token 头透传
+        ClaudeHookPreferences.isEnabled = true
+        ClaudeHookPreferences.authToken = "vf-arm-token-1"
+        ClaudeHookServer.recordedHeaders = []
+        let sem1 = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            await drainer.replayDeferred(["{\"a\":1}", "{\"a\":2}"])
+            sem1.signal()
+        }
+        while sem1.wait(timeout: .now() + 0.02) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("DR3: replayDeferred 带 token → 每行都带 X-VibeFocus-Token 头",
+              ClaudeHookServer.recordedHeaders.count == 2
+              && ClaudeHookServer.recordedHeaders.allSatisfy { $0["X-VibeFocus-Token"] == "vf-arm-token-1" })
+        // 无 token（空）→ 无该头
+        ClaudeHookPreferences.authToken = ""
+        ClaudeHookServer.recordedHeaders = []
+        let sem1b = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            await drainer.replayDeferred(["{\"a\":3}"])
+            sem1b.signal()
+        }
+        while sem1b.wait(timeout: .now() + 0.02) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("DR3: replayDeferred 无 token → 无 X-VibeFocus-Token 头",
+              ClaudeHookServer.recordedHeaders.count == 1
+              && ClaudeHookServer.recordedHeaders.first?["X-VibeFocus-Token"] == nil)
+
+        // 4) finishDrain 带 token 成功回灌 → 头透传
+        ClaudeHookPreferences.authToken = "vf-arm-token-2"
+        ClaudeHookServer.recordedHeaders = []
+        let sem2 = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            await drainer.finishDrain(host: "vf-arm-h", result: (0, "{\"e\":1}\n{\"e\":2}\n", ""))
+            sem2.signal()
+        }
+        while sem2.wait(timeout: .now() + 0.02) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        check("DR3: finishDrain 带 token → 回灌 headers 含 X-VibeFocus-Token",
+              ClaudeHookServer.recordedHeaders.count == 2
+              && ClaudeHookServer.recordedHeaders.allSatisfy { $0["X-VibeFocus-Token"] == "vf-arm-token-2" })
+
+        // 5) startDrain result nil → 第二次调用 muxResetArguments
+        final class Rec2: @unchecked Sendable { var calls: [(String, [String], TimeInterval)] = [] }
+        let rec2 = Rec2()
+        drainer.processRunner = { executable, arguments, timeout in
+            rec2.calls.append((executable, arguments, timeout))
+            return nil
+        }
+        drainer.inFlight = []
+        drainer.pendingReplay = []
+        drainer.startDrain(host: "vf-arm-mux")
+        let dl2 = Date().addingTimeInterval(3)
+        while Date() < dl2 && (rec2.calls.count < 2 || !drainer.inFlight.isEmpty) {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        let expectedMux = RemoteSpoolDrainLogic.muxResetArguments(target: "vf-arm-mux")
+        check("DR3: startDrain result nil → 第二次调用 muxResetArguments（-O exit）",
+              rec2.calls.count == 2 && rec2.calls[1].1 == expectedMux
+              && rec2.calls[1].2 == 8.0 && rec2.calls[1].0 == "/usr/bin/ssh")
+        check("DR3: startDrain nil 后 inFlight 清空 + 状态报超时",
+              drainer.inFlight.isEmpty
+              && drainer.statuses["vf-arm-mux"]?.lastError == "ssh 超时或启动失败")
+
+        // 6) 管道排空 grace 判决：drainWithinGrace(group, grace) 直测——未清空的 group
+        //    （模拟孙进程持写端不退）→ false（调用方据此返回 nil）；已清空 → true。
+        //    Linux corelibs Process 的 terminationHandler 会等全部孙进程退出才落 sem
+        //    （strace 实证：sleep 1.5 & exit 0 的 wait4 在 1.5s 才发），端到端造不出
+        //    「子进程已退出 + 管道仍被持写端」组合；判决逻辑由本直测锁定。
+        let pendingGroup = DispatchGroup()
+        pendingGroup.enter() // 永不清空：模拟持写端孙进程
+        let graceStart = Date()
+        let gated = RemoteSpoolDrainer.drainWithinGrace(pendingGroup, grace: 0.05)
+        let graceElapsed = Date().timeIntervalSince(graceStart)
+        check("DR3: drainWithinGrace 管道未 EOF → false 且按 grace 等待",
+              gated == false && graceElapsed >= 0.04 && graceElapsed < 0.5)
+        let doneGroup = DispatchGroup()
+        doneGroup.enter(); doneGroup.leave()
+        check("DR3: drainWithinGrace 管道已 EOF → true", RemoteSpoolDrainer.drainWithinGrace(doneGroup, grace: 0.05))
+        // collectDrainedResult：grace 超时 → nil（丢弃半截）；正常排空 → 组装 exitCode/stdout/stderr
+        let accO = LockedDataAccumulator(); accO.append(Data("out".utf8))
+        let accE = LockedDataAccumulator(); accE.append(Data("err".utf8))
+        final class Seen: @unchecked Sendable { var graces: [TimeInterval] = [] }
+        let seen = Seen()
+        let timedOutResult = RemoteSpoolDrainer.collectDrainedResult(
+            grace: 0.2,
+            drain: { g in seen.graces.append(g); return false },
+            exitCode: 3, outAccumulator: accO, errAccumulator: accE)
+        check("DR3: collectDrainedResult grace 超时 → nil（丢弃半截）且透传 grace",
+              timedOutResult == nil && seen.graces == [0.2])
+        let okResult = RemoteSpoolDrainer.collectDrainedResult(
+            grace: 0.2, drain: { _ in true }, exitCode: 0, outAccumulator: accO, errAccumulator: accE)
+        check("DR3: collectDrainedResult 排空成功 → 组装 exitCode/stdout/stderr",
+              okResult?.exitCode == 0 && okResult?.stdout == "out" && okResult?.stderr == "err")
+        check("DR3: drainGraceSeconds 默认 1.0 且正常进程 stdout 不受影响",
+              RemoteSpoolDrainer.drainGraceSeconds == 1.0
+              && RemoteSpoolDrainer.runProcess(executable: "/bin/sh", arguments: ["-c", "echo ok"], timeout: 5)?.stdout == "ok\n")
     }
 }

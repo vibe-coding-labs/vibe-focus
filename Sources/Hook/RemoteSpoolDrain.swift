@@ -209,6 +209,8 @@ final class RemoteSpoolDrainer: ObservableObject {
     static let maxReplaysPerTick = 4
 
     private var timer: Timer?
+    /// 测试观测缝（Linux 纯逻辑通道 / Runner）：轮询定时器是否在跑；不改生产行为。
+    var isPolling: Bool { timer != nil }
     /// B232 internal 化（测试观测/复位；行为不变）
     var inFlight: Set<String> = []
     /// 已从远程 spool 取走、但超出本 tick 预算待回灌的事件（内存缓冲；app 退出即失，
@@ -420,6 +422,32 @@ final class RemoteSpoolDrainer: ObservableObject {
         }
     }
 
+    /// 管道 EOF grace（秒）；默认 1.0，仅测试注入缝。
+    nonisolated(unsafe) static var drainGraceSeconds: TimeInterval = 1.0
+
+    /// 管道排空判决：读线程在 grace 内全部 EOF（group 清空）→ true；超时 → false。
+    /// 病态场景（孙进程继承写端不退）返回 false，调用方丢弃半截数据返回 nil。
+    nonisolated static func drainWithinGrace(_ group: DispatchGroup, grace: TimeInterval) -> Bool {
+        group.wait(timeout: .now() + grace) == .success
+    }
+
+    /// 退出后收尾判决 + 结果组装（runProcess 的尾段抽离，直测覆盖 grace 超时→nil
+    /// 与正常组装两臂）。`drain` 注入：返回是否在 grace 内排空。
+    nonisolated static func collectDrainedResult(
+        grace: TimeInterval,
+        drain: (TimeInterval) -> Bool,
+        exitCode: Int32,
+        outAccumulator: LockedDataAccumulator,
+        errAccumulator: LockedDataAccumulator
+    ) -> (exitCode: Int32, stdout: String, stderr: String)? {
+        guard drain(grace) else { return nil }
+        return (
+            exitCode: exitCode,
+            stdout: String(data: outAccumulator.value, encoding: .utf8) ?? "",
+            stderr: String(data: errAccumulator.value, encoding: .utf8) ?? ""
+        )
+    }
+
     /// 进程执行：可读性边收边蓄（drain 输出可能超管道缓冲，exit 后再读会死锁
     /// 子进程），超时强杀返回 nil。
     nonisolated static func runProcess(
@@ -471,14 +499,15 @@ final class RemoteSpoolDrainer: ObservableObject {
         }
         // 退出后子进程写端关闭 → EOF 立即到达；grace 只为孙进程继承写端不退的
         // 病态场景兜底（超时语义与 ShellRunner 一致 = nil，不返回半截数据）。
-        guard drainGroup.wait(timeout: .now() + 1.0) == .success else {
-            return nil
-        }
-
-        return (
+        // 2026-12-31 第四十九轮：排空判决抽成 drainWithinGrace（可直测门控语义；
+        // Linux corelibs Process 自身会等孙进程退出才回 terminationHandler，
+        // 端到端造不出「已退出 + 管道仍被持写端」的组合，见 docs 说明）。
+        return Self.collectDrainedResult(
+            grace: drainGraceSeconds,
+            drain: { drainGroup.wait(timeout: .now() + $0) == .success },
             exitCode: process.terminationStatus,
-            stdout: String(data: outAccumulator.value, encoding: .utf8) ?? "",
-            stderr: String(data: errAccumulator.value, encoding: .utf8) ?? ""
+            outAccumulator: outAccumulator,
+            errAccumulator: errAccumulator
         )
     }
 }

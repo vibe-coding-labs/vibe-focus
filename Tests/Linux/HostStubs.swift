@@ -20,7 +20,12 @@ final class HookEventHandler {
 final class ClaudeHookServer: ObservableObject {
     static let shared = ClaudeHookServer()
     /// 最小占位：RemoteSpoolDrain 回灌调用点引用（Linux 不跑真实 hook 分发）。
+    /// DR3（2026-12-31）：记录每次调用的 headers（供 token 头断言），默认空表。
+    nonisolated(unsafe) static var lastHeaders: [String: String] = [:]
+    nonisolated(unsafe) static var recordedHeaders: [[String: String]] = []
     func handleHookRequest(body: Data, query: [String: String], headers: [String: String], peerAddress: String?) async -> (Int, Data) {
+        Self.lastHeaders = headers
+        Self.recordedHeaders.append(headers)
         return (200, Data())
     }
 }
