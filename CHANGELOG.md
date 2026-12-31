@@ -114,6 +114,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   13 checks). No whole-package build on Linux: 124 of 268 Swift files (18,429 of 52,516 lines)
   are portable; the rest depend on AppKit/SwiftUI/ApplicationServices/Carbon/GCDWebServer.
 
+- **Fifth-round Linux pure-logic closure (fifty-round audit, 2026-12-30 → 2027-01-01).**
+  The AppKit-free channel now compiles **101 real source files** (up from 89) and asserts
+  **853 checks** (`scripts/linux_pure_logic_tests.sh`, 853 passed / 0 failed) with
+  **99.72% line coverage** (7443 / 7464) and **93.39% function coverage** (1144 / 1225)
+  via `scripts/linux_pure_logic_coverage.sh`.
+  - Six portable sources added to the channel: `TerminalAutomationScript`,
+    `PaneEnumeration`, `SoundPreferencesModels`, `ProjectSoundResolver`, `TerminalGridStore`
+    and `SessionRestoreStore` (+171 assertions; minimal `HostStubs`/`PlatformShims` only).
+  - Residual reachable arms covered (+11 assertions in `t10ResidualCoverageArms`):
+    `SessionActivityTracker` cold-start restore/prune/background persist, `YabaiClient`
+    candidate/cache/`findViaBashWhich` hits and `Process.run` catch arms, `FloatSettle`
+    default sleep closures, `AXSelfHeal.spawnRelaunchWatcher` catch, and the `PerfMonitor`
+    periodic snapshot closure. The supporting test seams (`storeURLOverride`,
+    `isPersistableOverride`, `makeForTesting()`, `candidatesOverride`, `bashPathOverride`,
+    `resetPathCacheForTesting()`, `snapshotPathOverride`, `scheduleSnapshotForTesting`)
+    default to production behavior (nil / 300 s / original literals).
+  - The remaining **21 uncovered lines across 9 files** are all C5 defensive/exhaustive
+    arms and are annotated next to the source (`// C5 不可达豁免（…第五十轮）`) and in
+    `docs/coverage-exemption-ledger.md`; comment lines are themselves counted by llvm-cov,
+    so the annotation is single-line (`// C5 …`) or trailing on the executable line.
+  - Tooling regression: Linux CLI harness 27 checks, CLI API E2E + MCP 13 checks,
+    `scripts/test_*.py` 30 tests OK, Runner 389 domains / 429 call sites registered,
+    `ArchitectureConformanceTests` 17 checks (R1–R14).
+
 ### Changed
 
 - Bubble, history-panel and Markdown-preview colors, fonts and corner radii
@@ -146,6 +170,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   controller key arms).
 
 ### Fixed
+
+- **Empty/whitespace `cwd` no longer leaks the process working directory into the
+  notification title (`0c140b7`).** `HookEventHandler+Notification.makeNotificationContent`
+  passed `cwd` straight to `URL(fileURLWithPath:).lastPathComponent`; for `""` that resolves
+  to the current working directory (on Linux the check reported `"vibe-focus"`), so the title
+  read "Claude 等待输入 · vibe-focus". `cwd` is now trimmed first and treated as absent when
+  empty. Regression: Linux `t6NotificationTests` (6 assertions covering the three content
+  variants plus the notification switch/delivery-failure arms).
+
+- **`RemoteSpoolDrainer.runProcess` no longer truncates large output on Linux (`5122f06`).**
+  The readability-handler path intermittently stopped after three 8 KB chunks (70 KB output
+  over 12 consecutive runs captured `count=24576`), returning half the payload. Pipe reads now
+  run on a concurrent `readDataToEndOfFile` queue into a locked accumulator with a
+  `DispatchGroup` 1 s EOF fallback (same pattern as `ShellRunner`). Regression: Linux large
+  output (70 KB + 12 consecutive runs) and Runner `R48-T2b` (2 assertions: full 70 KB and
+  4 consecutive runs).
 
 - **Bold and italic text in the Markdown preview no longer go silently flat.**
   The 2026-12 theme refactor made the body font a weighted system font

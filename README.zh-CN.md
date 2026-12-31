@@ -323,7 +323,7 @@ swift run VibeFocusTestRunner
 # 脚本/工具单测（Python，无需 Swift 工具链）
 python3 -m unittest discover -s scripts -p 'test_*.py'
 
-# Linux 纯逻辑通道（82 个纯逻辑源文件，任意装了 Swift 的 Linux 主机可跑）
+# Linux 纯逻辑通道（101 个纯逻辑源文件，任意装了 Swift 的 Linux 主机可跑）
 bash scripts/linux_pure_logic_tests.sh
 bash scripts/linux_pure_logic_coverage.sh
 
@@ -332,8 +332,8 @@ bash scripts/coverage_test_runner.sh
 python3 scripts/coverage_report.py coverage.lcov --root .
 ```
 
-测试分层：`Tests/Runner/` 是主断言基线（`VibeFocusTestRunner`，已登记 388 个域），
-`Tests/Standalone/` 是契约/架构守护测试（`ArchitectureConformanceTests` R1–R13、bundle id、
+测试分层：`Tests/Runner/` 是主断言基线（`VibeFocusTestRunner`，已登记 389 个域），
+`Tests/Standalone/` 是契约/架构守护测试（`ArchitectureConformanceTests` R1–R14、bundle id、
 网站版本），`Tests/Linux/` 是无 AppKit 的纯逻辑通道，`scripts/test_*.py` 守工具脚本，
 `Tests/XCTest/` 是 Swift Testing 套件（仅完整 Xcode 可用）。
 

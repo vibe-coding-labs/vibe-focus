@@ -1,7 +1,8 @@
-# 发布前审计：单元测试覆盖率与整体架构（2026-12-28，第四十六轮 T1）
+# 发布前审计：单元测试覆盖率与整体架构（2026-12-28，第四十六轮 T1；末次水位刷新：2027-01-01 第五十轮 T4）
 
 > 目标：面向外部发布前的代码质量盘点——先量化覆盖率与架构现状，再按审计清单做重构与补齐。
 > 本报告所有数字均可在仓库根目录用给定命令复核；后续 T2/T3/T4 的改动会同步刷新本节。
+> 历史轮次各节保留当时的数字作为里程碑记录；**当前水位以 §1 / §2 与 §12（第五十轮）为准**。
 
 ## 1. 当前覆盖率水位
 
@@ -33,25 +34,30 @@ python3 scripts/missed_lines.py /path/to/coverage.lcov --root . --json /tmp/miss
 
 ### 1.2 Linux 纯逻辑通道口径（本机快速反馈层）
 
-- 清单 `Tests/Linux/pure_logic_files.txt` **81 个源文件**（全仓 252 个 Sources Swift 文件）。
-- `bash scripts/linux_pure_logic_coverage.sh`：行 **6137 / 6178 = 99.34%**，
-  函数 **933 / 1008 = 92.56%**，0 个 0% 文件，未覆盖 41 行（台账第四十四轮 T3 节逐行归因）。
-- `bash scripts/linux_pure_logic_tests.sh`：**560 checks 全过**。
+- 清单 `Tests/Linux/pure_logic_files.txt` **101 个源文件**（全仓 268 个 Sources Swift 文件）。
+- `bash scripts/linux_pure_logic_coverage.sh`：行 **7443 / 7464 = 99.72%**，
+  函数 **1144 / 1225 = 93.39%**，0 个 0% 文件，未覆盖 **21 行 / 9 文件**（全部为 C5 防御兜底/穷举臂，见 §12.3 与 `docs/coverage-exemption-ledger.md` 第五十轮）。
+- `bash scripts/linux_pure_logic_tests.sh`：**853 checks 全过**。
+- CLI 端到端通道：`bash scripts/linux_cli_harness_tests.sh` **27 checks 全过**；
+  `bash scripts/linux_cli_api_e2e_tests.sh` **13 checks 全过**。
 
 ```bash
 bash scripts/linux_pure_logic_tests.sh
 bash scripts/linux_pure_logic_coverage.sh
 python3 scripts/coverage_report.py .build-linux-pure/coverage.lcov --root . --top 20
+python3 scripts/missed_lines.py .build-linux-pure/coverage.lcov --root . --lines
+bash scripts/linux_cli_harness_tests.sh
+bash scripts/linux_cli_api_e2e_tests.sh
 ```
 
 ## 2. 单元测试体系盘点
 
 | 层 | 位置 | 规模 | 运行方式 | 本机 Linux 可用 |
 |---|---|---|---|---|
-| Runner 主断言基线 | `Tests/Runner/`（245 个域文件 + main.swift 838 行） | 388 域 / 428 调用点 / ~6700 `check(` 调用 | macOS `swift run VibeFocusTestRunner`；CI `coverage-verify.yml` | ❌（需 macOS 工具链，语法/登记用 `swiftc -parse` + `check_runner_registration.py`） |
-| Standalone 脚本测试 | `Tests/Standalone/`（9 文件） | ArchitectureConformance 11 checks 可 Linux 编跑；其余多数可编（RestoreGuard 依赖 CoreGraphics 仅 macOS） | `bash Tests/run_all_tests.sh` | 部分 ✅ |
-| Linux 纯逻辑直测 | `Tests/Linux/`（PureLogicTests.swift 560 checks） | 81 源文件 + 平台垫片/HostStubs | `bash scripts/linux_pure_logic_tests.sh` | ✅ |
-| Python 工具测试 | `scripts/test_*.py`（26 tests） | 覆盖率解析/脚本行为/注册检查 | `python3 -m unittest discover -s scripts -p 'test_*.py'` | ✅ |
+| Runner 主断言基线 | `Tests/Runner/`（245 个域文件 + main.swift 839 行） | 389 域 / 429 调用点 / 6746 `check(` 调用 | macOS `swift run VibeFocusTestRunner`；CI `coverage-verify.yml` | ❌（需 macOS 工具链，语法/登记用 `swiftc -parse` + `check_runner_registration.py`） |
+| Standalone 脚本测试 | `Tests/Standalone/`（9 文件） | ArchitectureConformance 17 checks（R1–R14，本机 Linux 可编跑）；其余多数可编（RestoreGuard 依赖 CoreGraphics 仅 macOS） | `bash Tests/run_all_tests.sh` | 部分 ✅ |
+| Linux 纯逻辑直测 | `Tests/Linux/`（PureLogicTests.swift 853 checks） | 101 源文件 + 平台垫片/HostStubs；另有 CLI harness 27 checks + API E2E 13 checks | `bash scripts/linux_pure_logic_tests.sh` | ✅ |
+| Python 工具测试 | `scripts/test_*.py`（30 tests） | 覆盖率解析/脚本行为/注册检查 | `python3 -m unittest discover -s scripts -p 'test_*.py'` | ✅ |
 | Swift Testing / XCTest 套件 | `Tests/XCTest/`（72 文件，均 `import Testing`） | 依赖 Xcode Testing 运行时 | `swift test`（完整 Xcode） | ❌（CLT 无运行时，现状保留） |
 
 复核命令：
@@ -366,7 +372,7 @@ ServiceManagement/QuartzCore/UniformTypeIdentifiers/Combine/GCDWebServer/CoreFou
 | CLI help / skill（Claude+Codex）/ mcp / bubble theme·style list | `.build-linux-pure/linux_cli_harness`（102 真身源文件） | `scripts/linux_cli_harness_tests.sh` **27/27** |
 | CLI 转发 App 命令 API（settings get/set、bubble theme/style set、401→4、不可达→3） | 同上 + 本地 127.0.0.1 模拟服务器 | `scripts/linux_cli_api_e2e_tests.sh` A1–A8 全过 |
 | MCP stdio 桥（真实 `MCPProtocol` 源，initialize/tools/list/tools/call 真打 curl） | `.build-linux-pure/linux_mcp_harness` | 同上 B1–B5 全过 |
-| 纯逻辑内核（81→89+ 源文件） | `.build-linux-pure/linux_pure_logic_tests` | **595 checks** |
+| 纯逻辑内核（81→89+ 源文件；第五十轮后 101 源文件） | `.build-linux-pure/linux_pure_logic_tests` | **853 checks**（本节为第四十八轮快照，当前水位见 §1.2 / §12） |
 
 ### 11.4 不能在 Linux 运行的部分（根因与边界）
 
@@ -382,7 +388,7 @@ bash scripts/linux_cli_harness.sh --build-only   # CLI
 bash scripts/linux_cli_harness.sh --mcp          # MCP stdio 桥
 bash scripts/linux_cli_harness_tests.sh          # CLI E2E 27 断言
 bash scripts/linux_cli_api_e2e_tests.sh          # CLI 转发 + MCP E2E 13 断言
-bash scripts/linux_pure_logic_tests.sh           # 595 纯逻辑断言
+bash scripts/linux_pure_logic_tests.sh           # 853 纯逻辑断言（第四十八轮快照为 595，当前水位见 §12）
 ```
 
 
@@ -397,3 +403,75 @@ bash scripts/linux_pure_logic_tests.sh           # 595 纯逻辑断言
 - 实测结果：`linux_cli_api_e2e_tests: 13 checks, 13 passed, 0 failed`。
 - 结论：Linux 下 **CLI 转发与 MCP stdio 这两条外部能力通道可完整运行**（真 curl + 真 MCPProtocol），
   完整 App（AppKit UI/AX/yabai/GCDWebServer）仍需 macOS。
+
+
+## 12. 第五十轮（2026-12-30 ~ 2027-01-01）：T1–T4 Linux 纯逻辑残量收口与水位刷新
+
+> 目标链条：T1 RemoteSpoolDrainer 剩余臂 + 2 处真缺陷修复 → T2 可移植源文件扩容 6 个 →
+> T3 剩余可达臂补齐 + C5 豁免归因 → T4 刷新文档与 CHANGELOG 水位。所有数字用本节命令实测。
+
+### 12.1 T1：RemoteSpoolDrainer 剩余臂补齐与 2 处真缺陷修复
+
+- 缺陷 1（`0c140b7`）：`HookEventHandler+Notification.makeNotificationContent` 收到空/空白
+  `cwd` 时，`URL(fileURLWithPath: "").lastPathComponent` 取到进程当前目录名（Linux 实测
+  `"vibe-focus"`），标题误变「Claude 等待输入 · vibe-focus」；改为先 trim，空串按未提供 cwd
+  处理。回归：Linux `t6NotificationTests` 6 断言（内容构造三态 + 通知开关/投递失败三臂）。
+- 缺陷 2（`5122f06`）：`RemoteSpoolDrainer.runProcess` 用 `readabilityHandler` 攒管道块，Linux
+  corelibs 下 70KB 输出 12 连跑实测偶发 `count=24576`（3×8KB 块后 handler 不再回调）导致
+  截断；改为 ShellRunner 同款并发 `readDataToEndOfFile` 读线程 + `DispatchGroup` 1s EOF 兜底。
+  回归：Linux 大输出 70KB + 12 连跑无截断；Runner `R48-T2b` 2 断言。
+- 覆盖臂（`503cf33`）：`applyPreferences` timer 创建/幂等/invalidate、轮询 2s 触发、`drainNow`、
+  `replayDeferred`/`finishDrain` 透传 `X-VibeFocus-Token` 头、`startDrain` result nil → 二次
+  `muxResetArguments(-O exit)`、`runProcess` 退出后管道 grace 判决（抽 `collectDrainedResult`
+  直测）。新增观测缝 `isPolling` / `drainWithinGrace`。断言 652 → 671（+19），
+  `RemoteSpoolDrain.swift` 未覆盖行 31 → 0。
+
+### 12.2 T2：Linux 可移植源文件扩容 6 个（`c69106f`）
+
+- 新纳入清单（89 → 95 → 后经 7 个已入清单文件累计 101）：
+  `TerminalAutomationScript.swift`、`PaneEnumeration.swift`、`SoundPreferencesModels.swift`、
+  `ProjectSoundResolver.swift`、`TerminalGridStore.swift`、`SessionRestoreStore.swift`；
+  仅补最小桩（`HostStubs.swift` +30 行、`PlatformShims.swift` +18 行）。
+- 断言 671 → 842（+171），全部纯逻辑直测。
+
+### 12.3 T3：剩余未覆盖臂收口（`4cd5c73` + `c3cd305`）
+
+- 可达臂 +11 断言（842 → 853，`t10ResidualCoverageArms`）：
+  - `SessionActivityTracker` 冷启动回灌 + prune + persistAsync 后台写回（注入缝
+    `storeURLOverride` / `isPersistableOverride` / `makeForTesting()`）；
+  - `YabaiClient` 候选命中+缓存 / `findViaBashWhich` 命中 / 两处 `Process.run` 抛错 catch
+    （注入缝 `candidatesOverride` / `bashPathOverride` / `resetPathCacheForTesting()`）；
+  - `FloatSettle` 默认 sleep/pollSleep 闭包；`AXSelfHeal.spawnRelaunchWatcher` catch
+    （`bashPathOverride`）；`PerfMonitor` 周期快照闭包体（`snapshotInterval` 改 var 默认 300s /
+    `snapshotPathOverride` / `scheduleSnapshotForTesting(interval:)`）。
+  - 所有注入缝生产默认零变更（override 恒 nil / 路径字面量原样），仅测试用。
+- 剩余 **21 行 / 9 文件** 全部为 C5 防御兜底/穷举臂（源码旁 `// C5 不可达豁免（…第五十轮）`
+  注释 + 台账归因）：
+  `HookHooksJSONGenerator` 69,70,84,100；`HookHelperFiles` 47,48,86；
+  `CrashContextRecorder+IO` 117,118,204；`MCPRegistration` 208,234；
+  `CodexHookInstaller` 186,225；`HookInstaller` 148,218；
+  `SessionRestoreStore` 97,98；`TerminalGridStore` 143,144；`FrameWriteExecutor` 211。
+- T4 复核时发现 C5 注释写法两处会扰动口径：16 处注释曾误写成 `// // …`，且注释独占行会被
+  llvm-cov 计入可执行行（`FrameWriteExecutor` 的 `.writeFailed` 臂注释把 211 拆成 2 行导致
+  多算 1 行未覆盖）。已统一为单 `//` 并把 `FrameWriteExecutor` 的注释放到 `convergedRounds = attempt`
+  行尾，未覆盖行回到 21 行、口径可复现。
+
+### 12.4 第五十轮实测水位（2026-12-30 ~ 2027-01-01）
+
+| 指标 | 实测值 | 复核命令 |
+|---|---|---|
+| Linux 纯逻辑清单 | 101 源文件 | `grep -v '^#' Tests/Linux/pure_logic_files.txt \| grep -c .` |
+| 行覆盖 | **7443 / 7464 = 99.72%** | `bash scripts/linux_pure_logic_coverage.sh` |
+| 函数覆盖 | **1144 / 1225 = 93.39%** | 同上 `coverage_report.py` |
+| 未覆盖行 | 9 文件 21 行（全 C5） | `python3 scripts/missed_lines.py .build-linux-pure/coverage.lcov --root . --lines` |
+| Linux 纯逻辑断言 | **853 checks**（853 passed, 0 failed） | `bash scripts/linux_pure_logic_tests.sh` |
+| CLI harness | **27 checks** 全过 | `bash scripts/linux_cli_harness_tests.sh` |
+| CLI API E2E + MCP | **13 checks** 全过 | `bash scripts/linux_cli_api_e2e_tests.sh` |
+| Python 工具单测 | **30 tests** OK | `python3 -m unittest discover -s scripts -p 'test_*.py'` |
+| Runner 登记 | **389 domains / 429 call sites** | `python3 scripts/check_runner_registration.py --root .` |
+| 架构守护 | **17 checks**（R1–R14） | `swift Tests/Standalone/ArchitectureConformanceTests.swift`（Linux 实测 17/17） |
+| Sources 规模 | 268 文件 / 52599 行；>300 行 41 个 | `find Sources -name '*.swift' \| wc -l`；`find Sources -name '*.swift' -exec cat {} + \| wc -l` |
+
+macOS CI 全量口径（§1.1，run `52129922495`：行 91.88% / 函数 83.02%）本轮未重新采集
+（需 macOS runner，`coverage-verify.yml`），保留为最近可用基线；Linux 纯逻辑通道本轮新增的
+6 个真身源文件与注入缝生产默认零变更，不影响既有 CI 全量语句归属。

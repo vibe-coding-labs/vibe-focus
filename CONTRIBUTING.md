@@ -34,7 +34,7 @@ bash scripts/linux_pure_logic_tests.sh
 
 > `swift test` only works in a full Xcode install (the XCTest / Swift Testing runtime is
 > not shipped with Command Line Tools); the project's primary assertion baseline is
-> `swift run VibeFocusTestRunner` (Tests/Runner, 388 domains / 428 call sites).
+> `swift run VibeFocusTestRunner` (Tests/Runner, 389 domains / 429 call sites).
 
 ### Install to ~/Applications
 
@@ -93,7 +93,7 @@ docs: update documentation
 - All changes must pass the full test baseline:
   - `swift build` with zero warnings
   - `bash Tests/run_all_tests.sh` (Standalone + Python tool tests + Runner registration check)
-  - `swift run VibeFocusTestRunner` (primary assertions; 388 domains registered in `Tests/Runner/main.swift`)
+  - `swift run VibeFocusTestRunner` (primary assertions; 389 domains registered in `Tests/Runner/main.swift`)
   - `bash scripts/linux_pure_logic_tests.sh` for the pure-logic subset (also covers Linux CI hosts)
 - New features should include corresponding tests in `Tests/Runner/RunnerXxxTests.swift`
   (and register the domain in `Tests/Runner/main.swift`) and, for pure logic, in the Linux channel
