@@ -17,6 +17,7 @@ BEHAVIOR = ROOT / "scripts" / "linux_cli_harness_tests.sh"
 API_E2E = ROOT / "scripts" / "linux_cli_api_e2e_tests.sh"
 MCP_MIRROR = ROOT / "Tests" / "Linux" / "McpBridgeHarnessMain.swift"
 STUB_FILES = [
+    ROOT / "Tests" / "Linux" / "AppKitStubs.swift",
     ROOT / "Tests" / "Linux" / "CliStubs.swift",
     ROOT / "Tests" / "Linux" / "CliMain.swift",
     ROOT / "Tests" / "Linux" / "shims" / "ApplicationServicesShim.swift",

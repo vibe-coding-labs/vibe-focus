@@ -83,7 +83,8 @@ done
 echo "==> 编译 Linux CLI harness（${#SOURCES[@]} 个真身源文件 + 桩）"
 if ! "$SWIFTC" -parse-as-library -D VIBEFOCUS_CLI_HARNESS -I "$SHIMS_DIR" -o "$BIN" \
     "${SOURCES[@]}" \
-    Tests/Linux/PlatformShims.swift Tests/Linux/HostStubs.swift Tests/Linux/CliStubs.swift Tests/Linux/LogStub.swift \
+    Tests/Linux/PlatformShims.swift Tests/Linux/AppKitStubs.swift Tests/Linux/HostStubs.swift \
+    Tests/Linux/CliStubs.swift Tests/Linux/LogStub.swift \
     Tests/Linux/CliMain.swift 2>"$OUT_DIR/cli-harness-build.log"; then
   echo "linux_cli_harness: 编译失败" >&2
   grep -E "error:" "$OUT_DIR/cli-harness-build.log" | head -20 >&2 || cat "$OUT_DIR/cli-harness-build.log" >&2
@@ -96,7 +97,8 @@ if [ "${1:-}" = "--mcp" ]; then
   echo "==> 编译 Linux MCP stdio 桥（真实 MCPProtocol + MCPBridge 同构壳）"
   if ! "$SWIFTC" -parse-as-library -D VIBEFOCUS_CLI_HARNESS -I "$SHIMS_DIR" -o "$MCP_BIN" \
       "${SOURCES[@]}" \
-      Tests/Linux/PlatformShims.swift Tests/Linux/HostStubs.swift Tests/Linux/CliStubs.swift Tests/Linux/LogStub.swift \
+      Tests/Linux/PlatformShims.swift Tests/Linux/AppKitStubs.swift Tests/Linux/HostStubs.swift \
+    Tests/Linux/CliStubs.swift Tests/Linux/LogStub.swift \
       Tests/Linux/McpBridgeHarnessMain.swift 2>"$OUT_DIR/mcp-harness-build.log"; then
     echo "linux_cli_harness: MCP 桥编译失败" >&2
     grep -E "error:" "$OUT_DIR/mcp-harness-build.log" | head -20 >&2 || cat "$OUT_DIR/mcp-harness-build.log" >&2

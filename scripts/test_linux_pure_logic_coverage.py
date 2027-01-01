@@ -25,6 +25,7 @@ SCRIPT = ROOT / "scripts" / "linux_pure_logic_coverage.sh"
 LIST_FILE = ROOT / "Tests" / "Linux" / "pure_logic_files.txt"
 STUB_FILES = [
     ROOT / "Tests" / "Linux" / "PlatformShims.swift",
+    ROOT / "Tests" / "Linux" / "AppKitStubs.swift",
     ROOT / "Tests" / "Linux" / "HostStubs.swift",
     ROOT / "Tests" / "Linux" / "shims" / "CoreGraphicsShim.swift",
     ROOT / "Tests" / "Linux" / "shims" / "DarwinShim.swift",

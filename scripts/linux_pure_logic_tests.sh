@@ -60,7 +60,7 @@ OUT_DIR=".build-linux-pure"
 SHIMS_DIR="$OUT_DIR/shims"
 mkdir -p "$OUT_DIR" "$SHIMS_DIR"
 BIN="$OUT_DIR/linux_pure_logic_tests"
-SHIM_SOURCES=(Tests/Linux/PlatformShims.swift Tests/Linux/HostStubs.swift)
+SHIM_SOURCES=(Tests/Linux/PlatformShims.swift Tests/Linux/AppKitStubs.swift Tests/Linux/HostStubs.swift)
 SHIM_FLAGS=(-I "$SHIMS_DIR")
 
 # 模块垫片：CoreGraphics / Darwin / AppKit 仅在 Linux 缺系统模块时提供最小桩。

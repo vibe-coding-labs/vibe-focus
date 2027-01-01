@@ -1,5 +1,8 @@
-import AppKit
 import Foundation
+import CoreGraphics
+#if canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - 用户主题文件解析/重载/生效主题/示例模板（从 InputBubbleThemeCatalog.swift 机械拆出，第四十八轮 T3）
 // decodeDocuments/indented 由 private 改 internal 供 extension 跨文件使用；行为逐字不变。
@@ -136,14 +139,17 @@ extension InputBubbleThemeCatalog {
         return builtinsByID["cream"]!
     }
 
+    #if canImport(AppKit)
     /// 解析外观（视图层调用）：强制外观优先，否则跟随传入 appearance。
+    /// 薄映射：系统亮暗判定后委托纯值入口 `isDark(systemIsDark:override:)`。
     static func isDark(
         appearance: NSAppearance,
         override: ThemeAppearanceOverride = InputBubblePreferences.appearanceOverride
     ) -> Bool {
-        if let forced = override.forcedDark() { return forced }
-        return appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let systemIsDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return isDark(systemIsDark: systemIsDark, override: override)
     }
+    #endif
 
     // MARK: 设置页/Agent 用的 JSON 模板
 

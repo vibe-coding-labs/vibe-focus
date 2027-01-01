@@ -1,5 +1,5 @@
-import AppKit
 import Foundation
+import CoreGraphics
 
 // MARK: - 主题文档模型与解析器（从 InputBubbleTheme.swift 机械拆出，第四十八轮 T3，零行为变更）
 // ThemeAppearanceOverride 归外观策略；BubbleThemeDocument/ThemeColorDocument/ThemeFontDocument

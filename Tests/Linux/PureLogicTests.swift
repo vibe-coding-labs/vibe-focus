@@ -101,6 +101,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t8RemoteSpoolDrainArms()
     t9LinuxPortableExpansion()
     t10ResidualCoverageArms()
+    t11BubbleThemeStyleTests()
     return LinuxCheck.summary()
 }
 
@@ -5984,5 +5985,1222 @@ func t10ResidualCoverageArms() {
             let catchBash = YabaiClient.findViaBashWhich()
             check("t10: YabaiClient findViaBashWhich 不存在 bash 可执行 → catch nil", catchBash == nil)
         }
+    }
+}
+
+// MARK: - 第四十九轮 T1：主题/样式纯逻辑层 Linux 直测（InputBubbleTheme* / InputBubbleStyle*）
+
+func t11BubbleThemeStyleTests() {
+    // A. ThemeHexColor 解析矩阵 / 值语义 / 薄映射 nsColor
+    do {
+        let c1 = ThemeHexColor.parse("#E64A33")
+        check("t11: hex parse #RRGGBB 分量",
+              c1 == ThemeHexColor(red: 0xE6, green: 0x4A, blue: 0x33, alpha: 255))
+        check("t11: hex parse 无 # 等价", ThemeHexColor.parse("E64A33") == c1)
+        check("t11: hex parse 小写等价", ThemeHexColor.parse("#e64a33") == c1)
+        check("t11: hex parse 前后空白宽容", ThemeHexColor.parse("  #E64A33\n\t") == c1)
+        check("t11: hex parse #RGB 缩写每位重复",
+              ThemeHexColor.parse("#ABC") == ThemeHexColor(red: 0xAA, green: 0xBB, blue: 0xCC, alpha: 255))
+        check("t11: hex parse 无 # 的 #RGB 缩写",
+              ThemeHexColor.parse("abc") == ThemeHexColor(red: 0xAA, green: 0xBB, blue: 0xCC))
+        check("t11: hex parse #RRGGBBAA 带 alpha",
+              ThemeHexColor.parse("#E64A3380") == ThemeHexColor(red: 0xE6, green: 0x4A, blue: 0x33, alpha: 0x80))
+        check("t11: hex parse 8 位无 # alpha 00", ThemeHexColor.parse("E64A3300")?.alpha == 0)
+        check("t11: hex parse 拒绝前导 + 号", ThemeHexColor.parse("+FFFFF") == nil)
+        check("t11: hex parse 拒绝空串", ThemeHexColor.parse("") == nil)
+        check("t11: hex parse 拒绝仅 #", ThemeHexColor.parse("#") == nil)
+        check("t11: hex parse 拒绝长度 2", ThemeHexColor.parse("#12") == nil)
+        check("t11: hex parse 拒绝长度 4（#RGBA 不支持）", ThemeHexColor.parse("#1234") == nil)
+        check("t11: hex parse 拒绝长度 5", ThemeHexColor.parse("#12345") == nil)
+        check("t11: hex parse 拒绝长度 7", ThemeHexColor.parse("#1234567") == nil)
+        check("t11: hex parse 拒绝长度 9", ThemeHexColor.parse("#123456789") == nil)
+        check("t11: hex parse 拒绝非十六进制字符", ThemeHexColor.parse("#GGGGGG") == nil)
+        check("t11: hex parse 拒绝内部空白", ThemeHexColor.parse("#12 345") == nil)
+        check("t11: hexString 大写补零",
+              ThemeHexColor(red: 0x0A, green: 0xBC, blue: 0xDE).hexString == "#0ABCDE")
+        let withAlpha = ThemeHexColor(red: 1, green: 2, blue: 3, alpha: 255).withAlpha(128)
+        check("t11: withAlpha 保留 RGB 替换 alpha",
+              withAlpha == ThemeHexColor(red: 1, green: 2, blue: 3, alpha: 128) && withAlpha.alpha == 128)
+        check("t11: ThemeHexLiterals.hex 解码 0xE64A33", ThemeHexLiterals.hex(0xE64A33) == c1)
+        let ns = c1!.nsColor
+        check("t11: nsColor srgb 分量 /255 映射",
+              ns.r == CGFloat(0xE6) / 255.0 && ns.g == CGFloat(0x4A) / 255.0
+              && ns.b == CGFloat(0x33) / 255.0 && ns.a == 1.0)
+        let nsAlpha = ThemeHexColor(red: 10, green: 20, blue: 30, alpha: 64).nsColor
+        check("t11: nsColor alpha 分量 /255",
+              nsAlpha.a == CGFloat(64) / 255.0 && nsAlpha.r == CGFloat(10) / 255.0)
+    }
+    // B. ThemeColorPair 两槽与 both
+    do {
+        let pair = ThemeColorPair(light: ThemeHexColor(red: 1, green: 2, blue: 3),
+                                  dark: ThemeHexColor(red: 4, green: 5, blue: 6, alpha: 128))
+        let l = pair.nsColor(forAppearance: false)
+        let d = pair.nsColor(forAppearance: true)
+        check("t11: colorPair 亮槽取 light", l.r == CGFloat(1) / 255.0 && l.a == 1.0)
+        check("t11: colorPair 暗槽取 dark", d.r == CGFloat(4) / 255.0 && d.a == CGFloat(128) / 255.0)
+        let both = ThemeColorPair.both(ThemeHexColor(red: 9, green: 8, blue: 7))
+        check("t11: colorPair.both 两槽同色", both.light == both.dark && both.dark.blue == 7)
+    }
+    // C. 字体角色 / 字重档 / ThemeFontSpec
+    do {
+        check("t11: fontRole 计 6 角色", ThemeFontRole.allCases.count == 6)
+        check("t11: fontRole 缺省字号表",
+              ThemeFontRole.body.defaultSize == 13 && ThemeFontRole.hint.defaultSize == 10
+              && ThemeFontRole.button.defaultSize == 11 && ThemeFontRole.title.defaultSize == 13
+              && ThemeFontRole.preview.defaultSize == 11.5 && ThemeFontRole.meta.defaultSize == 9.5)
+        check("t11: fontRole rawValue",
+              ThemeFontRole.body.rawValue == "body" && ThemeFontRole.meta.rawValue == "meta")
+        check("t11: systemWeight 五档边界（349/350/549/550/649/650/749/750）",
+              ThemeFontSpec.systemWeight(for: 349) == .regular
+              && ThemeFontSpec.systemWeight(for: 350) == .medium
+              && ThemeFontSpec.systemWeight(for: 549) == .medium
+              && ThemeFontSpec.systemWeight(for: 550) == .semibold
+              && ThemeFontSpec.systemWeight(for: 649) == .semibold
+              && ThemeFontSpec.systemWeight(for: 650) == .bold
+              && ThemeFontSpec.systemWeight(for: 749) == .bold
+              && ThemeFontSpec.systemWeight(for: 750) == .heavy)
+        check("t11: SystemWeight rawValue 3...7",
+              ThemeFontSpec.SystemWeight.regular.rawValue == 3
+              && ThemeFontSpec.SystemWeight.medium.rawValue == 4
+              && ThemeFontSpec.SystemWeight.semibold.rawValue == 5
+              && ThemeFontSpec.SystemWeight.bold.rawValue == 6
+              && ThemeFontSpec.SystemWeight.heavy.rawValue == 7)
+        check("t11: ThemeFontSpec.system 默认 weight 400",
+              ThemeFontSpec.system() == ThemeFontSpec(family: nil, size: nil, weight: 400))
+        check("t11: ThemeFontSpec.system(weight:) 保留空家族字号",
+              ThemeFontSpec.system(weight: 600) == ThemeFontSpec(family: nil, size: nil, weight: 600))
+        let docSpec = ThemeFontSpec(family: "Menlo", size: 12.5, weight: 500)
+        let rt = (try? JSONEncoder().encode(docSpec)).flatMap {
+            try? JSONDecoder().decode(ThemeFontSpec.self, from: $0)
+        }
+        check("t11: ThemeFontSpec Codable 往返", rt == docSpec)
+    }
+    // D. BubbleButtonStyle
+    do {
+        check("t11: buttonStyle 4 种与 label",
+              BubbleButtonStyle.allCases.count == 4
+              && BubbleButtonStyle.gradientPill.label == "渐变胶囊"
+              && BubbleButtonStyle.solidRounded.label == "实心圆角"
+              && BubbleButtonStyle.outline.label == "描边"
+              && BubbleButtonStyle.square.label == "方角")
+        check("t11: buttonStyle rawValue 映射",
+              BubbleButtonStyle(rawValue: "gradientPill") == .gradientPill
+              && BubbleButtonStyle(rawValue: "outline") == .outline
+              && BubbleButtonStyle(rawValue: "unknownStyle") == nil)
+        let bt = try? JSONDecoder().decode(BubbleButtonStyle.self, from: Data("\"square\"".utf8))
+        check("t11: buttonStyle 从 JSON 解码", bt == .square)
+    }
+    // E. JSON 文档宽容解码与编码
+    do {
+        let single = try? JSONDecoder().decode(
+            BubbleThemeDocument.self,
+            from: Data(##"{"id":"x","background":"#112233","font":"Menlo","buttonStyle":"outline"}"##.utf8))
+        check("t11: themeDoc 单色字符串两槽同色",
+              single?.background?.light == "#112233" && single?.background?.dark == "#112233")
+        check("t11: themeDoc font 字符串宽容为家族",
+              single?.font == ThemeFontDocument(family: "Menlo", size: nil, weight: nil))
+        check("t11: themeDoc 缺省字段 nil",
+              single?.parent == nil && single?.cornerRadius == nil && single?.name == nil)
+        let pairDoc = try? JSONDecoder().decode(
+            BubbleThemeDocument.self,
+            from: Data(##"{"id":"y","parent":"cream","background":{"light":"#FFFFFF","dark":"#000000"},"font":{"family":"Menlo","size":12.5,"weight":500},"cornerRadius":8,"backgroundAlpha":0.9}"##.utf8))
+        check("t11: themeDoc 对象两槽颜色",
+              pairDoc?.background?.light == "#FFFFFF" && pairDoc?.background?.dark == "#000000")
+        check("t11: themeDoc 字体对象与数值字段",
+              pairDoc?.font == ThemeFontDocument(family: "Menlo", size: 12.5, weight: 500)
+              && pairDoc?.cornerRadius == 8 && pairDoc?.backgroundAlpha == 0.9 && pairDoc?.parent == "cream")
+        let unknown = try? JSONDecoder().decode(
+            BubbleThemeDocument.self, from: Data(#"{"id":"z","notAThemeKey":123}"#.utf8))
+        check("t11: themeDoc 未知键忽略", unknown?.id == "z" && unknown?.parent == nil)
+        var round = BubbleThemeDocument()
+        round.id = "r"; round.name = "R"; round.summary = "S"; round.parent = "cream"
+        round.background = ThemeColorDocument(light: "#112233", dark: "#445566")
+        round.border = ThemeColorDocument(light: "#010101", dark: "#020202")
+        round.backgroundAlpha = 0.8
+        round.accent = ThemeColorDocument(light: "#334455", dark: nil)
+        round.accentPeach = ThemeColorDocument(light: "#667788", dark: nil)
+        round.text = ThemeColorDocument(light: "#111111", dark: nil)
+        round.dim = ThemeColorDocument(light: "#222222", dark: nil)
+        round.hint = ThemeColorDocument(light: "#333333", dark: nil)
+        round.codeBackground = ThemeColorDocument(light: "#444444", dark: nil)
+        round.draftBadge = ThemeColorDocument(light: "#555555", dark: nil)
+        round.rowFill = ThemeColorDocument(light: "#666666", dark: nil)
+        round.rowBorder = ThemeColorDocument(light: "#777777", dark: nil)
+        round.cornerRadius = 6
+        round.buttonStyle = "outline"
+        round.font = ThemeFontDocument(family: "Menlo", size: 12, weight: 500)
+        let rtTheme = (try? JSONEncoder().encode(round)).flatMap {
+            try? JSONDecoder().decode(BubbleThemeDocument.self, from: $0)
+        }
+        check("t11: themeDoc 全字段 Codable 往返", rtTheme == round)
+        let sameColor = (try? JSONEncoder().encode(ThemeColorDocument(light: "#abcdef", dark: "#abcdef")))
+            .flatMap { String(data: $0, encoding: .utf8) }
+        check("t11: colorDoc 同色编码为单字符串", sameColor == "\"#abcdef\"")
+        let diffColor = (try? JSONEncoder().encode(ThemeColorDocument(light: "#111111", dark: "#222222")))
+            .flatMap { String(data: $0, encoding: .utf8) }
+        check("t11: colorDoc 异色编码为对象",
+              diffColor?.contains("\"light\"") == true && diffColor?.contains("\"dark\"") == true)
+        let halfColor = try? JSONDecoder().decode(
+            ThemeColorDocument.self, from: Data(##"{"light":"#111111"}"##.utf8))
+        check("t11: colorDoc 缺暗槽 → dark nil", halfColor?.light == "#111111" && halfColor?.dark == nil)
+        var styleDoc = BubbleStyleDocument()
+        styleDoc.id = "s"; styleDoc.name = "S"; styleDoc.summary = "SS"; styleDoc.parent = "compact"
+        styleDoc.contentInsetX = 9; styleDoc.contentTopGap = 11; styleDoc.barHeight = 24
+        styleDoc.barInsetX = 7; styleDoc.controlGap = 6
+        styleDoc.showHint = false; styleDoc.showHistoryButton = true; styleDoc.showResizeGrip = false
+        styleDoc.textInsetX = 4; styleDoc.textInsetY = 5; styleDoc.lineFragmentPadding = 6
+        styleDoc.lineHeightMultiple = 1.3; styleDoc.borderWidth = 2; styleDoc.hasShadow = false
+        let rtStyle = (try? JSONEncoder().encode(styleDoc)).flatMap {
+            try? JSONDecoder().decode(BubbleStyleDocument.self, from: $0)
+        }
+        check("t11: styleDoc 全字段 Codable 往返", rtStyle == styleDoc)
+        let partialStyle = try? JSONDecoder().decode(
+            BubbleStyleDocument.self, from: Data(#"{"id":"p","showHint":false,"unknownKey":"ignored"}"#.utf8))
+        check("t11: styleDoc 缺键 nil / 未知键忽略",
+              partialStyle?.id == "p" && partialStyle?.showHint == false && partialStyle?.barHeight == nil)
+        let badStyleType = try? JSONDecoder().decode(
+            BubbleStyleDocument.self, from: Data(#"{"id":"bad","barHeight":"high"}"#.utf8))
+        check("t11: styleDoc 类型错误解码失败", badStyleType == nil)
+    }
+    // F. ThemeAppearanceOverride
+    do {
+        check("t11: appearanceOverride label 三种",
+              ThemeAppearanceOverride.system.label == "跟随系统"
+              && ThemeAppearanceOverride.light.label == "始终亮色"
+              && ThemeAppearanceOverride.dark.label == "始终暗色")
+        check("t11: appearanceOverride forcedDark 三态",
+              ThemeAppearanceOverride.system.forcedDark() == nil
+              && ThemeAppearanceOverride.light.forcedDark() == false
+              && ThemeAppearanceOverride.dark.forcedDark() == true)
+        check("t11: appearanceOverride CaseIterable 3 个", ThemeAppearanceOverride.allCases.count == 3)
+    }
+    // G. 文件路径（纯拼接）
+    do {
+        check("t11: themeFiles 路径拼接",
+              InputBubbleThemeFiles.directory(home: "/h") == "/h/.vibefocus"
+              && InputBubbleThemeFiles.themesPath(home: "/h") == "/h/.vibefocus/bubble-themes.json"
+              && InputBubbleThemeFiles.examplePath(home: "/h") == "/h/.vibefocus/bubble-themes.example.json")
+        check("t11: styleFiles 路径拼接",
+              InputBubbleStyleFiles.directory(home: "/h") == "/h/.vibefocus"
+              && InputBubbleStyleFiles.stylesPath(home: "/h") == "/h/.vibefocus/bubble-styles.json"
+              && InputBubbleStyleFiles.examplePath(home: "/h") == "/h/.vibefocus/bubble-styles.example.json")
+    }
+
+    // H. InputBubbleThemeResolver.merge：继承 / 覆盖 / 告警 / 夹取 / 字体回退
+    do {
+        let parent = InputBubbleThemeSpec(
+            id: "parentX", name: "P", summary: "父主题摘要", baseID: "parentX", isBuiltin: true,
+            background: ThemeColorPair(light: ThemeHexColor(red: 1, green: 2, blue: 3),
+                                       dark: ThemeHexColor(red: 4, green: 5, blue: 6)),
+            backgroundAlpha: 0.8,
+            border: ThemeColorPair.both(ThemeHexColor(red: 10, green: 10, blue: 10)),
+            accent: ThemeColorPair.both(ThemeHexColor(red: 20, green: 20, blue: 20)),
+            accentPeach: ThemeColorPair.both(ThemeHexColor(red: 30, green: 30, blue: 30)),
+            text: ThemeColorPair.both(ThemeHexColor(red: 40, green: 40, blue: 40)),
+            dim: ThemeColorPair.both(ThemeHexColor(red: 50, green: 50, blue: 50)),
+            hint: ThemeColorPair.both(ThemeHexColor(red: 60, green: 60, blue: 60)),
+            codeBackground: ThemeColorPair.both(ThemeHexColor(red: 70, green: 70, blue: 70)),
+            draftBadge: ThemeColorPair.both(ThemeHexColor(red: 80, green: 80, blue: 80)),
+            rowFill: ThemeColorPair.both(ThemeHexColor(red: 90, green: 90, blue: 90)),
+            rowBorder: ThemeColorPair.both(ThemeHexColor(red: 100, green: 100, blue: 100)),
+            cornerRadius: 12, buttonStyle: .outline,
+            font: ThemeFontSpec(family: "Menlo", size: 12, weight: 500)
+        )
+        // H1 空文档 = 全继承
+        var w0: [String] = []
+        let empty = InputBubbleThemeResolver.merge(
+            document: BubbleThemeDocument(), parent: parent, id: "u-empty", warnings: &w0)
+        check("t11: merge 空文档全继承且零告警",
+              w0.isEmpty && empty.id == "u-empty" && empty.name == "u-empty"
+              && empty.summary == "父主题摘要" && empty.baseID == "parentX" && !empty.isBuiltin
+              && empty.background == parent.background && empty.backgroundAlpha == 0.8
+              && empty.border == parent.border
+              && empty.accent == parent.accent && empty.accentPeach == parent.accentPeach
+              && empty.text == parent.text && empty.dim == parent.dim && empty.hint == parent.hint
+              && empty.codeBackground == parent.codeBackground && empty.draftBadge == parent.draftBadge
+              && empty.rowFill == parent.rowFill && empty.rowBorder == parent.rowBorder
+              && empty.cornerRadius == 12 && empty.buttonStyle == .outline && empty.font == parent.font)
+        // H2 名称空白 → id；姓名摘要覆盖
+        var w2: [String] = []
+        var docBlank = BubbleThemeDocument()
+        docBlank.name = "   "; docBlank.summary = "自定义摘要"
+        let blankName = InputBubbleThemeResolver.merge(
+            document: docBlank, parent: parent, id: "u-blank", warnings: &w2)
+        check("t11: merge 空白 name 回落 id、summary 覆盖",
+              blankName.name == "u-blank" && blankName.summary == "自定义摘要" && w2.isEmpty)
+        var docNamed = BubbleThemeDocument()
+        docNamed.name = "  我的主题  "
+        var w2b: [String] = []
+        let named = InputBubbleThemeResolver.merge(
+            document: docNamed, parent: parent, id: "u-named", warnings: &w2b)
+        check("t11: merge 非空 name 去首尾空白保留", named.name == "我的主题")
+        // H3 全字段覆盖
+        var doc = BubbleThemeDocument()
+        doc.id = "ignored"; doc.name = "N"; doc.summary = "S"
+        doc.background = ThemeColorDocument(light: "#112233", dark: "#445566")
+        doc.border = ThemeColorDocument(light: "#010203", dark: "#040506")
+        doc.accent = ThemeColorDocument(light: "#0A0B0C", dark: "#0D0E0F")
+        doc.accentPeach = ThemeColorDocument(light: "#A1A2A3", dark: "#A4A5A6")
+        doc.text = ThemeColorDocument(light: "#111111", dark: "#222222")
+        doc.dim = ThemeColorDocument(light: "#333333", dark: "#444444")
+        doc.hint = ThemeColorDocument(light: "#555555", dark: "#666666")
+        doc.codeBackground = ThemeColorDocument(light: "#777777", dark: "#888888")
+        doc.draftBadge = ThemeColorDocument(light: "#999999", dark: "#AAAAAA")
+        doc.rowFill = ThemeColorDocument(light: "#BBBBBB", dark: "#CCCCCC")
+        doc.rowBorder = ThemeColorDocument(light: "#DDDDDD", dark: "#EEEEEE")
+        doc.backgroundAlpha = 0.5
+        doc.cornerRadius = 5
+        doc.buttonStyle = "square"
+        doc.font = ThemeFontDocument(family: "SF Mono", size: 15, weight: 700)
+        var w3: [String] = []
+        let over = InputBubbleThemeResolver.merge(
+            document: doc, parent: parent, id: "u-over", warnings: &w3)
+        check("t11: merge 全字段覆盖零告警",
+              w3.isEmpty && over.name == "N" && over.summary == "S" && over.baseID == "parentX"
+              && over.background == ThemeColorPair(light: ThemeHexColor(red: 0x11, green: 0x22, blue: 0x33), dark: ThemeHexColor(red: 0x44, green: 0x55, blue: 0x66))
+              && over.border.light == ThemeHexColor(red: 1, green: 2, blue: 3)
+              && over.border.dark == ThemeHexColor(red: 4, green: 5, blue: 6)
+              && over.accent.light == ThemeHexColor(red: 0x0A, green: 0x0B, blue: 0x0C)
+              && over.accent.dark == ThemeHexColor(red: 0x0D, green: 0x0E, blue: 0x0F)
+              && over.accentPeach.light == ThemeHexColor(red: 0xA1, green: 0xA2, blue: 0xA3)
+              && over.accentPeach.dark == ThemeHexColor(red: 0xA4, green: 0xA5, blue: 0xA6)
+              && over.text.light == ThemeHexColor(red: 0x11, green: 0x11, blue: 0x11)
+              && over.text.dark == ThemeHexColor(red: 0x22, green: 0x22, blue: 0x22)
+              && over.dim.light == ThemeHexColor(red: 0x33, green: 0x33, blue: 0x33)
+              && over.dim.dark == ThemeHexColor(red: 0x44, green: 0x44, blue: 0x44)
+              && over.hint.light == ThemeHexColor(red: 0x55, green: 0x55, blue: 0x55)
+              && over.hint.dark == ThemeHexColor(red: 0x66, green: 0x66, blue: 0x66)
+              && over.codeBackground.light == ThemeHexColor(red: 0x77, green: 0x77, blue: 0x77)
+              && over.codeBackground.dark == ThemeHexColor(red: 0x88, green: 0x88, blue: 0x88)
+              && over.draftBadge.light == ThemeHexColor(red: 0x99, green: 0x99, blue: 0x99)
+              && over.draftBadge.dark == ThemeHexColor(red: 0xAA, green: 0xAA, blue: 0xAA)
+              && over.rowFill.light == ThemeHexColor(red: 0xBB, green: 0xBB, blue: 0xBB)
+              && over.rowFill.dark == ThemeHexColor(red: 0xCC, green: 0xCC, blue: 0xCC)
+              && over.rowBorder.light == ThemeHexColor(red: 0xDD, green: 0xDD, blue: 0xDD)
+              && over.rowBorder.dark == ThemeHexColor(red: 0xEE, green: 0xEE, blue: 0xEE)
+              && over.backgroundAlpha == 0.5 && over.cornerRadius == 5
+              && over.buttonStyle == .square
+              && over.font == ThemeFontSpec(family: "SF Mono", size: 15, weight: 700))
+        // H4 非法色：light/dark 分别告警并回落 parent 对应槽（另一槽合法照用）
+        var badColor = BubbleThemeDocument()
+        badColor.accent = ThemeColorDocument(light: "not-a-color", dark: "#12")
+        badColor.background = ThemeColorDocument(light: "#123456", dark: "zzz")
+        var w4: [String] = []
+        let bad = InputBubbleThemeResolver.merge(
+            document: badColor, parent: parent, id: "u-badcolor", warnings: &w4)
+        check("t11: merge 非法 accent 双槽回落父值",
+              bad.accent == parent.accent)
+        check("t11: merge 非法色告警文案 light/dark",
+              w4.contains("accent.light 色值非法（not-a-color），回落继承值")
+              && w4.contains("accent.dark 色值非法（#12），回落继承值")
+              && w4.contains("background.dark 色值非法（zzz），回落继承值")
+              && w4.count == 3)
+        check("t11: merge 合法槽在包含非法槽的颜色对中照用",
+              bad.background.light == ThemeHexColor(red: 0x12, green: 0x34, blue: 0x56)
+              && bad.background.dark == parent.background.dark)
+        // H5 alpha / cornerRadius 夹取告警
+        do {
+            var d = BubbleThemeDocument(); d.backgroundAlpha = 0.1
+            var w: [String] = []
+            let m = InputBubbleThemeResolver.merge(document: d, parent: parent, id: "u-a1", warnings: &w)
+            check("t11: merge backgroundAlpha 下越界夹 0.2 并告警",
+                  m.backgroundAlpha == 0.2 && w == ["backgroundAlpha 0.1 越界，夹到 0.2"])
+        }
+        do {
+            var d = BubbleThemeDocument(); d.backgroundAlpha = 1.5
+            var w: [String] = []
+            let m = InputBubbleThemeResolver.merge(document: d, parent: parent, id: "u-a2", warnings: &w)
+            check("t11: merge backgroundAlpha 上越界夹 1.0 并告警",
+                  m.backgroundAlpha == 1.0 && w == ["backgroundAlpha 1.5 越界，夹到 1.0"])
+        }
+        do {
+            var d = BubbleThemeDocument(); d.cornerRadius = -1
+            var w: [String] = []
+            let m = InputBubbleThemeResolver.merge(document: d, parent: parent, id: "u-r1", warnings: &w)
+            check("t11: merge cornerRadius 下越界夹 0 并告警",
+                  m.cornerRadius == 0 && w == ["cornerRadius -1.0 越界，夹到 0.0"])
+        }
+        do {
+            var d = BubbleThemeDocument(); d.cornerRadius = 40
+            var w: [String] = []
+            let m = InputBubbleThemeResolver.merge(document: d, parent: parent, id: "u-r2", warnings: &w)
+            check("t11: merge cornerRadius 上越界夹 30 并告警",
+                  m.cornerRadius == 30 && w == ["cornerRadius 40.0 越界，夹到 30.0"])
+        }
+        // H6 buttonStyle：合法覆盖 / 未知告警回落 parent
+        do {
+            var d = BubbleThemeDocument(); d.buttonStyle = "square"
+            var w: [String] = []
+            let m = InputBubbleThemeResolver.merge(document: d, parent: parent, id: "u-b1", warnings: &w)
+            check("t11: merge buttonStyle 合法覆盖零告警", m.buttonStyle == .square && w.isEmpty)
+        }
+        do {
+            var d = BubbleThemeDocument(); d.buttonStyle = "neon"
+            var w: [String] = []
+            let m = InputBubbleThemeResolver.merge(document: d, parent: parent, id: "u-b2", warnings: &w)
+            check("t11: merge buttonStyle 未知告警回落父值",
+                  m.buttonStyle == .outline && w == ["buttonStyle 未知（neon），回落继承值"])
+        }
+        // H7 字体：可用家族接受 / 不可用家族告警回落 parent 家族 / 仅 size / 仅 weight / 空字体对象继承
+        do {
+            var families = ["Menlo", "SF Mono"]
+            let original = InputBubbleThemeCatalog.injectedFontFamilies
+            InputBubbleThemeCatalog.injectedFontFamilies = Set(families)
+            defer { InputBubbleThemeCatalog.injectedFontFamilies = original }
+            check("t11: isAvailableFontFamily 注入名单命中/未命中",
+                  InputBubbleThemeCatalog.isAvailableFontFamily("Menlo")
+                  && InputBubbleThemeCatalog.isAvailableFontFamily("SF Mono")
+                  && !InputBubbleThemeCatalog.isAvailableFontFamily("Comic Sans MS"))
+            var dOK = BubbleThemeDocument()
+            dOK.font = ThemeFontDocument(family: "SF Mono", size: 14, weight: 600)
+            var wOK: [String] = []
+            let mOK = InputBubbleThemeResolver.merge(document: dOK, parent: parent, id: "u-f1", warnings: &wOK)
+            check("t11: merge 可用字体家族直接采纳零告警",
+                  mOK.font == ThemeFontSpec(family: "SF Mono", size: 14, weight: 600) && wOK.isEmpty)
+            var dBad = BubbleThemeDocument()
+            dBad.font = ThemeFontDocument(family: "Comic Sans MS", size: 12, weight: 500)
+            var wBad: [String] = []
+            let mBad = InputBubbleThemeResolver.merge(document: dBad, parent: parent, id: "u-f2", warnings: &wBad)
+            check("t11: merge 不可用字体家族告警并回落 parent 家族",
+                  mBad.font.family == "Menlo" && mBad.font.size == 12 && mBad.font.weight == 500
+                  && wBad == ["字体家族不可用（Comic Sans MS），回落系统字体"])
+            // parent 无家族（系统字体）时不可用家族回落 nil
+            var sysParent = parent
+            sysParent = InputBubbleThemeSpec(
+                id: "sys", name: "S", summary: "s", baseID: "sys", isBuiltin: true,
+                background: parent.background, backgroundAlpha: parent.backgroundAlpha,
+                border: parent.border, accent: parent.accent, accentPeach: parent.accentPeach,
+                text: parent.text, dim: parent.dim, hint: parent.hint,
+                codeBackground: parent.codeBackground, draftBadge: parent.draftBadge,
+                rowFill: parent.rowFill, rowBorder: parent.rowBorder,
+                cornerRadius: 8, buttonStyle: .outline,
+                font: .system(weight: 450))
+            var wBad2: [String] = []
+            let mBad2 = InputBubbleThemeResolver.merge(
+                document: dBad, parent: sysParent, id: "u-f3", warnings: &wBad2)
+            check("t11: merge 系统字体 parent 下不可用家族回落 nil 且字号字重照用",
+                  mBad2.font.family == nil && mBad2.font.size == 12 && mBad2.font.weight == 500
+                  && wBad2 == ["字体家族不可用（Comic Sans MS），回落系统字体"])
+            var dOnlySize = BubbleThemeDocument()
+            dOnlySize.font = ThemeFontDocument(family: nil, size: 20, weight: nil)
+            var wSize: [String] = []
+            let mSize = InputBubbleThemeResolver.merge(document: dOnlySize, parent: parent, id: "u-f4", warnings: &wSize)
+            check("t11: merge 字体仅给 size 保留 parent 家族与字重",
+                  mSize.font == ThemeFontSpec(family: "Menlo", size: 20, weight: 500) && wSize.isEmpty)
+            var dOnlyWeight = BubbleThemeDocument()
+            dOnlyWeight.font = ThemeFontDocument(family: nil, size: nil, weight: 700)
+            var wWeight: [String] = []
+            let mWeight = InputBubbleThemeResolver.merge(document: dOnlyWeight, parent: parent, id: "u-f5", warnings: &wWeight)
+            check("t11: merge 字体仅给 weight 保留 parent 家族与字号",
+                  mWeight.font == ThemeFontSpec(family: "Menlo", size: 12, weight: 700) && wWeight.isEmpty)
+            var dEmptyFont = BubbleThemeDocument()
+            dEmptyFont.font = ThemeFontDocument(family: nil, size: nil, weight: nil)
+            var wEmptyFont: [String] = []
+            let mEmptyFont = InputBubbleThemeResolver.merge(document: dEmptyFont, parent: parent, id: "u-f6", warnings: &wEmptyFont)
+            check("t11: merge 空字体对象 = 继承 parent 字体",
+                  mEmptyFont.font == parent.font && wEmptyFont.isEmpty)
+            // size 越界：下夹 8 / 上夹 32
+            var dSizeLow = BubbleThemeDocument()
+            dSizeLow.font = ThemeFontDocument(family: "Menlo", size: 2, weight: nil)
+            var wLow: [String] = []
+            let mLow = InputBubbleThemeResolver.merge(document: dSizeLow, parent: parent, id: "u-f7", warnings: &wLow)
+            check("t11: merge 字号下越界夹 8 并告警",
+                  mLow.font.size == 8 && wLow == ["字号 2.0 越界，夹到 8.0"])
+            var dSizeHigh = BubbleThemeDocument()
+            dSizeHigh.font = ThemeFontDocument(family: "Menlo", size: 99, weight: nil)
+            var wHigh: [String] = []
+            let mHigh = InputBubbleThemeResolver.merge(document: dSizeHigh, parent: parent, id: "u-f8", warnings: &wHigh)
+            check("t11: merge 字号上越界夹 32 并告警",
+                  mHigh.font.size == 32 && wHigh == ["字号 99.0 越界，夹到 32.0"])
+            // weight 越界：下夹 100 / 上夹 900；边界 100/900 不告警
+            var dWLow = BubbleThemeDocument()
+            dWLow.font = ThemeFontDocument(family: nil, size: nil, weight: 50)
+            var wWLow: [String] = []
+            let mWLow = InputBubbleThemeResolver.merge(document: dWLow, parent: parent, id: "u-f9", warnings: &wWLow)
+            check("t11: merge 字重下越界夹 100 并告警",
+                  mWLow.font.weight == 100 && wWLow == ["字重 50 越界，夹到 100"])
+            var dWHigh = BubbleThemeDocument()
+            dWHigh.font = ThemeFontDocument(family: nil, size: nil, weight: 1000)
+            var wWHigh: [String] = []
+            let mWHigh = InputBubbleThemeResolver.merge(document: dWHigh, parent: parent, id: "u-f10", warnings: &wWHigh)
+            check("t11: merge 字重上越界夹 900 并告警",
+                  mWHigh.font.weight == 900 && wWHigh == ["字重 1000 越界，夹到 900"])
+            var dBoundary = BubbleThemeDocument()
+            dBoundary.font = ThemeFontDocument(family: nil, size: 8, weight: 900)
+            var wBoundary: [String] = []
+            let mBoundary = InputBubbleThemeResolver.merge(document: dBoundary, parent: parent, id: "u-f11", warnings: &wBoundary)
+            check("t11: merge 字号/字重边界值不告警",
+                  mBoundary.font.size == 8 && mBoundary.font.weight == 900 && wBoundary.isEmpty)
+        }
+    }
+
+    // I. 字体纯值解析 / AppKit 薄映射 / isDark 三态
+    do {
+        let original = InputBubbleThemeCatalog.injectedFontFamilies
+        InputBubbleThemeCatalog.injectedFontFamilies = ["Menlo"]
+        defer { InputBubbleThemeCatalog.injectedFontFamilies = original }
+        let cream = InputBubbleThemeSpec(
+            id: "t", name: "T", summary: "s", baseID: "t", isBuiltin: true,
+            background: ThemeColorPair.both(ThemeHexColor(red: 255, green: 255, blue: 255)),
+            backgroundAlpha: 0.97, border: ThemeColorPair.both(ThemeHexColor(red: 0, green: 0, blue: 0)),
+            accent: ThemeColorPair.both(ThemeHexColor(red: 0, green: 0, blue: 0)),
+            accentPeach: ThemeColorPair.both(ThemeHexColor(red: 0, green: 0, blue: 0)),
+            text: ThemeColorPair.both(ThemeHexColor(red: 0, green: 0, blue: 0)),
+            dim: ThemeColorPair.both(ThemeHexColor(red: 0, green: 0, blue: 0)),
+            hint: ThemeColorPair.both(ThemeHexColor(red: 0, green: 0, blue: 0)),
+            codeBackground: ThemeColorPair.both(ThemeHexColor(red: 0, green: 0, blue: 0)),
+            draftBadge: ThemeColorPair.both(ThemeHexColor(red: 0, green: 0, blue: 0)),
+            rowFill: ThemeColorPair.both(ThemeHexColor(red: 0, green: 0, blue: 0)),
+            rowBorder: ThemeColorPair.both(ThemeHexColor(red: 0, green: 0, blue: 0)),
+            cornerRadius: 10, buttonStyle: .gradientPill,
+            font: ThemeFontSpec(family: "Menlo", size: 12, weight: 600)
+        )
+        let rf = cream.resolvedFont(role: .body)
+        check("t11: resolvedFont 可用家族保留 + 显式字号字重",
+              rf.family == "Menlo" && rf.size == 12 && rf.weight == .semibold)
+        var unknownFamily = cream
+        unknownFamily = InputBubbleThemeSpec(
+            id: "u", name: "U", summary: "s", baseID: "u", isBuiltin: true,
+            background: cream.background, backgroundAlpha: cream.backgroundAlpha,
+            border: cream.border, accent: cream.accent, accentPeach: cream.accentPeach,
+            text: cream.text, dim: cream.dim, hint: cream.hint,
+            codeBackground: cream.codeBackground, draftBadge: cream.draftBadge,
+            rowFill: cream.rowFill, rowBorder: cream.rowBorder,
+            cornerRadius: 10, buttonStyle: .gradientPill,
+            font: ThemeFontSpec(family: "Unknown Family", size: nil, weight: 450)
+        )
+        let ru = unknownFamily.resolvedFont(role: .preview)
+        check("t11: resolvedFont 不可用家族回落 nil/caption 字号/medium 字重",
+              ru.family == nil && ru.size == 11.5 && ru.weight == .medium)
+        let system = InputBubbleThemeSpec(
+            id: "sys", name: "S", summary: "s", baseID: "sys", isBuiltin: true,
+            background: cream.background, backgroundAlpha: cream.backgroundAlpha,
+            border: cream.border, accent: cream.accent, accentPeach: cream.accentPeach,
+            text: cream.text, dim: cream.dim, hint: cream.hint,
+            codeBackground: cream.codeBackground, draftBadge: cream.draftBadge,
+            rowFill: cream.rowFill, rowBorder: cream.rowBorder,
+            cornerRadius: 10, buttonStyle: .gradientPill, font: .system())
+        let rs = system.resolvedFont(role: .body)
+        check("t11: resolvedFont 系统字体 role 默认字号与 400→medium",
+              rs.family == nil && rs.size == 13 && rs.weight == .medium
+              && system.resolvedFont(role: .meta).size == 9.5)
+        // 薄映射 nsWeight：5 档 + 越界默认 heavy
+        check("t11: nsWeight 五档映射",
+              InputBubbleThemeSpec.nsWeight(for: .regular) == .regular
+              && InputBubbleThemeSpec.nsWeight(for: .medium) == .medium
+              && InputBubbleThemeSpec.nsWeight(for: .semibold) == .semibold
+              && InputBubbleThemeSpec.nsWeight(for: .bold) == .bold
+              && InputBubbleThemeSpec.nsWeight(for: .heavy) == .heavy)
+        check("t11: nsWeight 未知 rawValue 走 heavy",
+              InputBubbleThemeSpec.nsWeight(for: ThemeFontSpec.SystemWeight(rawValue: 99)) == .heavy)
+        // 薄映射 font(role:)：命名家族走 NSFont(name:size:)，否则系统字体带字重
+        let namedFont = cream.font(role: .body)
+        check("t11: font(role:) 可用家族返回命名字体",
+              namedFont.familyName == "Menlo" && namedFont.pointSize == 12
+              && namedFont.systemWeight == nil)
+        let sysFont = system.font(role: .hint)
+        check("t11: font(role:) 系统字体带映射字重与 role 字号",
+              sysFont.familyName == "Helvetica Neue" && sysFont.pointSize == 10
+              && sysFont.systemWeight == .medium)
+        let heavyFont = InputBubbleThemeSpec(
+            id: "h", name: "H", summary: "s", baseID: "h", isBuiltin: true,
+            background: cream.background, backgroundAlpha: cream.backgroundAlpha,
+            border: cream.border, accent: cream.accent, accentPeach: cream.accentPeach,
+            text: cream.text, dim: cream.dim, hint: cream.hint,
+            codeBackground: cream.codeBackground, draftBadge: cream.draftBadge,
+            rowFill: cream.rowFill, rowBorder: cream.rowBorder,
+            cornerRadius: 10, buttonStyle: .gradientPill,
+            font: ThemeFontSpec(family: "Unknown Family", size: 9, weight: 800)
+        ).font(role: .body)
+        check("t11: font(role:) 不可用家族回落系统字体且字重 heavy/字号显式",
+              heavyFont.familyName == "Helvetica Neue" && heavyFont.pointSize == 9
+              && heavyFont.systemWeight == .heavy)
+        // cardBackground 叠加 alpha
+        let cardDark = cream.cardBackground(dark: true)
+        let cardLight = cream.cardBackground(dark: false)
+        check("t11: cardBackground 叠加 backgroundAlpha",
+              cardDark.a == 0.97 && cardLight.a == 0.97
+              && cardDark.r == 1.0 && cardLight.r == 1.0)
+        // 便捷色取函数（槽选择）
+        let pairTheme = InputBubbleThemeSpec(
+            id: "p", name: "P", summary: "s", baseID: "p", isBuiltin: true,
+            background: ThemeColorPair(light: ThemeHexColor(red: 1, green: 2, blue: 3),
+                                       dark: ThemeHexColor(red: 4, green: 5, blue: 6)),
+            backgroundAlpha: 0.5,
+            border: ThemeColorPair(light: ThemeHexColor(red: 11, green: 0, blue: 0), dark: ThemeHexColor(red: 12, green: 0, blue: 0)),
+            accent: ThemeColorPair(light: ThemeHexColor(red: 21, green: 0, blue: 0), dark: ThemeHexColor(red: 22, green: 0, blue: 0)),
+            accentPeach: ThemeColorPair(light: ThemeHexColor(red: 31, green: 0, blue: 0), dark: ThemeHexColor(red: 32, green: 0, blue: 0)),
+            text: ThemeColorPair(light: ThemeHexColor(red: 41, green: 0, blue: 0), dark: ThemeHexColor(red: 42, green: 0, blue: 0)),
+            dim: ThemeColorPair(light: ThemeHexColor(red: 51, green: 0, blue: 0), dark: ThemeHexColor(red: 52, green: 0, blue: 0)),
+            hint: ThemeColorPair(light: ThemeHexColor(red: 61, green: 0, blue: 0), dark: ThemeHexColor(red: 62, green: 0, blue: 0)),
+            codeBackground: ThemeColorPair(light: ThemeHexColor(red: 71, green: 0, blue: 0), dark: ThemeHexColor(red: 72, green: 0, blue: 0)),
+            draftBadge: ThemeColorPair(light: ThemeHexColor(red: 81, green: 0, blue: 0), dark: ThemeHexColor(red: 82, green: 0, blue: 0)),
+            rowFill: ThemeColorPair(light: ThemeHexColor(red: 91, green: 0, blue: 0), dark: ThemeHexColor(red: 92, green: 0, blue: 0)),
+            rowBorder: ThemeColorPair(light: ThemeHexColor(red: 101, green: 0, blue: 0), dark: ThemeHexColor(red: 102, green: 0, blue: 0)),
+            cornerRadius: 10, buttonStyle: .gradientPill, font: .system())
+        func red(_ c: NSColor) -> CGFloat { c.r * 255 }
+        check("t11: 主题便捷色函数亮/暗槽取用",
+              red(pairTheme.borderColor(dark: false)) == 11 && red(pairTheme.borderColor(dark: true)) == 12
+              && red(pairTheme.accentColor(dark: false)) == 21 && red(pairTheme.accentColor(dark: true)) == 22
+              && red(pairTheme.accentPeachColor(dark: false)) == 31 && red(pairTheme.accentPeachColor(dark: true)) == 32
+              && red(pairTheme.textColor(dark: false)) == 41 && red(pairTheme.textColor(dark: true)) == 42
+              && red(pairTheme.dimColor(dark: false)) == 51 && red(pairTheme.dimColor(dark: true)) == 52
+              && red(pairTheme.hintColor(dark: false)) == 61 && red(pairTheme.hintColor(dark: true)) == 62
+              && red(pairTheme.codeBackgroundColor(dark: false)) == 71 && red(pairTheme.codeBackgroundColor(dark: true)) == 72
+              && red(pairTheme.draftBadgeColor(dark: false)) == 81 && red(pairTheme.draftBadgeColor(dark: true)) == 82
+              && red(pairTheme.rowFillColor(dark: false)) == 91 && red(pairTheme.rowFillColor(dark: true)) == 92
+              && red(pairTheme.rowBorderColor(dark: false)) == 101 && red(pairTheme.rowBorderColor(dark: true)) == 102)
+    }
+    // isDark 纯值三态 / 外观薄映射 / resolvedTheme / forcedDarkAppearance
+    MainActor.assumeIsolated {
+        do {
+            check("t11: isDark 跟随系统取系统值",
+                  InputBubbleThemeCatalog.isDark(systemIsDark: true, override: .system) == true
+                  && InputBubbleThemeCatalog.isDark(systemIsDark: false, override: .system) == false)
+            check("t11: isDark 强制亮/暗覆盖系统",
+                  InputBubbleThemeCatalog.isDark(systemIsDark: true, override: .light) == false
+                  && InputBubbleThemeCatalog.isDark(systemIsDark: false, override: .dark) == true)
+            check("t11: isDark 默认 override = 偏好（桩 system）跟随系统",
+                  InputBubbleThemeCatalog.isDark(systemIsDark: true) == true
+                  && InputBubbleThemeCatalog.isDark(systemIsDark: false) == false)
+            let aqua = NSAppearance(name: .aqua)
+            let darkAqua = NSAppearance(name: .darkAqua)
+            check("t11: isDark(appearance:) 亮暗外观 + 三态 override",
+                  InputBubbleThemeCatalog.isDark(appearance: aqua, override: .system) == false
+                  && InputBubbleThemeCatalog.isDark(appearance: darkAqua, override: .system) == true
+                  && InputBubbleThemeCatalog.isDark(appearance: aqua, override: .dark) == true
+                  && InputBubbleThemeCatalog.isDark(appearance: darkAqua, override: .light) == false
+                  && InputBubbleThemeCatalog.isDark(appearance: darkAqua) == true)
+            let resolvedAqua = InputBubbleThemeCatalog.resolvedTheme(for: aqua)
+            let resolvedDark = InputBubbleThemeCatalog.resolvedTheme(for: darkAqua)
+            check("t11: resolvedTheme 返回生效主题(cream) + 解析外观",
+                  resolvedAqua.theme.id == "cream" && resolvedAqua.dark == false
+                  && resolvedDark.theme.id == "cream" && resolvedDark.dark == true)
+            check("t11: forcedDarkAppearance 偏好 .system → nil",
+                  InputBubbleThemeCatalog.forcedDarkAppearance == nil)
+        }
+    }
+    // fontFamiliesProvider 恢复路径（injected 置 nil 后走 provider 默认名单）
+    do {
+        let original = InputBubbleThemeCatalog.injectedFontFamilies
+        InputBubbleThemeCatalog.injectedFontFamilies = nil
+        defer { InputBubbleThemeCatalog.injectedFontFamilies = original }
+        check("t11: isAvailableFontFamily provider 默认名单（Linux 三项）",
+              InputBubbleThemeCatalog.isAvailableFontFamily("Menlo")
+              && InputBubbleThemeCatalog.isAvailableFontFamily("Helvetica Neue")
+              && InputBubbleThemeCatalog.isAvailableFontFamily("SF Mono")
+              && !InputBubbleThemeCatalog.isAvailableFontFamily("Not A Real Font"))
+    }
+
+    // J. 主题目录：内置 6 套 / 生效回退 / 用户主题解析与 parent 链 / 文件重载 / exampleJSON
+    MainActor.assumeIsolated {
+        // J1 内置主题
+        check("t11: 内置主题 6 套 id 顺序",
+              InputBubbleThemeCatalog.knownThemeIDs == ["cream", "sakura", "midnight", "terminal", "paper", "mono"])
+        check("t11: 内置主题均 isBuiltin 且 baseID == id",
+              InputBubbleThemeCatalog.builtins.allSatisfy { $0.isBuiltin && $0.baseID == $0.id }
+              && InputBubbleThemeCatalog.builtinsByID.count == 6
+              && InputBubbleThemeCatalog.builtinsByID["terminal"]?.id == "terminal")
+        let cream = InputBubbleThemeCatalog.builtinsByID["cream"]!
+        check("t11: cream 默认主题值语义不变（逐字段）",
+              cream.name == "奶油暖底" && cream.backgroundAlpha == 0.97
+              && cream.background.light == ThemeHexColor(red: 0xF6, green: 0xF1, blue: 0xE7)
+              && cream.background.dark == ThemeHexColor(red: 0x21, green: 0x1C, blue: 0x18)
+              && cream.accent.light == ThemeHexColor(red: 0xE6, green: 0x4A, blue: 0x33)
+              && cream.accent.dark == ThemeHexColor(red: 0xFF, green: 0x82, blue: 0x66)
+              && cream.accentPeach.light == ThemeHexColor(red: 0xF4, green: 0x9A, blue: 0x4A)
+              && cream.accentPeach.dark == ThemeHexColor(red: 0xFF, green: 0xB0, blue: 0x7A)
+              && cream.text.light == ThemeHexColor(red: 0x40, green: 0x36, blue: 0x2B)
+              && cream.text.dark == ThemeHexColor(red: 0xF1, green: 0xE9, blue: 0xDE)
+              && cream.dim.light == ThemeHexColor(red: 0xB9, green: 0xA9, blue: 0x8E)
+              && cream.dim.dark == ThemeHexColor(red: 0x8A, green: 0x7B, blue: 0x68)
+              && cream.hint.light == ThemeHexColor(red: 0x8A, green: 0x7B, blue: 0x68)
+              && cream.hint.dark == ThemeHexColor(red: 0xA2, green: 0x93, blue: 0x80)
+              && cream.codeBackground.light == ThemeHexColor(red: 0xEF, green: 0xE7, blue: 0xD8)
+              && cream.codeBackground.dark == ThemeHexColor(red: 0x34, green: 0x2B, blue: 0x23)
+              && cream.draftBadge.light == ThemeHexColor(red: 0xC7, green: 0x7E, blue: 0x17)
+              && cream.draftBadge.dark == ThemeHexColor(red: 0xE8, green: 0xB0, blue: 0x4A)
+              && cream.border.light == ThemeHexColor(red: 0xE8, green: 0xDD, blue: 0xCB)
+              && cream.border.dark == ThemeHexColor(red: 255, green: 255, blue: 255, alpha: 30)
+              && cream.rowFill.light == ThemeHexColor(red: 255, green: 255, blue: 255, alpha: 140)
+              && cream.rowFill.dark == ThemeHexColor(red: 255, green: 255, blue: 255, alpha: 13)
+              && cream.rowBorder.light == ThemeHexColor(red: 0xE8, green: 0xDD, blue: 0xCB)
+              && cream.rowBorder.dark == ThemeHexColor(red: 255, green: 255, blue: 255, alpha: 20)
+              && cream.cornerRadius == 14 && cream.buttonStyle == .gradientPill
+              && cream.font == ThemeFontSpec(family: nil, size: nil, weight: 400))
+        let midnight = InputBubbleThemeCatalog.builtinsByID["midnight"]!
+        check("t11: midnight 字体/圆角/按钮形状",
+              midnight.cornerRadius == 10 && midnight.buttonStyle == .solidRounded
+              && midnight.font == ThemeFontSpec(family: nil, size: 13, weight: 450)
+              && midnight.backgroundAlpha == 0.96)
+        let terminal = InputBubbleThemeCatalog.builtinsByID["terminal"]!
+        check("t11: terminal Menlo 字体/方角/圆角 4",
+              terminal.cornerRadius == 4 && terminal.buttonStyle == .square
+              && terminal.font == ThemeFontSpec(family: "Menlo", size: 12.5, weight: 400)
+              && terminal.rowFill.light == ThemeHexColor(red: 57, green: 255, blue: 106, alpha: 22))
+        let paper = InputBubbleThemeCatalog.builtinsByID["paper"]!
+        check("t11: paper 描边按钮/alpha 1.0/圆角 6",
+              paper.cornerRadius == 6 && paper.buttonStyle == .outline && paper.backgroundAlpha == 1.0)
+        let sakura = InputBubbleThemeCatalog.builtinsByID["sakura"]!
+        let mono = InputBubbleThemeCatalog.builtinsByID["mono"]!
+        check("t11: sakura/mono 圆角与按钮形状",
+              sakura.cornerRadius == 16 && sakura.buttonStyle == .gradientPill && sakura.backgroundAlpha == 0.97
+              && mono.cornerRadius == 9 && mono.buttonStyle == .solidRounded && mono.backgroundAlpha == 0.97)
+        // J2 生效主题回退（偏好桩 themeID = cream）
+        check("t11: activeTheme 默认偏好 cream",
+              InputBubbleThemeCatalog.activeTheme().id == "cream")
+        check("t11: activeTheme 内置命中",
+              InputBubbleThemeCatalog.activeTheme(id: "terminal").id == "terminal")
+        check("t11: activeTheme 未知/旧偏好回落 cream",
+              InputBubbleThemeCatalog.activeTheme(id: "no-such-theme").id == "cream"
+              && InputBubbleThemeCatalog.activeTheme(id: "").id == "cream")
+        // J3 parseUserThemes：三种形态 + 告警矩阵
+        let arrData = Data(##"[{"id":"u1","parent":"cream","name":"U1","accent":"#123456"}]"##.utf8)
+        let rArr = InputBubbleThemeCatalog.parseUserThemes(data: arrData)
+        check("t11: parseUserThemes 数组形态 + 单色串两槽 + parent 内置",
+              rArr.themes["u1"]?.accent.light == ThemeHexColor(red: 0x12, green: 0x34, blue: 0x56)
+              && rArr.themes["u1"]?.accent.dark == ThemeHexColor(red: 0x12, green: 0x34, blue: 0x56)
+              && rArr.themes["u1"]?.baseID == "cream" && rArr.themes["u1"]?.name == "U1"
+              && rArr.warnings.isEmpty)
+        let objData = Data(#"{"themes":[{"id":"u2","parent":"paper"}]}"#.utf8)
+        let rObj = InputBubbleThemeCatalog.parseUserThemes(data: objData)
+        check("t11: parseUserThemes {themes:[...]} 形态",
+              rObj.themes["u2"]?.baseID == "paper" && rObj.themes["u2"]?.name == "u2"
+              && rObj.themes["u2"]?.background == paper.background && rObj.warnings.isEmpty)
+        let singleData = Data(#"{"id":"u3","parent":"midnight","cornerRadius":3}"#.utf8)
+        let rSingle = InputBubbleThemeCatalog.parseUserThemes(data: singleData)
+        check("t11: parseUserThemes 单对象形态",
+              rSingle.themes["u3"]?.baseID == "midnight" && rSingle.themes["u3"]?.cornerRadius == 3
+              && rSingle.themes.count == 1 && rSingle.warnings.isEmpty)
+        let rBadJSON = InputBubbleThemeCatalog.parseUserThemes(data: Data("{oops".utf8))
+        check("t11: parseUserThemes 非法 JSON 告警",
+              rBadJSON.themes.isEmpty
+              && rBadJSON.warnings == ["bubble-themes.json 不是合法 JSON，已忽略全部自定义主题"])
+        let rTop = InputBubbleThemeCatalog.parseUserThemes(data: Data(#"{"cornerRadius":"high"}"#.utf8))
+        check("t11: parseUserThemes 顶层非数组/对象告警",
+              rTop.themes.isEmpty
+              && rTop.warnings == ["bubble-themes.json 顶层必须是数组或对象，已忽略全部自定义主题"])
+        let rNoID = InputBubbleThemeCatalog.parseUserThemes(
+            data: Data(#"[{"name":"x"},{"id":"","name":"y"},{"id":"ok","parent":"cream"}]"#.utf8))
+        check("t11: parseUserThemes 缺 id/空 id 跳过告警",
+              rNoID.themes.keys.sorted() == ["ok"]
+              && rNoID.warnings.filter { $0 == "用户主题缺少 id，已跳过" }.count == 2)
+        let rDup = InputBubbleThemeCatalog.parseUserThemes(
+            data: Data(#"[{"id":"dup","parent":"cream","name":"前"},{"id":"dup","parent":"cream","name":"后"}]"#.utf8))
+        check("t11: parseUserThemes 重复 id 后一条生效并告警",
+              rDup.themes["dup"]?.name == "后"
+              && rDup.warnings == ["用户主题 id 重复（dup），后一条生效"])
+        let rBadEntry = InputBubbleThemeCatalog.parseUserThemes(
+            data: Data(#"[123,"str",{"id":"good","parent":"cream"}]"#.utf8))
+        check("t11: parseUserThemes 坏条目跳过并告警",
+              rBadEntry.themes.keys.sorted() == ["good"]
+              && rBadEntry.warnings.filter { $0 == "bubble-themes.json 中有一条无法解析的条目，已跳过" }.count == 2)
+        // parent 链：用户 → 用户 → 内置
+        let chainData = Data(#"""
+        [
+          {"id":"child","parent":"parentUser","name":"子","accent":"#AA0000"},
+          {"id":"parentUser","parent":"sakura","name":"父","cornerRadius":22,"backgroundAlpha":0.9}
+        ]
+        """#.utf8)
+        let rChain = InputBubbleThemeCatalog.parseUserThemes(data: chainData)
+        check("t11: parseUserThemes 用户→用户→内置 parent 链合并",
+              rChain.warnings.isEmpty
+              && rChain.themes["child"]?.baseID == "parentUser"
+              && rChain.themes["child"]?.accent.light == ThemeHexColor(red: 0xAA, green: 0, blue: 0)
+              && rChain.themes["child"]?.cornerRadius == 22
+              && rChain.themes["child"]?.backgroundAlpha == 0.9
+              && rChain.themes["child"]?.background == sakura.background
+              && rChain.themes["parentUser"]?.baseID == "sakura"
+              && rChain.themes["parentUser"]?.cornerRadius == 22)
+        // parent 缺失回落 cream
+        let missingParent = InputBubbleThemeCatalog.parseUserThemes(
+            data: Data(#"[{"id":"m","parent":"ghost"}]"#.utf8))
+        check("t11: parseUserThemes parent 缺失回落 cream 并告警",
+              missingParent.themes["m"]?.baseID == "cream"
+              && missingParent.themes["m"]?.background == cream.background
+              && missingParent.warnings == ["用户主题 m 的 parent（ghost）不存在，回落 cream"])
+        // 缺 parent 默认 cream（无告警）
+        let noParent = InputBubbleThemeCatalog.parseUserThemes(
+            data: Data(#"[{"id":"np","name":"NP"}]"#.utf8))
+        check("t11: parseUserThemes 缺 parent 默认 cream",
+              noParent.themes["np"]?.baseID == "cream" && noParent.warnings.isEmpty)
+        // parent 成环：成环告警 + 回落 cream + 两套仍可解析
+        let cycleData = Data(#"[{"id":"a","parent":"b"},{"id":"b","parent":"a"}]"#.utf8)
+        let rCycle = InputBubbleThemeCatalog.parseUserThemes(data: cycleData)
+        check("t11: parseUserThemes parent 成环告警且回落 cream",
+              rCycle.themes.keys.sorted() == ["a", "b"]
+              && rCycle.warnings.contains { $0.contains("用户主题 parent 成环") && $0.contains("回落 cream") }
+              && rCycle.warnings.contains { $0.contains("的 parent（") && $0.contains("不存在，回落 cream") }
+              && rCycle.themes["a"]?.background == cream.background
+              && rCycle.themes["b"]?.background == cream.background)
+        // 局部告警加 id 前缀
+        let localWarn = InputBubbleThemeCatalog.parseUserThemes(
+            data: Data(#"[{"id":"lw","parent":"cream","backgroundAlpha":9,"accent":"not-a-color","buttonStyle":"neon"}]"#.utf8))
+        check("t11: parseUserThemes 合并告警带 id 前缀 · backgroundAlpha",
+              localWarn.warnings.contains { $0.hasPrefix("lw: ") && $0.contains("backgroundAlpha 9.0 越界，夹到 1.0") }
+              && localWarn.themes["lw"]?.backgroundAlpha == 1.0)
+        check("t11: parseUserThemes 合并告警带 id 前缀 · accent",
+              localWarn.warnings.contains { $0.hasPrefix("lw: ") && $0.contains("accent.light 色值非法") })
+        check("t11: parseUserThemes 合并告警带 id 前缀 · buttonStyle",
+              localWarn.warnings.contains { $0.hasPrefix("lw: ") && $0.contains("buttonStyle 未知（neon）") })
+        // J4 exampleJSON 自洽（可被 parseUserThemes 吃下）
+        let ex = InputBubbleThemeCatalog.exampleJSON()
+        let lex = InputBubbleThemeCatalog.parseUserThemes(data: Data(ex.utf8))
+        check("t11: exampleJSON 可解析为 2 套主题零告警",
+              lex.themes.keys.sorted() == ["my-paper", "ocean"] && lex.warnings.isEmpty)
+        check("t11: exampleJSON ocean/my-paper 语义",
+              lex.themes["ocean"]?.baseID == "cream"
+              && lex.themes["ocean"]?.name == "海盐蓝"
+              && lex.themes["ocean"]?.accent.light == ThemeHexColor(red: 0x1E, green: 0x7F, blue: 0xC2)
+              && lex.themes["ocean"]?.accent.dark == ThemeHexColor(red: 0x63, green: 0xB3, blue: 0xED)
+              && lex.themes["ocean"]?.background.light == ThemeHexColor(red: 0xEE, green: 0xF4, blue: 0xFA)
+              && lex.themes["my-paper"]?.baseID == "paper"
+              && lex.themes["my-paper"]?.cornerRadius == 2
+              && lex.themes["my-paper"]?.buttonStyle == .outline
+              && lex.themes["my-paper"]?.font == ThemeFontSpec(family: "Menlo", size: 12.5, weight: 500))
+        check("t11: exampleJSON 含 _readme 与 themes 键",
+              ex.contains("\"_readme\"") && ex.contains("\"themes\"") && ex.contains("bubble-themes.json"))
+        check("t11: indented 空行不加前缀",
+              InputBubbleThemeCatalog.indented("a\n\nb") == "  a\n\n  b")
+        // J5 文件重载（隔离 home）
+        let baseDir = tmpDir("t11-themes")
+        defer { try? FileManager.default.removeItem(atPath: baseDir) }
+        let vbDir = baseDir + "/.vibefocus"
+        try? FileManager.default.createDirectory(atPath: vbDir, withIntermediateDirectories: true)
+        // 目录存在 → 落盘 example 文件；无 themes 文件 → 空集零告警
+        InputBubbleThemeFiles.writeExampleIfDirectoryExists(home: baseDir)
+        check("t11: writeExampleIfDirectoryExists 目录存在时写出示例",
+              (try? String(contentsOfFile: InputBubbleThemeFiles.examplePath(home: baseDir), encoding: .utf8))
+                == InputBubbleThemeCatalog.exampleJSON())
+        let noFileWarnings = InputBubbleThemeCatalog.reloadUserThemes(home: baseDir)
+        check("t11: reloadUserThemes 文件不存在 → 空缓存零告警",
+              noFileWarnings.isEmpty && InputBubbleThemeCatalog.userThemes.isEmpty
+              && InputBubbleThemeCatalog.userThemeWarnings.isEmpty)
+        // 写入合法主题文件 → 缓存生效 / activeTheme 命中用户 / allThemes 排序
+        try? #"[{"id":"zeta","parent":"cream"},{"id":"alpha","parent":"terminal"}]"#.write(
+            toFile: InputBubbleThemeFiles.themesPath(home: baseDir), atomically: true, encoding: .utf8)
+        let loaded = InputBubbleThemeCatalog.reloadUserThemes(home: baseDir)
+        check("t11: reloadUserThemes 读到 2 套用户主题零告警",
+              loaded.isEmpty && InputBubbleThemeCatalog.userThemes.keys.sorted() == ["alpha", "zeta"])
+        check("t11: activeTheme 用户主题优先于内置",
+              InputBubbleThemeCatalog.activeTheme(id: "zeta").baseID == "cream"
+              && InputBubbleThemeCatalog.activeTheme(id: "alpha").baseID == "terminal"
+              && !InputBubbleThemeCatalog.activeTheme(id: "alpha").isBuiltin)
+        check("t11: allThemes 内置在前、用户按 id 排序",
+              InputBubbleThemeCatalog.allThemes.map(\.id)
+              == ["cream", "sakura", "midnight", "terminal", "paper", "mono", "alpha", "zeta"])
+        // 损坏文件 → 告警 + 空缓存
+        try? "not json".write(
+            toFile: InputBubbleThemeFiles.themesPath(home: baseDir), atomically: true, encoding: .utf8)
+        let brokenWarnings = InputBubbleThemeCatalog.reloadUserThemes(home: baseDir)
+        check("t11: reloadUserThemes 损坏文件告警并清空缓存",
+              brokenWarnings == ["bubble-themes.json 不是合法 JSON，已忽略全部自定义主题"]
+              && InputBubbleThemeCatalog.userThemes.isEmpty
+              && InputBubbleThemeCatalog.userThemeWarnings == brokenWarnings)
+        // homeOverride 生效（省略 home 参数）
+        try? #"[{"id":"hooked","parent":"cream"}]"#.write(
+            toFile: InputBubbleThemeFiles.themesPath(home: baseDir), atomically: true, encoding: .utf8)
+        InputBubbleThemeFiles.homeOverride = baseDir
+        defer { InputBubbleThemeFiles.homeOverride = nil }
+        let hooked = InputBubbleThemeCatalog.reloadUserThemes()
+        check("t11: reloadUserThemes 省略 home 走 homeOverride",
+              hooked.isEmpty && InputBubbleThemeCatalog.userThemes["hooked"]?.baseID == "cream")
+        // parseUserThemesFile：缺失 / 合法 / 损坏（不碰缓存）
+        let emptyHome = tmpDir("t11-themes-empty")
+        defer { try? FileManager.default.removeItem(atPath: emptyHome) }
+        let missing = InputBubbleThemeCatalog.parseUserThemesFile(home: emptyHome)
+        check("t11: parseUserThemesFile 文件缺失 → 空集零告警",
+              missing.themes.isEmpty && missing.warnings.isEmpty)
+        let parsedFile = InputBubbleThemeCatalog.parseUserThemesFile(home: baseDir)
+        check("t11: parseUserThemesFile 合法文件",
+              parsedFile.themes.keys.sorted() == ["hooked"] && parsedFile.warnings.isEmpty)
+        let corruptHome = tmpDir("t11-themes-corrupt")
+        defer { try? FileManager.default.removeItem(atPath: corruptHome) }
+        try? FileManager.default.createDirectory(
+            atPath: InputBubbleThemeFiles.directory(home: corruptHome), withIntermediateDirectories: true)
+        try? "{bad".write(
+            toFile: InputBubbleThemeFiles.themesPath(home: corruptHome), atomically: true, encoding: .utf8)
+        let corruptFile = InputBubbleThemeCatalog.parseUserThemesFile(home: corruptHome)
+        check("t11: parseUserThemesFile 损坏文件告警",
+              corruptFile.themes.isEmpty
+              && corruptFile.warnings == ["bubble-themes.json 不是合法 JSON，已忽略全部自定义主题"])
+        // 清空缓存复位
+        _ = InputBubbleThemeCatalog.reloadUserThemes(home: emptyHome)
+        check("t11: 收尾清空用户主题缓存",
+              InputBubbleThemeCatalog.userThemes.isEmpty && InputBubbleThemeCatalog.allThemes.count == 6)
+    }
+
+    // K. 版式样式：spec 默认值 / clamp 域 / paragraphStyle / BubbleStyleResolver.merge
+    do {
+        // K1 standard 常量 = 旧版式数值
+        let std = InputBubbleStyleSpec.standard
+        check("t11: style standard 身份与旧默认值",
+              std.id == "standard" && std.name == "标准" && std.baseID == "standard" && std.isBuiltin
+              && std.contentInsetX == 12 && std.contentTopGap == 14 && std.barHeight == 26
+              && std.barInsetX == 10 && std.controlGap == 5
+              && std.showHint && std.showHistoryButton && std.showResizeGrip
+              && std.textInsetX == 5 && std.textInsetY == 5 && std.lineFragmentPadding == 5
+              && std.lineHeightMultiple == 1.0 && std.borderWidth == 1.0 && std.hasShadow)
+        check("t11: style 初始化默认参数同 standard 数值",
+              InputBubbleStyleSpec(id: "x", name: "X", summary: "s", baseID: "x", isBuiltin: false)
+                .contentInsetX == 12
+              && InputBubbleStyleSpec(id: "x", name: "X", summary: "s", baseID: "x", isBuiltin: false)
+                .barHeight == 26)
+        // K2 clamp 域
+        check("t11: style clamp 域",
+              InputBubbleStyleSpec.contentInsetXClamp == 0...40
+              && InputBubbleStyleSpec.contentTopGapClamp == 0...40
+              && InputBubbleStyleSpec.barHeightClamp == 18...44
+              && InputBubbleStyleSpec.barInsetXClamp == 0...30
+              && InputBubbleStyleSpec.controlGapClamp == 0...20
+              && InputBubbleStyleSpec.textInsetClamp == 0...20
+              && InputBubbleStyleSpec.lineFragmentPaddingClamp == 0...20
+              && InputBubbleStyleSpec.lineHeightMultipleClamp == 0.8...2.0
+              && InputBubbleStyleSpec.borderWidthClamp == 0...4
+              && InputBubbleStyleResolver.contentInsetXClamp == InputBubbleStyleSpec.contentInsetXClamp
+              && InputBubbleStyleResolver.lineHeightMultipleClamp == InputBubbleStyleSpec.lineHeightMultipleClamp
+              && InputBubbleStyleResolver.borderWidthClamp == InputBubbleStyleSpec.borderWidthClamp)
+        // K3 needsLineHeightOverride 纯值 + 薄映射
+        var lh = std
+        lh.lineHeightMultiple = 1.0
+        check("t11: needsLineHeightOverride 1.0 → false", !lh.needsLineHeightOverride)
+        lh.lineHeightMultiple = 1.0 + 5e-7
+        check("t11: needsLineHeightOverride 1e-6 容差内 → false", !lh.needsLineHeightOverride)
+        lh.lineHeightMultiple = 1.0 + 1e-5
+        check("t11: needsLineHeightOverride 超容差 → true", lh.needsLineHeightOverride)
+        lh.lineHeightMultiple = 1.2
+        check("t11: needsLineHeightOverride 1.2 → true", lh.needsLineHeightOverride)
+        check("t11: paragraphStyle 1.0 → nil", std.paragraphStyle() == nil)
+        let ps = lh.paragraphStyle()
+        check("t11: paragraphStyle 1.2 设 lineHeightMultiple",
+              ps != nil && ps?.lineHeightMultiple == 1.2 && ps is NSMutableParagraphStyle)
+        check("t11: lineHeightOverride 1.0 → nil", std.lineHeightOverride(basedOn: nil) == nil)
+        check("t11: lineHeightOverride baseline nil 用 default 拷贝",
+              lh.lineHeightOverride(basedOn: nil)?.lineHeightMultiple == 1.2)
+        let customBase = NSParagraphStyle()
+        customBase.lineHeightMultiple = 1.5
+        let overridden = lh.lineHeightOverride(basedOn: customBase)
+        check("t11: lineHeightOverride 叠到 base 上（不整体替换，base 不被改）",
+              overridden?.lineHeightMultiple == 1.2 && customBase.lineHeightMultiple == 1.5
+              && (overridden is NSMutableParagraphStyle)
+              && !((overridden as AnyObject) === customBase))
+        // K4 BubbleStyleResolver.merge
+        let parent = InputBubbleStyleSpec(
+            id: "parentStyle", name: "P", summary: "父样式摘要", baseID: "parentStyle", isBuiltin: true,
+            contentInsetX: 20, contentTopGap: 10, barHeight: 30, barInsetX: 8, controlGap: 6,
+            showHint: false, showHistoryButton: true, showResizeGrip: false,
+            textInsetX: 4, textInsetY: 7, lineFragmentPadding: 3,
+            lineHeightMultiple: 1.1, borderWidth: 2, hasShadow: false)
+        var sw0: [String] = []
+        let sEmpty = InputBubbleStyleResolver.merge(
+            document: BubbleStyleDocument(), parent: parent, id: "s-empty", warnings: &sw0)
+        check("t11: style merge 空文档全继承零告警",
+              sw0.isEmpty && sEmpty.id == "s-empty" && sEmpty.name == "s-empty"
+              && sEmpty.summary == "父样式摘要" && sEmpty.baseID == "parentStyle" && !sEmpty.isBuiltin
+              && sEmpty.contentInsetX == 20 && sEmpty.contentTopGap == 10 && sEmpty.barHeight == 30
+              && sEmpty.barInsetX == 8 && sEmpty.controlGap == 6
+              && !sEmpty.showHint && sEmpty.showHistoryButton && !sEmpty.showResizeGrip
+              && sEmpty.textInsetX == 4 && sEmpty.textInsetY == 7 && sEmpty.lineFragmentPadding == 3
+              && sEmpty.lineHeightMultiple == 1.1 && sEmpty.borderWidth == 2 && !sEmpty.hasShadow)
+        var sDoc = BubbleStyleDocument()
+        sDoc.name = "   "; sDoc.summary = "覆盖摘要"
+        sDoc.contentInsetX = 1; sDoc.contentTopGap = 2; sDoc.barHeight = 40; sDoc.barInsetX = 3
+        sDoc.controlGap = 4; sDoc.showHint = true; sDoc.showHistoryButton = false
+        sDoc.showResizeGrip = true; sDoc.textInsetX = 5; sDoc.textInsetY = 6
+        sDoc.lineFragmentPadding = 7; sDoc.lineHeightMultiple = 1.8; sDoc.borderWidth = 0.5
+        sDoc.hasShadow = true
+        var sw1: [String] = []
+        let sOver = InputBubbleStyleResolver.merge(
+            document: sDoc, parent: parent, id: "s-over", warnings: &sw1)
+        check("t11: style merge 全字段覆盖零告警 + 空白 name 回落 id",
+              sw1.isEmpty && sOver.name == "s-over" && sOver.summary == "覆盖摘要"
+              && sOver.contentInsetX == 1 && sOver.contentTopGap == 2 && sOver.barHeight == 40
+              && sOver.barInsetX == 3 && sOver.controlGap == 4 && sOver.showHint
+              && !sOver.showHistoryButton && sOver.showResizeGrip
+              && sOver.textInsetX == 5 && sOver.textInsetY == 6 && sOver.lineFragmentPadding == 7
+              && sOver.lineHeightMultiple == 1.8 && sOver.borderWidth == 0.5 && sOver.hasShadow)
+        var sDocName = BubbleStyleDocument(); sDocName.name = " 名字 "
+        var swN: [String] = []
+        let sNamed = InputBubbleStyleResolver.merge(
+            document: sDocName, parent: parent, id: "s-named", warnings: &swN)
+        check("t11: style merge 非空 name 去首尾空白保留", sNamed.name == "名字")
+        // K5 各数值夹取告警文案（上/下边界）
+        do {
+            var d = BubbleStyleDocument(); d.contentInsetX = 50
+            var w: [String] = []
+            let m = InputBubbleStyleResolver.merge(document: d, parent: parent, id: "s", warnings: &w)
+            check("t11: style merge contentInsetX 上越界夹 40",
+                  m.contentInsetX == 40 && w == ["contentInsetX 50.0 越界，夹到 40.0"])
+        }
+        do {
+            var d = BubbleStyleDocument(); d.contentInsetX = -5
+            var w: [String] = []
+            let m = InputBubbleStyleResolver.merge(document: d, parent: parent, id: "s", warnings: &w)
+            check("t11: style merge contentInsetX 下越界夹 0",
+                  m.contentInsetX == 0 && w == ["contentInsetX -5.0 越界，夹到 0.0"])
+        }
+        do {
+            var d = BubbleStyleDocument(); d.barHeight = 10
+            var w: [String] = []
+            let m = InputBubbleStyleResolver.merge(document: d, parent: parent, id: "s", warnings: &w)
+            check("t11: style merge barHeight 下越界夹 18",
+                  m.barHeight == 18 && w == ["barHeight 10.0 越界，夹到 18.0"])
+        }
+        do {
+            var d = BubbleStyleDocument(); d.barHeight = 99
+            var w: [String] = []
+            let m = InputBubbleStyleResolver.merge(document: d, parent: parent, id: "s", warnings: &w)
+            check("t11: style merge barHeight 上越界夹 44",
+                  m.barHeight == 44 && w == ["barHeight 99.0 越界，夹到 44.0"])
+        }
+        do {
+            var d = BubbleStyleDocument(); d.lineHeightMultiple = 0.2
+            var w: [String] = []
+            let m = InputBubbleStyleResolver.merge(document: d, parent: parent, id: "s", warnings: &w)
+            check("t11: style merge lineHeightMultiple 下越界夹 0.8",
+                  m.lineHeightMultiple == 0.8 && w == ["lineHeightMultiple 0.2 越界，夹到 0.8"])
+        }
+        do {
+            var d = BubbleStyleDocument(); d.lineHeightMultiple = 9
+            var w: [String] = []
+            let m = InputBubbleStyleResolver.merge(document: d, parent: parent, id: "s", warnings: &w)
+            check("t11: style merge lineHeightMultiple 上越界夹 2.0",
+                  m.lineHeightMultiple == 2.0 && w == ["lineHeightMultiple 9.0 越界，夹到 2.0"])
+        }
+        do {
+            var d = BubbleStyleDocument(); d.borderWidth = -1
+            var w: [String] = []
+            let m = InputBubbleStyleResolver.merge(document: d, parent: parent, id: "s", warnings: &w)
+            check("t11: style merge borderWidth 下越界夹 0",
+                  m.borderWidth == 0 && w == ["borderWidth -1.0 越界，夹到 0.0"])
+        }
+        do {
+            var d = BubbleStyleDocument(); d.borderWidth = 9
+            var w: [String] = []
+            let m = InputBubbleStyleResolver.merge(document: d, parent: parent, id: "s", warnings: &w)
+            check("t11: style merge borderWidth 上越界夹 4",
+                  m.borderWidth == 4 && w == ["borderWidth 9.0 越界，夹到 4.0"])
+        }
+        do {
+            var d = BubbleStyleDocument()
+            d.contentTopGap = 44; d.barInsetX = 33; d.controlGap = 25
+            d.textInsetX = 22; d.textInsetY = -1; d.lineFragmentPadding = 21
+            var w: [String] = []
+            let m = InputBubbleStyleResolver.merge(document: d, parent: parent, id: "s", warnings: &w)
+            check("t11: style merge 其余数值字段夹取与告警顺序",
+                  m.contentTopGap == 40 && m.barInsetX == 30 && m.controlGap == 20
+                  && m.textInsetX == 20 && m.textInsetY == 0 && m.lineFragmentPadding == 20
+                  && w == ["contentTopGap 44.0 越界，夹到 40.0",
+                           "barInsetX 33.0 越界，夹到 30.0",
+                           "controlGap 25.0 越界，夹到 20.0",
+                           "textInsetX 22.0 越界，夹到 20.0",
+                           "textInsetY -1.0 越界，夹到 0.0",
+                           "lineFragmentPadding 21.0 越界，夹到 20.0"])
+        }
+        do {
+            var d = BubbleStyleDocument()
+            d.contentInsetX = 0; d.barHeight = 18; d.lineHeightMultiple = 0.8; d.borderWidth = 4
+            var w: [String] = []
+            let m = InputBubbleStyleResolver.merge(document: d, parent: parent, id: "s", warnings: &w)
+            check("t11: style merge 边界值不告警",
+                  m.contentInsetX == 0 && m.barHeight == 18 && m.lineHeightMultiple == 0.8
+                  && m.borderWidth == 4 && w.isEmpty)
+        }
+    }
+
+    // L. 版式样式目录：内置 4 套 / 生效回退 / 用户样式解析与 parent 链 / 文件重载 / exampleJSON
+    MainActor.assumeIsolated {
+        check("t11: 内置样式 4 套 id 顺序 + defaultStyleID",
+              InputBubbleStyleCatalog.knownStyleIDs == ["standard", "compact", "relaxed", "minimal"]
+              && InputBubbleStyleCatalog.defaultStyleID == "standard"
+              && InputBubbleStyleCatalog.builtinsByID.count == 4
+              && InputBubbleStyleCatalog.builtins.allSatisfy { $0.isBuiltin && $0.baseID == $0.id })
+        let compact = InputBubbleStyleCatalog.builtinsByID["compact"]!
+        let relaxed = InputBubbleStyleCatalog.builtinsByID["relaxed"]!
+        let minimal = InputBubbleStyleCatalog.builtinsByID["minimal"]!
+        let standard = InputBubbleStyleCatalog.builtinsByID["standard"]!
+        check("t11: compact 内置值",
+              compact.name == "紧凑" && compact.contentInsetX == 8 && compact.contentTopGap == 10
+              && compact.barHeight == 22 && compact.barInsetX == 8 && compact.controlGap == 4
+              && !compact.showHint && compact.showHistoryButton && compact.showResizeGrip
+              && compact.textInsetX == 3 && compact.textInsetY == 3 && compact.lineFragmentPadding == 3
+              && compact.lineHeightMultiple == 1.0 && compact.borderWidth == 1.0 && compact.hasShadow)
+        check("t11: relaxed 内置值",
+              relaxed.name == "宽松" && relaxed.contentInsetX == 16 && relaxed.contentTopGap == 18
+              && relaxed.barHeight == 30 && relaxed.barInsetX == 12 && relaxed.controlGap == 6
+              && relaxed.showHint && relaxed.showHistoryButton && relaxed.showResizeGrip
+              && relaxed.textInsetX == 6 && relaxed.textInsetY == 6 && relaxed.lineFragmentPadding == 6
+              && relaxed.lineHeightMultiple == 1.2 && relaxed.borderWidth == 1.0 && relaxed.hasShadow
+              && relaxed.needsLineHeightOverride)
+        check("t11: minimal 内置值",
+              minimal.name == "极简" && minimal.contentInsetX == 10 && minimal.contentTopGap == 12
+              && minimal.barHeight == 24 && minimal.barInsetX == 10 && minimal.controlGap == 5
+              && !minimal.showHint && !minimal.showHistoryButton && !minimal.showResizeGrip
+              && minimal.textInsetX == 4 && minimal.textInsetY == 4 && minimal.lineFragmentPadding == 4
+              && minimal.lineHeightMultiple == 1.0 && minimal.borderWidth == 0 && !minimal.hasShadow)
+        check("t11: standard 内置引用等于 .standard", standard == InputBubbleStyleSpec.standard)
+        // L2 生效样式回退（偏好桩 styleID = standard）
+        check("t11: activeStyle 默认偏好 standard", InputBubbleStyleCatalog.activeStyle().id == "standard")
+        check("t11: activeStyle 内置命中", InputBubbleStyleCatalog.activeStyle(id: "compact").id == "compact")
+        check("t11: activeStyle 未知/空偏好回落 standard",
+              InputBubbleStyleCatalog.activeStyle(id: "nope").id == "standard"
+              && InputBubbleStyleCatalog.activeStyle(id: "").id == "standard")
+        // L3 parseUserStyles 三种形态与告警矩阵
+        let rArr = InputBubbleStyleCatalog.parseUserStyles(
+            data: Data(#"[{"id":"dense","parent":"compact","barHeight":24}]"#.utf8))
+        check("t11: parseUserStyles 数组形态 + parent 内置继承",
+              rArr.styles["dense"]?.baseID == "compact" && rArr.styles["dense"]?.name == "dense"
+              && rArr.styles["dense"]?.barHeight == 24 && rArr.styles["dense"]?.contentInsetX == 8
+              && rArr.styles["dense"]?.showHint == false && rArr.styles["dense"]?.showHistoryButton == true
+              && rArr.warnings.isEmpty)
+        let rObj = InputBubbleStyleCatalog.parseUserStyles(
+            data: Data(#"{"styles":[{"id":"wide","parent":"relaxed"}]}"#.utf8))
+        check("t11: parseUserStyles {styles:[...]} 形态",
+              rObj.styles["wide"]?.baseID == "relaxed" && rObj.styles["wide"]?.lineHeightMultiple == 1.2
+              && rObj.styles["wide"]?.contentInsetX == 16 && rObj.warnings.isEmpty)
+        let rSingle = InputBubbleStyleCatalog.parseUserStyles(
+            data: Data(#"{"id":"one","parent":"minimal","borderWidth":3}"#.utf8))
+        check("t11: parseUserStyles 单对象形态",
+              rSingle.styles.count == 1 && rSingle.styles["one"]?.baseID == "minimal"
+              && rSingle.styles["one"]?.borderWidth == 3 && rSingle.styles["one"]?.hasShadow == false
+              && rSingle.warnings.isEmpty)
+        let rBad = InputBubbleStyleCatalog.parseUserStyles(data: Data("]".utf8))
+        check("t11: parseUserStyles 非法 JSON 告警",
+              rBad.styles.isEmpty
+              && rBad.warnings == ["bubble-styles.json 不是合法 JSON，已忽略全部自定义样式"])
+        let rTop = InputBubbleStyleCatalog.parseUserStyles(data: Data(#"{"barHeight":"high"}"#.utf8))
+        check("t11: parseUserStyles 顶层非数组/对象告警",
+              rTop.styles.isEmpty
+              && rTop.warnings == ["bubble-styles.json 顶层必须是数组或对象，已忽略全部自定义样式"])
+        let rNoID = InputBubbleStyleCatalog.parseUserStyles(
+            data: Data(#"[{"name":"x"},{"id":""},{"id":"good","parent":"standard"}]"#.utf8))
+        check("t11: parseUserStyles 缺 id/空 id 跳过告警",
+              rNoID.styles.keys.sorted() == ["good"]
+              && rNoID.warnings.filter { $0 == "用户样式缺少 id，已跳过" }.count == 2)
+        let rDup = InputBubbleStyleCatalog.parseUserStyles(
+            data: Data(#"[{"id":"dup","parent":"standard","barHeight":20},{"id":"dup","parent":"standard","barHeight":40}]"#.utf8))
+        check("t11: parseUserStyles 重复 id 后一条生效并告警",
+              rDup.styles["dup"]?.barHeight == 40
+              && rDup.warnings == ["用户样式 id 重复（dup），后一条生效"])
+        let rBadEntry = InputBubbleStyleCatalog.parseUserStyles(
+            data: Data(#"[123,"x",{"id":"good","parent":"standard"}]"#.utf8))
+        check("t11: parseUserStyles 坏条目跳过并告警",
+              rBadEntry.styles.keys.sorted() == ["good"]
+              && rBadEntry.warnings.filter { $0 == "bubble-styles.json 中有一条无法解析的条目，已跳过" }.count == 2)
+        // parent 链：用户 → 用户 → 内置
+        let rChain = InputBubbleStyleCatalog.parseUserStyles(data: Data(#"""
+        [
+          {"id":"child","parent":"mid","name":"子","barHeight":28},
+          {"id":"mid","parent":"compact","name":"中","contentInsetX":14,"showHint":true}
+        ]
+        """#.utf8))
+        check("t11: parseUserStyles 用户→用户→内置 parent 链合并",
+              rChain.warnings.isEmpty
+              && rChain.styles["child"]?.baseID == "mid"
+              && rChain.styles["child"]?.barHeight == 28
+              && rChain.styles["child"]?.contentInsetX == 14
+              && rChain.styles["child"]?.showHint == true
+              && rChain.styles["child"]?.textInsetX == 3
+              && rChain.styles["mid"]?.baseID == "compact")
+        let missing = InputBubbleStyleCatalog.parseUserStyles(
+            data: Data(#"[{"id":"m","parent":"ghost"}]"#.utf8))
+        check("t11: parseUserStyles parent 缺失回落 standard 并告警",
+              missing.styles["m"]?.baseID == "standard"
+              && missing.styles["m"]?.contentInsetX == 12 && missing.styles["m"]?.barHeight == 26
+              && missing.warnings == ["用户样式 m 的 parent（ghost）不存在，回落 standard"])
+        let noParent = InputBubbleStyleCatalog.parseUserStyles(data: Data(#"[{"id":"np"}]"#.utf8))
+        check("t11: parseUserStyles 缺 parent 默认 standard",
+              noParent.styles["np"]?.baseID == "standard" && noParent.warnings.isEmpty)
+        let cycle = InputBubbleStyleCatalog.parseUserStyles(
+            data: Data(#"[{"id":"a","parent":"b"},{"id":"b","parent":"a"}]"#.utf8))
+        check("t11: parseUserStyles parent 成环告警且回落 standard",
+              cycle.styles.keys.sorted() == ["a", "b"]
+              && cycle.warnings.contains { $0.contains("用户样式 parent 成环") && $0.contains("回落 standard") }
+              && cycle.warnings.contains { $0.contains("的 parent（") && $0.contains("不存在，回落 standard") }
+              && cycle.styles["a"]?.contentInsetX == 12 && cycle.styles["b"]?.barHeight == 26)
+        let localWarn = InputBubbleStyleCatalog.parseUserStyles(
+            data: Data(#"[{"id":"lw","parent":"standard","barHeight":999,"contentInsetX":-2}]"#.utf8))
+        check("t11: parseUserStyles 合并告警带 id 前缀",
+              localWarn.warnings.contains { $0.hasPrefix("lw: ") && $0.contains("barHeight 999.0 越界，夹到 44.0") }
+              && localWarn.warnings.contains { $0.hasPrefix("lw: ") && $0.contains("contentInsetX -2.0 越界，夹到 0.0") }
+              && localWarn.styles["lw"]?.barHeight == 44 && localWarn.styles["lw"]?.contentInsetX == 0)
+        // L4 exampleJSON 自洽
+        let ex = InputBubbleStyleCatalog.exampleJSON()
+        let lex = InputBubbleStyleCatalog.parseUserStyles(data: Data(ex.utf8))
+        check("t11: style exampleJSON 可解析为 2 套样式零告警",
+              lex.styles.keys.sorted() == ["dense-hint", "wide-relaxed"] && lex.warnings.isEmpty)
+        check("t11: style exampleJSON dense-hint / wide-relaxed 语义",
+              lex.styles["dense-hint"]?.baseID == "compact"
+              && lex.styles["dense-hint"]?.name == "紧凑带提示"
+              && lex.styles["dense-hint"]?.showHint == true
+              && lex.styles["dense-hint"]?.barHeight == 24
+              && lex.styles["dense-hint"]?.contentInsetX == 8
+              && lex.styles["wide-relaxed"]?.baseID == "relaxed"
+              && lex.styles["wide-relaxed"]?.name == "宽行距"
+              && lex.styles["wide-relaxed"]?.contentInsetX == 20
+              && lex.styles["wide-relaxed"]?.lineHeightMultiple == 1.3)
+        check("t11: style exampleJSON 含 _readme 与 styles 键",
+              ex.contains("\"_readme\"") && ex.contains("\"styles\"") && ex.contains("bubble-styles.json"))
+        // L5 文件重载（隔离 home）
+        let baseDir = tmpDir("t11-styles")
+        defer { try? FileManager.default.removeItem(atPath: baseDir) }
+        let vbDir = baseDir + "/.vibefocus"
+        try? FileManager.default.createDirectory(atPath: vbDir, withIntermediateDirectories: true)
+        InputBubbleStyleFiles.writeExampleIfDirectoryExists(home: baseDir)
+        check("t11: writeExampleIfDirectoryExists 样式目录存在时写出示例",
+              (try? String(contentsOfFile: InputBubbleStyleFiles.examplePath(home: baseDir), encoding: .utf8))
+                == InputBubbleStyleCatalog.exampleJSON())
+        let noFile = InputBubbleStyleCatalog.reloadUserStyles(home: baseDir)
+        check("t11: reloadUserStyles 文件不存在 → 空缓存零告警",
+              noFile.isEmpty && InputBubbleStyleCatalog.userStyles.isEmpty
+              && InputBubbleStyleCatalog.userStyleWarnings.isEmpty)
+        try? #"[{"id":"zeta","parent":"standard"},{"id":"alpha","parent":"compact"}]"#.write(
+            toFile: InputBubbleStyleFiles.stylesPath(home: baseDir), atomically: true, encoding: .utf8)
+        let loaded = InputBubbleStyleCatalog.reloadUserStyles(home: baseDir)
+        check("t11: reloadUserStyles 读到 2 套用户样式零告警",
+              loaded.isEmpty && InputBubbleStyleCatalog.userStyles.keys.sorted() == ["alpha", "zeta"])
+        check("t11: activeStyle 用户样式优先于内置",
+              InputBubbleStyleCatalog.activeStyle(id: "zeta").baseID == "standard"
+              && InputBubbleStyleCatalog.activeStyle(id: "alpha").baseID == "compact"
+              && !InputBubbleStyleCatalog.activeStyle(id: "alpha").isBuiltin)
+        check("t11: allStyles 内置在前、用户按 id 排序",
+              InputBubbleStyleCatalog.allStyles.map(\.id)
+              == ["standard", "compact", "relaxed", "minimal", "alpha", "zeta"])
+        try? "oops".write(
+            toFile: InputBubbleStyleFiles.stylesPath(home: baseDir), atomically: true, encoding: .utf8)
+        let broken = InputBubbleStyleCatalog.reloadUserStyles(home: baseDir)
+        check("t11: reloadUserStyles 损坏文件告警并清空缓存",
+              broken == ["bubble-styles.json 不是合法 JSON，已忽略全部自定义样式"]
+              && InputBubbleStyleCatalog.userStyles.isEmpty
+              && InputBubbleStyleCatalog.userStyleWarnings == broken)
+        try? #"[{"id":"hooked","parent":"relaxed"}]"#.write(
+            toFile: InputBubbleStyleFiles.stylesPath(home: baseDir), atomically: true, encoding: .utf8)
+        InputBubbleStyleFiles.homeOverride = baseDir
+        defer { InputBubbleStyleFiles.homeOverride = nil }
+        let hooked = InputBubbleStyleCatalog.reloadUserStyles()
+        check("t11: reloadUserStyles 省略 home 走 homeOverride",
+              hooked.isEmpty && InputBubbleStyleCatalog.userStyles["hooked"]?.baseID == "relaxed")
+        // parseUserStylesFile：缺失 / 合法 / 损坏（不碰缓存）
+        let emptyHome = tmpDir("t11-styles-empty")
+        defer { try? FileManager.default.removeItem(atPath: emptyHome) }
+        let missingFile = InputBubbleStyleCatalog.parseUserStylesFile(home: emptyHome)
+        check("t11: parseUserStylesFile 文件缺失 → 空集零告警",
+              missingFile.styles.isEmpty && missingFile.warnings.isEmpty)
+        let parsedFile = InputBubbleStyleCatalog.parseUserStylesFile(home: baseDir)
+        check("t11: parseUserStylesFile 合法文件",
+              parsedFile.styles.keys.sorted() == ["hooked"] && parsedFile.warnings.isEmpty)
+        let corruptHome = tmpDir("t11-styles-corrupt")
+        defer { try? FileManager.default.removeItem(atPath: corruptHome) }
+        try? FileManager.default.createDirectory(
+            atPath: InputBubbleStyleFiles.directory(home: corruptHome), withIntermediateDirectories: true)
+        try? "{bad".write(
+            toFile: InputBubbleStyleFiles.stylesPath(home: corruptHome), atomically: true, encoding: .utf8)
+        let corruptFile = InputBubbleStyleCatalog.parseUserStylesFile(home: corruptHome)
+        check("t11: parseUserStylesFile 损坏文件告警",
+              corruptFile.styles.isEmpty
+              && corruptFile.warnings == ["bubble-styles.json 不是合法 JSON，已忽略全部自定义样式"])
+        _ = InputBubbleStyleCatalog.reloadUserStyles(home: emptyHome)
+        check("t11: 收尾清空用户样式缓存",
+              InputBubbleStyleCatalog.userStyles.isEmpty && InputBubbleStyleCatalog.allStyles.count == 4)
     }
 }

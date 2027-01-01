@@ -549,5 +549,33 @@ extension RunnerHarness {
             check("styleExample: _readme 条目齐备", example.contains("_readme")
                   && example.contains("lineHeightMultiple"))
         }
+
+        // ===== T1（第四十九轮）纯逻辑层抽离后的新断言 =====
+        do {
+            let std = InputBubbleStyleSpec.standard
+            check("stylePure: needsLineHeightOverride 纯值判定",
+                  !std.needsLineHeightOverride
+                  && !InputBubbleStyleSpec(
+                      id: "x", name: "X", summary: "s", baseID: "x", isBuiltin: false,
+                      lineHeightMultiple: 1.0 + 5e-7).needsLineHeightOverride
+                  && InputBubbleStyleSpec(
+                      id: "x", name: "X", summary: "s", baseID: "x", isBuiltin: false,
+                      lineHeightMultiple: 1.2).needsLineHeightOverride)
+            check("stylePure: paragraphStyle 1.0 不建对象 / 1.2 带倍率",
+                  std.paragraphStyle() == nil
+                  && abs((InputBubbleStyleSpec(
+                      id: "x", name: "X", summary: "s", baseID: "x", isBuiltin: false,
+                      lineHeightMultiple: 1.2).paragraphStyle()?.lineHeightMultiple ?? 0) - 1.2) < 1e-9)
+            let relaxed = InputBubbleStyleCatalog.builtinsByID["relaxed"]!
+            let base = NSParagraphStyle.default.mutableCopy() as! NSMutableParagraphStyle
+            base.lineHeightMultiple = 1.5
+            let merged = relaxed.lineHeightOverride(basedOn: base)
+            check("stylePure: lineHeightOverride 叠到既有段落样式且不改入参",
+                  abs((merged?.lineHeightMultiple ?? 0) - 1.2) < 1e-9
+                  && abs(base.lineHeightMultiple - 1.5) < 1e-9)
+            check("stylePure: lineHeightOverride 1.0 → nil（不注入）",
+                  std.lineHeightOverride(basedOn: base) == nil
+                  && relaxed.lineHeightOverride(basedOn: nil) != nil)
+        }
     }
 }

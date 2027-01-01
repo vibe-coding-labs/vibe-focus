@@ -99,8 +99,8 @@ done
 echo "==> 插桩编译（${#SOURCES[@]} 个纯逻辑源文件，profile-generate + coverage-mapping）"
 if ! "$SWIFTC" -I "$SHIMS_DIR" \
     -profile-generate -profile-coverage-mapping \
-    -o "$BIN" "${SOURCES[@]}" Tests/Linux/PlatformShims.swift Tests/Linux/HostStubs.swift \
-    Tests/Linux/LogStub.swift Tests/Linux/PureLogicTests.swift Tests/Linux/main.swift \
+    -o "$BIN" "${SOURCES[@]}" Tests/Linux/PlatformShims.swift Tests/Linux/AppKitStubs.swift \
+    Tests/Linux/HostStubs.swift Tests/Linux/LogStub.swift Tests/Linux/PureLogicTests.swift Tests/Linux/main.swift \
     2>"$OUT_DIR/coverage-build.log"; then
   echo "linux_pure_logic_coverage: 插桩编译失败" >&2
   grep -E "error:" "$OUT_DIR/coverage-build.log" | head -20 >&2 || cat "$OUT_DIR/coverage-build.log" >&2

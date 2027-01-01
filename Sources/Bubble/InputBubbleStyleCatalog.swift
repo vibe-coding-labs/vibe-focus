@@ -1,5 +1,8 @@
-import AppKit
 import Foundation
+import CoreGraphics
+#if canImport(AppKit)
+import AppKit
+#endif
 
 // Sources/Bubble/InputBubbleStyleCatalog.swift — 气泡版式样式目录（B385，2026-12-22）
 //

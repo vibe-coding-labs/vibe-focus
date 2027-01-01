@@ -1,5 +1,8 @@
-import AppKit
 import Foundation
+import CoreGraphics
+#if canImport(AppKit)
+import AppKit
+#endif
 
 // Sources/Bubble/InputBubbleTheme.swift — 输入气泡主题样式值模型（B384，2026-12-22）
 //
@@ -60,6 +63,7 @@ struct ThemeHexColor: Equatable, Sendable {
         return ThemeHexColor(red: r, green: g, blue: b, alpha: a)
     }
 
+    #if canImport(AppKit)
     var nsColor: NSColor {
         NSColor(
             srgbRed: CGFloat(red) / 255.0,
@@ -68,6 +72,7 @@ struct ThemeHexColor: Equatable, Sendable {
             alpha: CGFloat(alpha) / 255.0
         )
     }
+    #endif
 }
 
 /// 一对亮/暗色值——默认外观跟随系统；强制外观时两槽解析同一槽。
@@ -75,9 +80,11 @@ struct ThemeColorPair: Equatable, Sendable {
     let light: ThemeHexColor
     let dark: ThemeHexColor
 
+    #if canImport(AppKit)
     func nsColor(forAppearance dark: Bool) -> NSColor {
         (dark ? self.dark : self.light).nsColor
     }
+    #endif
 
     static func both(_ color: ThemeHexColor) -> ThemeColorPair {
         ThemeColorPair(light: color, dark: color)
@@ -116,8 +123,20 @@ struct ThemeFontSpec: Codable, Equatable, Sendable {
         ThemeFontSpec(family: nil, size: nil, weight: weight)
     }
 
+    /// 系统字体五档可命名字重（纯值模型，不依赖 AppKit）。原始值对齐 AppKit
+    /// NSFont.Weight 的语义序（regular < medium < semibold < bold < heavy）；
+    /// AppKit 薄映射 `weightedNSFont(size:weight:)` 只做同序映射。
+    struct SystemWeight: Equatable, Sendable {
+        let rawValue: Int
+        static let regular = SystemWeight(rawValue: 3)
+        static let medium = SystemWeight(rawValue: 4)
+        static let semibold = SystemWeight(rawValue: 5)
+        static let bold = SystemWeight(rawValue: 6)
+        static let heavy = SystemWeight(rawValue: 7)
+    }
+
     /// AppKit 系统字体只有五档可命名字重；任意 int 就近映射。
-    static func systemWeight(for numeric: Int) -> NSFont.Weight {
+    static func systemWeight(for numeric: Int) -> SystemWeight {
         switch numeric {
         case ..<350: return .regular
         case ..<550: return .medium
@@ -173,6 +192,7 @@ struct InputBubbleThemeSpec: Equatable, Sendable {
     let font: ThemeFontSpec
 
     // 色值便捷取用（dark = 解析后的外观槽）
+    #if canImport(AppKit)
     func color(_ pair: ThemeColorPair, dark: Bool) -> NSColor { pair.nsColor(forAppearance: dark) }
 
     func borderColor(dark: Bool) -> NSColor { color(border, dark: dark) }
@@ -190,18 +210,50 @@ struct InputBubbleThemeSpec: Equatable, Sendable {
     func cardBackground(dark: Bool) -> NSColor {
         background.nsColor(forAppearance: dark).withAlphaComponent(backgroundAlpha)
     }
+    #endif
+
+    /// 角色字体解析结果（纯值）：解析后的字号 + 可用的命名家族（nil = 回落系统字体）。
+    /// AppKit 薄映射 `font(role:)` 与 Linux 直测共用这一份口径。
+    struct ResolvedFont: Equatable, Sendable {
+        let family: String?
+        let size: CGFloat
+        let weight: ThemeFontSpec.SystemWeight
+    }
+
+    /// 纯值字体解析（不触碰 NSFont）。
+    func resolvedFont(role: ThemeFontRole) -> ResolvedFont {
+        let size = CGFloat(font.size ?? Double(role.defaultSize))
+        let weight = ThemeFontSpec.systemWeight(for: font.weight ?? 400)
+        let family = font.family.flatMap {
+            InputBubbleThemeCatalog.isAvailableFontFamily($0) ? $0 : nil
+        }
+        return ResolvedFont(family: family, size: size, weight: weight)
+    }
+
+    #if canImport(AppKit)
+    /// 纯值字重 → AppKit NSFont.Weight 薄映射（同序 rawValue：3/4/5/6/7）。
+    static func nsWeight(for weight: ThemeFontSpec.SystemWeight) -> NSFont.Weight {
+        switch weight.rawValue {
+        case 3: return .regular
+        case 4: return .medium
+        case 5: return .semibold
+        case 6: return .bold
+        default: return .heavy
+        }
+    }
 
     /// 角色字体：家族名必须在系统可用名单内才生效（防手写任意字体名把中文变豆腐块）；
     /// 未知家族静默回落系统字体，字号/字重照用。
     func font(role: ThemeFontRole) -> NSFont {
-        let size = CGFloat(font.size ?? Double(role.defaultSize))
-        let weight = ThemeFontSpec.systemWeight(for: font.weight ?? 400)
-        if let family = font.family, InputBubbleThemeCatalog.isAvailableFontFamily(family),
-           let named = NSFont(name: family, size: size) {
+        let resolved = resolvedFont(role: role)
+        if let family = resolved.family,
+           let named = NSFont(name: family, size: resolved.size) {
             return named
         }
-        return NSFont.systemFont(ofSize: size, weight: weight)
+        return NSFont.systemFont(ofSize: resolved.size,
+                                 weight: Self.nsWeight(for: resolved.weight))
     }
+    #endif
 
     static let fontSizeClamp: ClosedRange<CGFloat> = 8...32
     static let cornerRadiusClamp: ClosedRange<CGFloat> = 0...30

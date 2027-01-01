@@ -546,5 +546,76 @@ extension RunnerHarness {
                   example.contains("_readme") && example.contains("parent")
                   && example.contains("#RRGGBB"))
         }
+
+        // ===== T1（第四十九轮）纯逻辑层抽离后的新断言（macOS 真 AppKit 薄映射） =====
+        do {
+            // 纯值字体解析：SystemWeight 五档 + ResolvedFont
+            check("themePure: SystemWeight rawValue 3...7",
+                  ThemeFontSpec.SystemWeight.regular.rawValue == 3
+                  && ThemeFontSpec.SystemWeight.medium.rawValue == 4
+                  && ThemeFontSpec.SystemWeight.semibold.rawValue == 5
+                  && ThemeFontSpec.SystemWeight.bold.rawValue == 6
+                  && ThemeFontSpec.SystemWeight.heavy.rawValue == 7)
+            check("themePure: systemWeight 边界 349/350/549/550/649/650/749/750",
+                  ThemeFontSpec.systemWeight(for: 349) == .regular
+                  && ThemeFontSpec.systemWeight(for: 350) == .medium
+                  && ThemeFontSpec.systemWeight(for: 549) == .medium
+                  && ThemeFontSpec.systemWeight(for: 550) == .semibold
+                  && ThemeFontSpec.systemWeight(for: 649) == .semibold
+                  && ThemeFontSpec.systemWeight(for: 650) == .bold
+                  && ThemeFontSpec.systemWeight(for: 749) == .bold
+                  && ThemeFontSpec.systemWeight(for: 750) == .heavy)
+            check("themePure: nsWeight 五档同序映射",
+                  InputBubbleThemeSpec.nsWeight(for: .regular) == .regular
+                  && InputBubbleThemeSpec.nsWeight(for: .medium) == .medium
+                  && InputBubbleThemeSpec.nsWeight(for: .semibold) == .semibold
+                  && InputBubbleThemeSpec.nsWeight(for: .bold) == .bold
+                  && InputBubbleThemeSpec.nsWeight(for: .heavy) == .heavy
+                  && InputBubbleThemeSpec.nsWeight(for: ThemeFontSpec.SystemWeight(rawValue: 42)) == .heavy)
+            let terminalSpec = InputBubbleThemeCatalog.builtinsByID["terminal"]!
+            let menloResolved = terminalSpec.resolvedFont(role: .body)
+            check("themePure: resolvedFont 可用家族保留 Menlo",
+                  menloResolved.family == "Menlo" && menloResolved.size == 12.5
+                  && menloResolved.weight == .medium)
+            let creamSpec = InputBubbleThemeCatalog.builtinsByID["cream"]!
+            let creamResolved = creamSpec.resolvedFont(role: .body)
+            check("themePure: resolvedFont 系统字体缺省 size 13 / regular",
+                  creamResolved.family == nil && creamResolved.size == 13
+                  && creamResolved.weight == .medium)
+            // 未知家族告警 + 纯值回落（injectedFontFamilies 测试缝，结束后恢复）
+            let originalFamilies = InputBubbleThemeCatalog.injectedFontFamilies
+            defer { InputBubbleThemeCatalog.injectedFontFamilies = originalFamilies }
+            InputBubbleThemeCatalog.injectedFontFamilies = ["Menlo"]
+            do {
+                var doc = BubbleThemeDocument()
+                doc.font = ThemeFontDocument(family: "No Such Family", size: 11, weight: 800)
+                var warns: [String] = []
+                let merged = InputBubbleThemeResolver.merge(
+                    document: doc, parent: creamSpec, id: "pure-u", warnings: &warns)
+                check("themePure: 未知字体家族告警并回落系统字体",
+                      warns == ["字体家族不可用（No Such Family），回落系统字体"]
+                      && merged.font.family == nil && merged.font.size == 11
+                      && merged.font.weight == 800)
+                let mergedFont = merged.font(role: .body)
+                check("themePure: 未知家族 font(role:) 回落系统字体且字号 11",
+                      mergedFont.familyName != "No Such Family" && mergedFont.pointSize == 11)
+            }
+            check("themePure: isAvailableFontFamily 注入名单生效",
+                  InputBubbleThemeCatalog.isAvailableFontFamily("Menlo")
+                  && !InputBubbleThemeCatalog.isAvailableFontFamily("No Such Family"))
+            // isDark 纯值入口 + NSAppearance 薄映射
+            check("themePure: isDark(systemIsDark:override:) 三态",
+                  InputBubbleThemeCatalog.isDark(systemIsDark: true, override: .system) == true
+                  && InputBubbleThemeCatalog.isDark(systemIsDark: false, override: .system) == false
+                  && InputBubbleThemeCatalog.isDark(systemIsDark: true, override: .light) == false
+                  && InputBubbleThemeCatalog.isDark(systemIsDark: false, override: .dark) == true)
+            let aqua = NSAppearance(named: .aqua)!
+            let darkAqua = NSAppearance(named: .darkAqua)!
+            check("themePure: isDark(appearance:override:) 亮暗外观三态",
+                  InputBubbleThemeCatalog.isDark(appearance: aqua, override: .system) == false
+                  && InputBubbleThemeCatalog.isDark(appearance: darkAqua, override: .system) == true
+                  && InputBubbleThemeCatalog.isDark(appearance: darkAqua, override: .light) == false
+                  && InputBubbleThemeCatalog.isDark(appearance: aqua, override: .dark) == true)
+        }
     }
 }

@@ -41,6 +41,8 @@ class LinuxPureLogicTests(unittest.TestCase):
         self.assertTrue((ROOT / "Tests" / "Linux" / "PlatformShims.swift").is_file())
         self.assertTrue((ROOT / "Tests" / "Linux" / "HostStubs.swift").is_file())
         self.assertIn("HostStubs.swift", body)
+        self.assertTrue((ROOT / "Tests" / "Linux" / "AppKitStubs.swift").is_file())
+        self.assertIn("AppKitStubs.swift", body)
 
     def test_runner_with_bad_explicit_compiler_does_not_succeed(self):
         result = subprocess.run(

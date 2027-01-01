@@ -1,5 +1,8 @@
-import AppKit
 import Foundation
+import CoreGraphics
+#if canImport(AppKit)
+import AppKit
+#endif
 
 // Sources/Bubble/InputBubbleStyle.swift — 输入气泡版式样式值模型（B385，2026-12-22）
 //
@@ -104,9 +107,15 @@ struct InputBubbleStyleSpec: Equatable, Sendable {
     static let lineHeightMultipleClamp: ClosedRange<CGFloat> = 0.8...2.0
     static let borderWidthClamp: ClosedRange<CGFloat> = 0...4
 
+    /// 是否注入行距（1.0 = 系统默认，不建段落样式对象）。纯值判定，薄映射共用。
+    var needsLineHeightOverride: Bool {
+        abs(lineHeightMultiple - 1.0) > 1e-6
+    }
+
+    #if canImport(AppKit)
     /// 文本容器使用的段落样式（行距倍数；1.0 = 系统默认，不建对象）
     func paragraphStyle() -> NSParagraphStyle? {
-        guard abs(lineHeightMultiple - 1.0) > 1e-6 else { return nil }
+        guard needsLineHeightOverride else { return nil }
         let style = NSMutableParagraphStyle()
         style.lineHeightMultiple = lineHeightMultiple
         return style
@@ -115,12 +124,13 @@ struct InputBubbleStyleSpec: Equatable, Sendable {
     /// 把行距叠加到既有段落样式上（不整体替换——保住 AppKit 文本系统的其它默认项）。
     /// nil = 不注入（1.0 时长 1 的倍率在 NSTextView 上视觉等价默认）。
     func lineHeightOverride(basedOn base: NSParagraphStyle?) -> NSParagraphStyle? {
-        guard abs(lineHeightMultiple - 1.0) > 1e-6 else { return nil }
+        guard needsLineHeightOverride else { return nil }
         let origin = base ?? NSParagraphStyle.default
         let merged = (origin.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
         merged.lineHeightMultiple = lineHeightMultiple
         return merged
     }
+    #endif
 }
 
 // MARK: - 文件模型（JSON 形态，全部字段可缺省）

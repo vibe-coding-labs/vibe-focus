@@ -1,5 +1,8 @@
-import AppKit
 import Foundation
+import CoreGraphics
+#if canImport(AppKit)
+import AppKit
+#endif
 
 // Sources/Bubble/InputBubbleThemeCatalog.swift — 气泡主题目录（B384，2026-12-22）
 //
@@ -239,14 +242,35 @@ enum InputBubbleThemeCatalog {
 
     // MARK: 字体家族可用性（Resolver 也调，做成目录级静态入口）
 
-    /// 系统可用字体家族名单（首查缓存；NSFontManager 主线程访问）。
-    /// nonisolated(unsafe)：只被 nonisolated 字体可用性检查读/写，实际调用都在
-    /// 主线程（视图构造/主题解析），并发风险面为零（仓库既有模式）。
+    /// 系统可用字体家族名单（首查缓存）。nonisolated(unsafe)：只被 nonisolated
+    /// 字体可用性检查读/写，实际调用都在主线程（视图构造/主题解析），并发风险面为零。
     nonisolated(unsafe) private static var fontFamilyCache: Set<String>?
+
+    /// 字体家族名单来源缝：生产走 NSFontManager（AppKit 薄映射）；Linux 直测与离线
+    /// 校验可注入固定名单（`injectedFontFamilies`）或替换 provider，不依赖系统字体管理器。
+    nonisolated(unsafe) static var fontFamiliesProvider: (() -> [String])? = {
+        #if canImport(AppKit)
+        return NSFontManager.shared.availableFontFamilies
+        #else
+        return ["Menlo", "Helvetica Neue", "SF Mono"]
+        #endif
+    }
+
+    /// 测试接缝：直接给可用家族名单（nil = 恢复 provider 来源）；设置时同时清空缓存。
+    nonisolated(unsafe) static var injectedFontFamilies: Set<String>? = nil {
+        didSet {
+            fontFamilyCache = injectedFontFamilies
+        }
+    }
 
     nonisolated static func isAvailableFontFamily(_ family: String) -> Bool {
         if let cached = fontFamilyCache { return cached.contains(family) }
-        let families = Set(NSFontManager.shared.availableFontFamilies)
+        let families: Set<String>
+        if let injected = injectedFontFamilies {
+            families = injected
+        } else {
+            families = Set((fontFamiliesProvider ?? { [] })())
+        }
         fontFamilyCache = families
         return families.contains(family)
     }
@@ -271,10 +295,18 @@ enum InputBubbleThemeCatalog {
         InputBubblePreferences.appearanceOverride.forcedDark()
     }
 
+    /// 解析外观（纯值入口，不依赖 NSAppearance）：强制外观优先，否则按系统是否暗色。
+    static func isDark(systemIsDark: Bool, override: ThemeAppearanceOverride = InputBubblePreferences.appearanceOverride) -> Bool {
+        if let forced = override.forcedDark() { return forced }
+        return systemIsDark
+    }
+
+    #if canImport(AppKit)
     /// 视图层统一入口：主题 + 解析外观（按 view.effectiveAppearance + 强制策略）。
     static func resolvedTheme(for appearance: NSAppearance) -> (theme: InputBubbleThemeSpec, dark: Bool) {
         let theme = activeTheme()
         let dark = isDark(appearance: appearance)
         return (theme, dark)
     }
+    #endif
 }

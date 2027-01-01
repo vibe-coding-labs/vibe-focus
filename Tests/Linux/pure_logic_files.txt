@@ -110,3 +110,9 @@ Sources/App/SoundPreferencesModels.swift
 Sources/App/ProjectSoundResolver.swift
 Sources/TerminalGrid/TerminalGridStore.swift
 Sources/SessionRestore/SessionRestoreStore.swift
+Sources/Bubble/InputBubbleTheme.swift
+Sources/Bubble/InputBubbleThemeDocument.swift
+Sources/Bubble/InputBubbleThemeCatalog.swift
+Sources/Bubble/InputBubbleThemeCatalog+UserFiles.swift
+Sources/Bubble/InputBubbleStyle.swift
+Sources/Bubble/InputBubbleStyleCatalog.swift
