@@ -617,5 +617,147 @@ extension RunnerHarness {
                   && InputBubbleThemeCatalog.isDark(appearance: darkAqua, override: .light) == false
                   && InputBubbleThemeCatalog.isDark(appearance: aqua, override: .dark) == true)
         }
+
+        // ===== T2 全链路 token 化：cream 默认渲染值锁定 + 新字段解析/夹取/覆盖 =====
+        do {
+            let savedFamilies = InputBubbleThemeCatalog.injectedFontFamilies
+            InputBubbleThemeCatalog.injectedFontFamilies = ["Menlo", "Helvetica Neue"]
+            defer { InputBubbleThemeCatalog.injectedFontFamilies = savedFamilies }
+            let creamSpec = InputBubbleThemeCatalog.builtinsByID["cream"]!
+            // 1) cream 新字段默认值 = 旧硬编码渲染值（颜色/描边/透明度/几何逐项）
+            check("themeToken: cream buttonText 纯白两槽 → buttonTextColor 亮暗均纯白",
+                  creamSpec.buttonText.light == ThemeHexColor(red: 255, green: 255, blue: 255)
+                  && creamSpec.buttonText.dark == ThemeHexColor(red: 255, green: 255, blue: 255))
+            var btr: CGFloat = 0, btg: CGFloat = 0, btb: CGFloat = 0, bta: CGFloat = 0
+            creamSpec.buttonTextColor(dark: false).getRed(&btr, green: &btg, blue: &btb, alpha: &bta)
+            var btdr: CGFloat = 0, btdg: CGFloat = 0, btdb: CGFloat = 0, btda: CGFloat = 0
+            creamSpec.buttonTextColor(dark: true).getRed(&btdr, green: &btdg, blue: &btdb, alpha: &btda)
+            check("themeToken: cream buttonTextColor AppKit 取值纯白",
+                  abs(btr - 1) < 0.01 && abs(btg - 1) < 0.01 && abs(btb - 1) < 0.01
+                  && abs(btdr - 1) < 0.01 && abs(btdg - 1) < 0.01 && abs(btdb - 1) < 0.01)
+            check("themeToken: cream 描边宽度/圆角/关闭钮/握把默认值",
+                  creamSpec.outlineStrokeWidth == 1.2 && creamSpec.buttonCornerRadius == 7
+                  && creamSpec.squareCornerRadius == 2 && creamSpec.closeStrokeWidth == 1.4
+                  && creamSpec.closeAlpha == 0.9 && creamSpec.closeInset == 4.5
+                  && creamSpec.gripStrokeWidth == 1.2 && creamSpec.gripAlpha == 0.8
+                  && creamSpec.gripOffsets == [2, 6, 10])
+            check("themeToken: cream 历史面板/行透明度与描边默认值",
+                  creamSpec.badgeFillAlpha == 0.14 && creamSpec.panelBackgroundAlpha == 0.98
+                  && creamSpec.panelBorderWidth == 1 && creamSpec.rowBorderWidth == 1
+                  && creamSpec.rowInset == 2 && creamSpec.rowCornerRadius == 8
+                  && creamSpec.historyStrokeWidth == 0 && creamSpec.historyAlpha == 1)
+            var pr: CGFloat = 0, pg: CGFloat = 0, pb: CGFloat = 0, pa: CGFloat = 0
+            creamSpec.panelBackground(dark: false).getRed(&pr, green: &pg, blue: &pb, alpha: &pa)
+            var gr: CGFloat = 0, gg: CGFloat = 0, gb: CGFloat = 0, ga: CGFloat = 0
+            creamSpec.background.nsColor(forAppearance: false).getRed(&gr, green: &gg, blue: &gb, alpha: &ga)
+            check("themeToken: panelBackground 亮色叠加 0.98 透明度",
+                  abs(pr - gr) < 0.01 && abs(pg - gg) < 0.01 && abs(pb - gb) < 0.01
+                  && abs(pa - 0.98) < 0.001)
+            check("themeToken: cream 等宽字体/标题层级默认规则",
+                  creamSpec.codeFontFamily == "Menlo"
+                  && creamSpec.headingFontSizes == [1: 20, 2: 17, 3: 15, 4: 14, 5: 13, 6: 12]
+                  && creamSpec.headingBoldMinLevel == 5 && creamSpec.headingAccentMaxLevel == 3
+                  && creamSpec.roleFonts.isEmpty
+                  && !creamSpec.headingIsSemibold(level: 4) && creamSpec.headingIsSemibold(level: 5)
+                  && creamSpec.headingUsesAccent(level: 3) && !creamSpec.headingUsesAccent(level: 4))
+            check("themeToken: 6 套内置主题新字段默认一致（观感零漂移契约）",
+                  InputBubbleThemeCatalog.builtins.allSatisfy {
+                      $0.buttonText == creamSpec.buttonText
+                      && $0.outlineStrokeWidth == 1.2 && $0.buttonCornerRadius == 7
+                      && $0.squareCornerRadius == 2 && $0.closeStrokeWidth == 1.4
+                      && $0.closeAlpha == 0.9 && $0.closeInset == 4.5
+                      && $0.gripStrokeWidth == 1.2 && $0.gripAlpha == 0.8
+                      && $0.gripOffsets == [2, 6, 10] && $0.badgeFillAlpha == 0.14
+                      && $0.panelBackgroundAlpha == 0.98 && $0.panelBorderWidth == 1
+                      && $0.rowBorderWidth == 1 && $0.rowInset == 2 && $0.rowCornerRadius == 8
+                      && $0.historyStrokeWidth == 0 && $0.historyAlpha == 1
+                      && $0.codeFontFamily == "Menlo"
+                      && $0.headingFontSizes == [1: 20, 2: 17, 3: 15, 4: 14, 5: 13, 6: 12]
+                      && $0.headingBoldMinLevel == 5 && $0.headingAccentMaxLevel == 3
+                  })
+            // 2) 新字段文档解析/夹取/覆盖（真实字体环境，不注入名单）
+            var doc = BubbleThemeDocument()
+            doc.id = "tok-runner"; doc.parent = "cream"
+            doc.buttonText = ThemeColorDocument(light: "#101010", dark: "#202020")
+            doc.outlineStrokeWidth = 2.4; doc.closeStrokeWidth = 1.8; doc.closeAlpha = 0.7
+            doc.closeInset = 6; doc.gripStrokeWidth = 1.6; doc.gripAlpha = 0.6
+            doc.gripOffsets = [1, 3, 5, 7]
+            doc.badgeFillAlpha = 0.2; doc.panelBackgroundAlpha = 0.9; doc.panelBorderWidth = 2
+            doc.rowBorderWidth = 1.5; doc.rowInset = 3; doc.rowCornerRadius = 9
+            doc.historyStrokeWidth = 1; doc.historyAlpha = 0.9
+            doc.codeFontFamily = "Menlo"
+            doc.headingFontSizes = ["1": 24, "6": 13]
+            doc.headingBoldMinLevel = 4; doc.headingAccentMaxLevel = 2
+            doc.roleFonts = ["body": ThemeRoleFontDocument(family: "Menlo", size: 14, weight: 500)]
+            var warnsOK: [String] = []
+            let merged = InputBubbleThemeResolver.merge(
+                document: doc, parent: creamSpec, id: "tok-runner", warnings: &warnsOK)
+            check("themeToken: merge 新字段全量覆盖零告警",
+                  warnsOK.isEmpty && merged.buttonText.light == ThemeHexColor(red: 0x10, green: 0x10, blue: 0x10)
+                  && merged.buttonText.dark == ThemeHexColor(red: 0x20, green: 0x20, blue: 0x20)
+                  && merged.outlineStrokeWidth == 2.4 && merged.closeStrokeWidth == 1.8
+                  && merged.closeAlpha == 0.7 && merged.closeInset == 6
+                  && merged.gripStrokeWidth == 1.6 && merged.gripAlpha == 0.6
+                  && merged.gripOffsets == [1, 3, 5, 7] && merged.badgeFillAlpha == 0.2
+                  && merged.panelBackgroundAlpha == 0.9 && merged.panelBorderWidth == 2
+                  && merged.rowBorderWidth == 1.5 && merged.rowInset == 3
+                  && merged.rowCornerRadius == 9 && merged.historyStrokeWidth == 1
+                  && merged.historyAlpha == 0.9 && merged.codeFontFamily == "Menlo"
+                  && merged.headingFontSizes[1] == 24 && merged.headingFontSizes[6] == 13
+                  && merged.headingFontSizes[2] == 17
+                  && merged.headingBoldMinLevel == 4 && merged.headingAccentMaxLevel == 2
+                  && merged.roleFonts["body"] == ThemeFontSpec(family: "Menlo", size: 14, weight: 500))
+            check("themeToken: 角色字体覆盖落到 resolvedFont 与 NSFont 薄映射",
+                  merged.resolvedFont(role: .body).size == 14
+                  && merged.resolvedFont(role: .body).weight == .medium
+                  && merged.font(role: .body).familyName == "Menlo"
+                  && merged.font(role: .body).pointSize == 14)
+            var mr: CGFloat = 0, mg: CGFloat = 0, mb: CGFloat = 0, ma: CGFloat = 0
+            merged.panelBackground(dark: false).getRed(&mr, green: &mg, blue: &mb, alpha: &ma)
+            check("themeToken: panelBackgroundAlpha 覆盖生效", abs(ma - 0.9) < 0.001)
+            // 3) 夹取 + 不可用字体家族告警（字体名单已注入：CI/真机都确定性）
+            var bad = BubbleThemeDocument()
+            bad.outlineStrokeWidth = 99
+            bad.closeAlpha = -1
+            bad.gripOffsets = [-5, 60]
+            bad.panelBackgroundAlpha = 5
+            bad.codeFontFamily = "No Such Family"
+            bad.headingFontSizes = ["0": 20, "1": 99]
+            bad.headingBoldMinLevel = 9; bad.headingAccentMaxLevel = 9
+            bad.roleFonts = ["nope": ThemeRoleFontDocument(family: "Menlo", size: 12, weight: 400),
+                             "body": ThemeRoleFontDocument(family: "No Such Family", size: 99, weight: 50)]
+            var warnsBad: [String] = []
+            let clamped = InputBubbleThemeResolver.merge(
+                document: bad, parent: creamSpec, id: "tok-bad", warnings: &warnsBad)
+            check("themeToken: 新字段夹取落点",
+                  clamped.outlineStrokeWidth == 6 && clamped.closeAlpha == 0
+                  && clamped.gripOffsets == [0, 40] && clamped.panelBackgroundAlpha == 1
+                  && clamped.codeFontFamily == "Menlo"
+                  && clamped.headingFontSizes[1] == 40 && clamped.headingFontSizes[2] == 17
+                  && clamped.headingBoldMinLevel == 7 && clamped.headingAccentMaxLevel == 6
+                  && clamped.roleFonts["nope"] == nil
+                  && clamped.roleFonts["body"] == ThemeFontSpec(family: nil, size: 32, weight: 100))
+            check("themeToken: 夹取/不可用告警逐条存在",
+                  warnsBad == ["gripOffsets[0] -5.0 越界，夹到 0.0",
+                               "gripOffsets[1] 60.0 越界，夹到 40.0",
+                               "outlineStrokeWidth 99.0 越界，夹到 6.0",
+                               "closeAlpha -1.0 越界，夹到 0.0",
+                               "panelBackgroundAlpha 5.0 越界，夹到 1.0",
+                               "等宽字体家族不可用（No Such Family），回落继承值",
+                               "headingFontSizes 键 0 非法，忽略",
+                               "headingFontSizes[1] 99.0 越界，夹到 40.0",
+                               "headingBoldMinLevel 9 越界，夹到 7",
+                               "headingAccentMaxLevel 9 越界，夹到 6",
+                               "角色字体 body 家族不可用（No Such Family），回落系统字体",
+                               "角色字体 body 字号 99.0 越界，夹到 32.0",
+                               "角色字体 body 字重 50 越界，夹到 100",
+                               "roleFonts 角色未知（nope），忽略"])
+            // 4) 角色字体逐角色默认落点（不覆盖时与旧 font(role:) 口径一致）
+            let rolesOK = ThemeFontRole.allCases.allSatisfy { role in
+                let f = creamSpec.resolvedFont(role: role)
+                return f.family == nil && f.size == role.defaultSize && f.weight == .medium
+            }
+            check("themeToken: cream 六角色默认字号/系统家族不变", rolesOK)
+        }
     }
 }

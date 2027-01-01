@@ -264,14 +264,17 @@ enum InputBubbleStyleCatalog {
             "name": "紧凑带提示",
             "parent": "compact",
             "showHint": true,
-            "barHeight": 24
+            "barHeight": 24,
+            "rowSpacing": 4
           },
           {
             "id": "wide-relaxed",
             "name": "宽行距",
             "parent": "relaxed",
             "contentInsetX": 20,
-            "lineHeightMultiple": 1.3
+            "lineHeightMultiple": 1.3,
+            "panelWidth": 480,
+            "headerHeight": 60
           }
         ]
         """

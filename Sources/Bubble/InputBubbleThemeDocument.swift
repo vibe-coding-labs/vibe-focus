@@ -4,6 +4,8 @@ import CoreGraphics
 // MARK: - 主题文档模型与解析器（从 InputBubbleTheme.swift 机械拆出，第四十八轮 T3，零行为变更）
 // ThemeAppearanceOverride 归外观策略；BubbleThemeDocument/ThemeColorDocument/ThemeFontDocument
 // 是 JSON 形态；InputBubbleThemeResolver.merge 是纯合并（原 private nonEmpty 已委托 TextNormalization）。
+// T2 全链路 token 化：新增 buttonText / 描边宽度与透明度 / 关闭钮与握把几何 /
+// 徽章与面板透明度 / 历史行描边与圆角 / 等宽字体族 / 标题层级规则 / 按角色字体覆盖。
 
 // MARK: - 外观覆盖
 
@@ -33,6 +35,32 @@ enum ThemeAppearanceOverride: String, CaseIterable, Codable, Sendable {
 
 // MARK: - 文件模型（JSON 形态，宽容解码）
 
+/// 按角色字体覆盖的 JSON 形态值：对象 {family,size,weight} 或家族名字符串。
+struct ThemeRoleFontDocument: Codable, Equatable, Sendable {
+    let family: String?
+    let size: Double?
+    let weight: Int?
+
+    init(family: String? = nil, size: Double? = nil, weight: Int? = nil) {
+        self.family = family
+        self.size = size
+        self.weight = weight
+    }
+
+    init(from decoder: Decoder) throws {
+        if let family = try? decoder.singleValueContainer().decode(String.self) {
+            self.init(family: family, size: nil, weight: nil)
+            return
+        }
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            family: try c.decodeIfPresent(String.self, forKey: .family),
+            size: try c.decodeIfPresent(Double.self, forKey: .size),
+            weight: try c.decodeIfPresent(Int.self, forKey: .weight)
+        )
+    }
+}
+
 /// 用户主题 JSON 的单条（全部字段可缺省 = 从 parent 继承）。
 struct BubbleThemeDocument: Codable, Equatable, Sendable {
     var id: String? = nil
@@ -58,10 +86,44 @@ struct BubbleThemeDocument: Codable, Equatable, Sendable {
     /// 字体：{"family": ..., "size": ..., "weight": ...}，或 "font": "Menlo"（只给家族）
     var font: ThemeFontDocument? = nil
 
+    // —— T2 新增可自定义面 ——
+    var buttonText: ThemeColorDocument? = nil
+    var outlineStrokeWidth: Double? = nil
+    var buttonCornerRadius: Double? = nil
+    var squareCornerRadius: Double? = nil
+    var closeStrokeWidth: Double? = nil
+    var closeAlpha: Double? = nil
+    var closeInset: Double? = nil
+    var gripStrokeWidth: Double? = nil
+    var gripAlpha: Double? = nil
+    var gripOffsets: [Double]? = nil
+    var badgeFillAlpha: Double? = nil
+    var panelBackgroundAlpha: Double? = nil
+    var panelBorderWidth: Double? = nil
+    var rowBorderWidth: Double? = nil
+    var rowInset: Double? = nil
+    var rowCornerRadius: Double? = nil
+    var historyStrokeWidth: Double? = nil
+    var historyAlpha: Double? = nil
+    /// 等宽字体族（缺省 Menlo；"" = 回落系统等宽）
+    var codeFontFamily: String? = nil
+    /// 标题 1~6 级基准字号（JSON 键为 "1"…"6"）
+    var headingFontSizes: [String: Double]? = nil
+    var headingBoldMinLevel: Int? = nil
+    var headingAccentMaxLevel: Int? = nil
+    /// 按角色字体覆盖：{ "body": "Menlo", "hint": {"family": "Menlo", "size": 10} }
+    var roleFonts: [String: ThemeRoleFontDocument]? = nil
+
     private enum CodingKeys: String, CodingKey {
         case id, name, summary, parent, background, backgroundAlpha, border, accent,
              accentPeach, text, dim, hint, codeBackground, draftBadge, rowFill,
-             rowBorder, cornerRadius, buttonStyle, font
+             rowBorder, cornerRadius, buttonStyle, font,
+             buttonText, outlineStrokeWidth, buttonCornerRadius, squareCornerRadius,
+             closeStrokeWidth, closeAlpha, closeInset, gripStrokeWidth, gripAlpha,
+             gripOffsets, badgeFillAlpha, panelBackgroundAlpha, panelBorderWidth,
+             rowBorderWidth, rowInset, rowCornerRadius, historyStrokeWidth, historyAlpha,
+             codeFontFamily, headingFontSizes, headingBoldMinLevel, headingAccentMaxLevel,
+             roleFonts
     }
 
     init() {}
@@ -92,6 +154,29 @@ struct BubbleThemeDocument: Codable, Equatable, Sendable {
         } else if let family = try? c.decodeIfPresent(String.self, forKey: .font) {
             font = ThemeFontDocument(family: family, size: nil, weight: nil)
         }
+        buttonText = try c.decodeIfPresent(ThemeColorDocument.self, forKey: .buttonText)
+        outlineStrokeWidth = try c.decodeIfPresent(Double.self, forKey: .outlineStrokeWidth)
+        buttonCornerRadius = try c.decodeIfPresent(Double.self, forKey: .buttonCornerRadius)
+        squareCornerRadius = try c.decodeIfPresent(Double.self, forKey: .squareCornerRadius)
+        closeStrokeWidth = try c.decodeIfPresent(Double.self, forKey: .closeStrokeWidth)
+        closeAlpha = try c.decodeIfPresent(Double.self, forKey: .closeAlpha)
+        closeInset = try c.decodeIfPresent(Double.self, forKey: .closeInset)
+        gripStrokeWidth = try c.decodeIfPresent(Double.self, forKey: .gripStrokeWidth)
+        gripAlpha = try c.decodeIfPresent(Double.self, forKey: .gripAlpha)
+        gripOffsets = try c.decodeIfPresent([Double].self, forKey: .gripOffsets)
+        badgeFillAlpha = try c.decodeIfPresent(Double.self, forKey: .badgeFillAlpha)
+        panelBackgroundAlpha = try c.decodeIfPresent(Double.self, forKey: .panelBackgroundAlpha)
+        panelBorderWidth = try c.decodeIfPresent(Double.self, forKey: .panelBorderWidth)
+        rowBorderWidth = try c.decodeIfPresent(Double.self, forKey: .rowBorderWidth)
+        rowInset = try c.decodeIfPresent(Double.self, forKey: .rowInset)
+        rowCornerRadius = try c.decodeIfPresent(Double.self, forKey: .rowCornerRadius)
+        historyStrokeWidth = try c.decodeIfPresent(Double.self, forKey: .historyStrokeWidth)
+        historyAlpha = try c.decodeIfPresent(Double.self, forKey: .historyAlpha)
+        codeFontFamily = try c.decodeIfPresent(String.self, forKey: .codeFontFamily)
+        headingFontSizes = try c.decodeIfPresent([String: Double].self, forKey: .headingFontSizes)
+        headingBoldMinLevel = try c.decodeIfPresent(Int.self, forKey: .headingBoldMinLevel)
+        headingAccentMaxLevel = try c.decodeIfPresent(Int.self, forKey: .headingAccentMaxLevel)
+        roleFonts = try c.decodeIfPresent([String: ThemeRoleFontDocument].self, forKey: .roleFonts)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -115,6 +200,29 @@ struct BubbleThemeDocument: Codable, Equatable, Sendable {
         try c.encodeIfPresent(cornerRadius, forKey: .cornerRadius)
         try c.encodeIfPresent(buttonStyle, forKey: .buttonStyle)
         try c.encodeIfPresent(font, forKey: .font)
+        try c.encodeIfPresent(buttonText, forKey: .buttonText)
+        try c.encodeIfPresent(outlineStrokeWidth, forKey: .outlineStrokeWidth)
+        try c.encodeIfPresent(buttonCornerRadius, forKey: .buttonCornerRadius)
+        try c.encodeIfPresent(squareCornerRadius, forKey: .squareCornerRadius)
+        try c.encodeIfPresent(closeStrokeWidth, forKey: .closeStrokeWidth)
+        try c.encodeIfPresent(closeAlpha, forKey: .closeAlpha)
+        try c.encodeIfPresent(closeInset, forKey: .closeInset)
+        try c.encodeIfPresent(gripStrokeWidth, forKey: .gripStrokeWidth)
+        try c.encodeIfPresent(gripAlpha, forKey: .gripAlpha)
+        try c.encodeIfPresent(gripOffsets, forKey: .gripOffsets)
+        try c.encodeIfPresent(badgeFillAlpha, forKey: .badgeFillAlpha)
+        try c.encodeIfPresent(panelBackgroundAlpha, forKey: .panelBackgroundAlpha)
+        try c.encodeIfPresent(panelBorderWidth, forKey: .panelBorderWidth)
+        try c.encodeIfPresent(rowBorderWidth, forKey: .rowBorderWidth)
+        try c.encodeIfPresent(rowInset, forKey: .rowInset)
+        try c.encodeIfPresent(rowCornerRadius, forKey: .rowCornerRadius)
+        try c.encodeIfPresent(historyStrokeWidth, forKey: .historyStrokeWidth)
+        try c.encodeIfPresent(historyAlpha, forKey: .historyAlpha)
+        try c.encodeIfPresent(codeFontFamily, forKey: .codeFontFamily)
+        try c.encodeIfPresent(headingFontSizes, forKey: .headingFontSizes)
+        try c.encodeIfPresent(headingBoldMinLevel, forKey: .headingBoldMinLevel)
+        try c.encodeIfPresent(headingAccentMaxLevel, forKey: .headingAccentMaxLevel)
+        try c.encodeIfPresent(roleFonts, forKey: .roleFonts)
     }
 }
 
@@ -164,8 +272,8 @@ struct ThemeFontDocument: Codable, Equatable, Sendable {
 enum InputBubbleThemeResolver {
 
     /// 把一份 JSON 文档合并到 parent 规格上。返回 (结果, 告警)。
-    /// 规则：逐字段覆盖；非法字段回落 parent 值并记告警；alpha/radius 越界夹取；
-    /// 未知 buttonStyle 回落 parent；未知字体家族静默回落系统字体（告警）。
+    /// 规则：逐字段覆盖；非法字段回落 parent 值并记告警；数值越界夹取；
+    /// 未知 buttonStyle 回落 parent；未知字体家族回落继承值（告警）。
     static func merge(
         document: BubbleThemeDocument,
         parent: InputBubbleThemeSpec,
@@ -186,6 +294,28 @@ enum InputBubbleThemeResolver {
                 warnings.append("\(label).dark 色值非法（\(doc.dark!)），回落继承值")
             }
             return ThemeColorPair(light: light, dark: dark)
+        }
+
+        func clamped(
+            _ raw: Double?, _ base: CGFloat, _ range: ClosedRange<CGFloat>, _ label: String
+        ) -> CGFloat {
+            guard let raw else { return base }
+            let value = min(max(CGFloat(raw), range.lowerBound), range.upperBound)
+            if abs(value - CGFloat(raw)) > 1e-9 {
+                warnings.append("\(label) \(raw) 越界，夹到 \(value)")
+            }
+            return value
+        }
+
+        func clampedInt(
+            _ raw: Int?, _ base: Int, _ range: ClosedRange<Int>, _ label: String
+        ) -> Int {
+            guard let raw else { return base }
+            let value = min(max(raw, range.lowerBound), range.upperBound)
+            if value != raw {
+                warnings.append("\(label) \(raw) 越界，夹到 \(value)")
+            }
+            return value
         }
 
         var alpha = parent.backgroundAlpha
@@ -244,6 +374,85 @@ enum InputBubbleThemeResolver {
             font = merged
         }
 
+        // —— 新字段解析（告警追加在旧字段之后，顺序稳定） ——
+        let stroke = InputBubbleThemeSpec.strokeWidthClamp
+        let unit = InputBubbleThemeSpec.alphaUnitClamp
+        let sub = InputBubbleThemeSpec.cornerSubClamp
+
+        var offsets = parent.gripOffsets
+        if let rawOffsets = document.gripOffsets {
+            let cap = 8
+            let limited = rawOffsets.count > cap ? Array(rawOffsets.prefix(cap)) : rawOffsets
+            if rawOffsets.count > cap {
+                warnings.append("gripOffsets 最多 \(cap) 条，已截取前 \(cap) 条")
+            }
+            offsets = limited.enumerated().map { idx, raw in
+                clamped(raw, 2, InputBubbleThemeSpec.gripOffsetClamp, "gripOffsets[\(idx)]")
+            }
+        }
+
+        var codeFamily = parent.codeFontFamily
+        if let rawFamily = document.codeFontFamily {
+            let trimmed = rawFamily.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                codeFamily = nil
+            } else if InputBubbleThemeCatalog.isAvailableFontFamily(trimmed) {
+                codeFamily = trimmed
+            } else {
+                warnings.append("等宽字体家族不可用（\(trimmed)），回落继承值")
+                codeFamily = parent.codeFontFamily
+            }
+        }
+
+        var headingSizes = parent.headingFontSizes
+        if let rawSizes = document.headingFontSizes {
+            for key in rawSizes.keys.sorted() {
+                guard let level = Int(key), (1...6).contains(level), let raw = rawSizes[key] else {
+                    warnings.append("headingFontSizes 键 \(key) 非法，忽略")
+                    continue
+                }
+                headingSizes[level] = clamped(
+                    raw, 13, InputBubbleThemeSpec.headingSizeClamp, "headingFontSizes[\(level)]")
+            }
+        }
+
+        let boldMin = clampedInt(document.headingBoldMinLevel, parent.headingBoldMinLevel,
+                                 InputBubbleThemeSpec.headingBoldMinClamp, "headingBoldMinLevel")
+        let accentMax = clampedInt(document.headingAccentMaxLevel, parent.headingAccentMaxLevel,
+                                   InputBubbleThemeSpec.headingAccentMaxClamp, "headingAccentMaxLevel")
+
+        var roleFonts = parent.roleFonts
+        if let rawRoles = document.roleFonts {
+            for key in rawRoles.keys.sorted() {
+                guard ThemeFontRole(rawValue: key) != nil else {
+                    warnings.append("roleFonts 角色未知（\(key)），忽略")
+                    continue
+                }
+                guard let doc = rawRoles[key] else { continue }
+                var merged = roleFonts[key] ?? ThemeFontSpec()
+                if let family = doc.family {
+                    let trimmed = family.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed.isEmpty {
+                        merged.family = nil
+                    } else if InputBubbleThemeCatalog.isAvailableFontFamily(trimmed) {
+                        merged.family = trimmed
+                    } else {
+                        warnings.append("角色字体 \(key) 家族不可用（\(trimmed)），回落系统字体")
+                        merged.family = nil
+                    }
+                }
+                if let size = doc.size {
+                    let value = clamped(size, 13, InputBubbleThemeSpec.fontSizeClamp, "角色字体 \(key) 字号")
+                    merged.size = Double(value)
+                }
+                if let weight = doc.weight {
+                    let value = clampedInt(weight, 400, 100...900, "角色字体 \(key) 字重")
+                    merged.weight = value
+                }
+                roleFonts[key] = merged
+            }
+        }
+
         return InputBubbleThemeSpec(
             id: id,
             name: name,
@@ -264,7 +473,41 @@ enum InputBubbleThemeResolver {
             rowBorder: color(document.rowBorder, parent.rowBorder, "rowBorder"),
             cornerRadius: radius,
             buttonStyle: button,
-            font: font
+            font: font,
+            buttonText: color(document.buttonText, parent.buttonText, "buttonText"),
+            outlineStrokeWidth: clamped(document.outlineStrokeWidth, parent.outlineStrokeWidth,
+                                       stroke, "outlineStrokeWidth"),
+            buttonCornerRadius: clamped(document.buttonCornerRadius, parent.buttonCornerRadius,
+                                        sub, "buttonCornerRadius"),
+            squareCornerRadius: clamped(document.squareCornerRadius, parent.squareCornerRadius,
+                                        sub, "squareCornerRadius"),
+            closeStrokeWidth: clamped(document.closeStrokeWidth, parent.closeStrokeWidth,
+                                      stroke, "closeStrokeWidth"),
+            closeAlpha: clamped(document.closeAlpha, parent.closeAlpha, unit, "closeAlpha"),
+            closeInset: clamped(document.closeInset, parent.closeInset,
+                                InputBubbleThemeSpec.closeInsetClamp, "closeInset"),
+            gripStrokeWidth: clamped(document.gripStrokeWidth, parent.gripStrokeWidth,
+                                     stroke, "gripStrokeWidth"),
+            gripAlpha: clamped(document.gripAlpha, parent.gripAlpha, unit, "gripAlpha"),
+            gripOffsets: offsets,
+            badgeFillAlpha: clamped(document.badgeFillAlpha, parent.badgeFillAlpha, unit, "badgeFillAlpha"),
+            panelBackgroundAlpha: clamped(document.panelBackgroundAlpha, parent.panelBackgroundAlpha,
+                                         unit, "panelBackgroundAlpha"),
+            panelBorderWidth: clamped(document.panelBorderWidth, parent.panelBorderWidth,
+                                      stroke, "panelBorderWidth"),
+            rowBorderWidth: clamped(document.rowBorderWidth, parent.rowBorderWidth,
+                                    stroke, "rowBorderWidth"),
+            rowInset: clamped(document.rowInset, parent.rowInset, sub, "rowInset"),
+            rowCornerRadius: clamped(document.rowCornerRadius, parent.rowCornerRadius,
+                                     sub, "rowCornerRadius"),
+            historyStrokeWidth: clamped(document.historyStrokeWidth, parent.historyStrokeWidth,
+                                        stroke, "historyStrokeWidth"),
+            historyAlpha: clamped(document.historyAlpha, parent.historyAlpha, unit, "historyAlpha"),
+            codeFontFamily: codeFamily,
+            headingFontSizes: headingSizes,
+            headingBoldMinLevel: boldMin,
+            headingAccentMaxLevel: accentMax,
+            roleFonts: roleFonts
         )
     }
 

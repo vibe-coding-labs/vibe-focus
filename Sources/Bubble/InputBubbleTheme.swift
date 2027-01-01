@@ -189,7 +189,122 @@ struct InputBubbleThemeSpec: Equatable, Sendable {
 
     let cornerRadius: CGFloat
     let buttonStyle: BubbleButtonStyle
-    let font: ThemeFontSpec
+    var font: ThemeFontSpec
+
+    // —— 下列为 T2 全链路 token 化新增的可自定义面；默认值 = 历史硬编码值（旧观感零漂移） ——
+    /// 提交按钮文案色（solidRounded/gradientPill/square 用；outline 用 accent）
+    var buttonText: ThemeColorPair = ThemeColorPair.both(ThemeHexColor(red: 255, green: 255, blue: 255))
+    /// outline 按钮描边宽（旧 1.2）
+    var outlineStrokeWidth: CGFloat = 1.2
+    /// 实心/描边按钮圆角上限（旧 min(7, height/2)）
+    var buttonCornerRadius: CGFloat = 7
+    /// 方角按钮圆角（旧 2）
+    var squareCornerRadius: CGFloat = 2
+    /// 关闭钮（✕）描边宽（旧 1.4）
+    var closeStrokeWidth: CGFloat = 1.4
+    /// 关闭钮描边透明度（旧 0.9）
+    var closeAlpha: CGFloat = 0.9
+    /// 关闭钮 ✕ 内缩（旧 4.5）
+    var closeInset: CGFloat = 4.5
+    /// 握把斜线描边宽（旧 1.2）
+    var gripStrokeWidth: CGFloat = 1.2
+    /// 握把斜线透明度（旧 0.8）
+    var gripAlpha: CGFloat = 0.8
+    /// 握把斜线偏移序列（旧 [2, 6, 10]）
+    var gripOffsets: [CGFloat] = [2, 6, 10]
+    /// 历史徽章胶囊底色透明度（旧 0.14）
+    var badgeFillAlpha: CGFloat = 0.14
+    /// 历史面板底色透明度（旧 0.98）
+    var panelBackgroundAlpha: CGFloat = 0.98
+    /// 历史面板描边宽（旧 1）
+    var panelBorderWidth: CGFloat = 1
+    /// 历史行描边宽（旧 1）
+    var rowBorderWidth: CGFloat = 1
+    /// 历史行描边内缩（旧 2）
+    var rowInset: CGFloat = 2
+    /// 历史行圆角（旧 8）
+    var rowCornerRadius: CGFloat = 8
+    /// 历史钮描边宽（0 = 不描边，旧观感）
+    var historyStrokeWidth: CGFloat = 0
+    /// 历史钮整体透明度（1 = 不透明，旧观感）
+    var historyAlpha: CGFloat = 1
+    /// Markdown 等宽字体族（旧 Menlo；不可用时回落系统等宽）
+    var codeFontFamily: String? = "Menlo"
+    /// Markdown 标题 1~6 级的基准字号（旧 [1:20,2:17,3:15,4:14,5:13,6:12]，随正文 scale 缩放）
+    var headingFontSizes: [Int: CGFloat] = [1: 20, 2: 17, 3: 15, 4: 14, 5: 13, 6: 12]
+    /// 标题从该级起用 semibold（更高级用 bold；旧 5）
+    var headingBoldMinLevel: Int = 5
+    /// 标题不超过该级用 accent 色（更高级用正文色；旧 3）
+    var headingAccentMaxLevel: Int = 3
+    /// 按角色字体覆盖（键 = ThemeFontRole.rawValue；缺省槽继承全局 font）
+    var roleFonts: [String: ThemeFontSpec] = [:]
+
+    init(
+        id: String, name: String, summary: String, baseID: String, isBuiltin: Bool,
+        background: ThemeColorPair, backgroundAlpha: CGFloat, border: ThemeColorPair,
+        accent: ThemeColorPair, accentPeach: ThemeColorPair, text: ThemeColorPair,
+        dim: ThemeColorPair, hint: ThemeColorPair, codeBackground: ThemeColorPair,
+        draftBadge: ThemeColorPair, rowFill: ThemeColorPair, rowBorder: ThemeColorPair,
+        cornerRadius: CGFloat, buttonStyle: BubbleButtonStyle,
+        font: ThemeFontSpec = ThemeFontSpec.system(),
+        buttonText: ThemeColorPair = ThemeColorPair.both(ThemeHexColor(red: 255, green: 255, blue: 255)),
+        outlineStrokeWidth: CGFloat = 1.2, buttonCornerRadius: CGFloat = 7,
+        squareCornerRadius: CGFloat = 2, closeStrokeWidth: CGFloat = 1.4,
+        closeAlpha: CGFloat = 0.9, closeInset: CGFloat = 4.5,
+        gripStrokeWidth: CGFloat = 1.2, gripAlpha: CGFloat = 0.8,
+        gripOffsets: [CGFloat] = [2, 6, 10], badgeFillAlpha: CGFloat = 0.14,
+        panelBackgroundAlpha: CGFloat = 0.98, panelBorderWidth: CGFloat = 1,
+        rowBorderWidth: CGFloat = 1, rowInset: CGFloat = 2, rowCornerRadius: CGFloat = 8,
+        historyStrokeWidth: CGFloat = 0, historyAlpha: CGFloat = 1,
+        codeFontFamily: String? = "Menlo",
+        headingFontSizes: [Int: CGFloat] = [1: 20, 2: 17, 3: 15, 4: 14, 5: 13, 6: 12],
+        headingBoldMinLevel: Int = 5, headingAccentMaxLevel: Int = 3,
+        roleFonts: [String: ThemeFontSpec] = [:]
+    ) {
+        self.id = id
+        self.name = name
+        self.summary = summary
+        self.baseID = baseID
+        self.isBuiltin = isBuiltin
+        self.background = background
+        self.backgroundAlpha = backgroundAlpha
+        self.border = border
+        self.accent = accent
+        self.accentPeach = accentPeach
+        self.text = text
+        self.dim = dim
+        self.hint = hint
+        self.codeBackground = codeBackground
+        self.draftBadge = draftBadge
+        self.rowFill = rowFill
+        self.rowBorder = rowBorder
+        self.cornerRadius = cornerRadius
+        self.buttonStyle = buttonStyle
+        self.font = font
+        self.buttonText = buttonText
+        self.outlineStrokeWidth = outlineStrokeWidth
+        self.buttonCornerRadius = buttonCornerRadius
+        self.squareCornerRadius = squareCornerRadius
+        self.closeStrokeWidth = closeStrokeWidth
+        self.closeAlpha = closeAlpha
+        self.closeInset = closeInset
+        self.gripStrokeWidth = gripStrokeWidth
+        self.gripAlpha = gripAlpha
+        self.gripOffsets = gripOffsets
+        self.badgeFillAlpha = badgeFillAlpha
+        self.panelBackgroundAlpha = panelBackgroundAlpha
+        self.panelBorderWidth = panelBorderWidth
+        self.rowBorderWidth = rowBorderWidth
+        self.rowInset = rowInset
+        self.rowCornerRadius = rowCornerRadius
+        self.historyStrokeWidth = historyStrokeWidth
+        self.historyAlpha = historyAlpha
+        self.codeFontFamily = codeFontFamily
+        self.headingFontSizes = headingFontSizes
+        self.headingBoldMinLevel = headingBoldMinLevel
+        self.headingAccentMaxLevel = headingAccentMaxLevel
+        self.roleFonts = roleFonts
+    }
 
     // 色值便捷取用（dark = 解析后的外观槽）
     #if canImport(AppKit)
@@ -205,10 +320,16 @@ struct InputBubbleThemeSpec: Equatable, Sendable {
     func draftBadgeColor(dark: Bool) -> NSColor { color(draftBadge, dark: dark) }
     func rowFillColor(dark: Bool) -> NSColor { color(rowFill, dark: dark) }
     func rowBorderColor(dark: Bool) -> NSColor { color(rowBorder, dark: dark) }
+    func buttonTextColor(dark: Bool) -> NSColor { color(buttonText, dark: dark) }
 
     /// 半透明叠加后的卡片底色（视图层 draw 直接用）。
     func cardBackground(dark: Bool) -> NSColor {
         background.nsColor(forAppearance: dark).withAlphaComponent(backgroundAlpha)
+    }
+
+    /// 历史面板底色（叠加 panelBackgroundAlpha）。
+    func panelBackground(dark: Bool) -> NSColor {
+        background.nsColor(forAppearance: dark).withAlphaComponent(panelBackgroundAlpha)
     }
     #endif
 
@@ -220,14 +341,35 @@ struct InputBubbleThemeSpec: Equatable, Sendable {
         let weight: ThemeFontSpec.SystemWeight
     }
 
-    /// 纯值字体解析（不触碰 NSFont）。
+    /// 纯值字体解析（不触碰 NSFont）。roleFonts 命中时按字段覆盖全局 font。
     func resolvedFont(role: ThemeFontRole) -> ResolvedFont {
-        let size = CGFloat(font.size ?? Double(role.defaultSize))
-        let weight = ThemeFontSpec.systemWeight(for: font.weight ?? 400)
-        let family = font.family.flatMap {
+        let override = roleFonts[role.rawValue]
+        let size = CGFloat(override?.size ?? font.size ?? Double(role.defaultSize))
+        let weight = ThemeFontSpec.systemWeight(for: override?.weight ?? font.weight ?? 400)
+        let family = (override?.family ?? font.family).flatMap {
             InputBubbleThemeCatalog.isAvailableFontFamily($0) ? $0 : nil
         }
         return ResolvedFont(family: family, size: size, weight: weight)
+    }
+
+    /// Markdown 等宽字体族解析（不可用回落 nil = 系统等宽）。
+    func resolvedCodeFontFamily() -> String? {
+        codeFontFamily.flatMap { InputBubbleThemeCatalog.isAvailableFontFamily($0) ? $0 : nil }
+    }
+
+    /// Markdown 标题基准字号（未知级别回落 13，与旧 headingFontSizes[level] ?? 13 一致）。
+    func headingFontSizeBase(forLevel level: Int) -> CGFloat {
+        headingFontSizes[level] ?? 13
+    }
+
+    /// 标题是否用 semibold（否则 bold）。
+    func headingIsSemibold(level: Int) -> Bool {
+        level >= headingBoldMinLevel
+    }
+
+    /// 标题是否用 accent 色（否则正文色）。
+    func headingUsesAccent(level: Int) -> Bool {
+        level <= headingAccentMaxLevel
     }
 
     #if canImport(AppKit)
@@ -258,4 +400,12 @@ struct InputBubbleThemeSpec: Equatable, Sendable {
     static let fontSizeClamp: ClosedRange<CGFloat> = 8...32
     static let cornerRadiusClamp: ClosedRange<CGFloat> = 0...30
     static let backgroundAlphaClamp: ClosedRange<CGFloat> = 0.2...1.0
+    static let strokeWidthClamp: ClosedRange<CGFloat> = 0...6
+    static let alphaUnitClamp: ClosedRange<CGFloat> = 0...1
+    static let closeInsetClamp: ClosedRange<CGFloat> = 0...12
+    static let headingSizeClamp: ClosedRange<CGFloat> = 10...40
+    static let cornerSubClamp: ClosedRange<CGFloat> = 0...16
+    static let gripOffsetClamp: ClosedRange<CGFloat> = 0...40
+    static let headingBoldMinClamp: ClosedRange<Int> = 1...7
+    static let headingAccentMaxClamp: ClosedRange<Int> = 0...6
 }

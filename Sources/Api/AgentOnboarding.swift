@@ -102,23 +102,46 @@ enum AgentOnboarding {
            `bubble-themes.example.json` 是模板，可复制改名）。不需要的字段一律省略，
            自动从 `parent` 继承——只改 accent 一个颜色就只用写它。
            字段：background / border / accent / accentPeach / text / dim / hint /
-           codeBackground / draftBadge / rowFill / rowBorder（颜色 "#RRGGBB" 或
+           buttonText / codeBackground / draftBadge / rowFill / rowBorder（颜色 "#RRGGBB" 或
            {light, dark}）、backgroundAlpha、cornerRadius、buttonStyle
-           （gradientPill / solidRounded / outline / square）、font
+           （gradientPill / solidRounded / outline / square）、buttonCornerRadius、
+           squareCornerRadius、outlineStrokeWidth、closeStrokeWidth、closeAlpha、
+           closeInset、gripStrokeWidth、gripAlpha、gripOffsets、badgeFillAlpha、
+           panelBackgroundAlpha、panelBorderWidth、rowBorderWidth、rowInset、
+           rowCornerRadius、historyStrokeWidth、historyAlpha、codeFontFamily、
+           headingFontSizes（{"1":20,…,"6":12}）、headingBoldMinLevel、
+           headingAccentMaxLevel、roleFonts（{角色:{family,size,weight}}）、font
            （{family, size, weight}，family 必须是系统已装字体，如 Menlo）。
         3. `settings set --key bubble.appearance --value dark|light|system` 选外观槽。
         4. `bubble theme set --id <你的 id>` 启用（需「允许 Agent 修改设置」授权）。
            解析告警会出现在 `bubble theme list` 的 warnings 字段，照此自检即可。
 
         ## 给输入气泡定制版式（与主题独立，可任意组合）
-        主题管配色，版式管排布：留白、底栏高度、提示/历史钮/握把显隐、行距、描边。
+        主题管配色，版式管排布：留白、底栏高度、提示/历史钮/握把显隐、行距、描边与历史面板几何。
         1. `VibeFocusHotkeys bubble style list` 看内置样式（standard / compact /
            relaxed / minimal）。
         2. 写 `~/.vibefocus/bubble-styles.json`（模板 bubble-styles.example.json）。
            除 id 外全可省略，按 parent 继承；字段：parent、contentInsetX、contentTopGap、
            barHeight、barInsetX、controlGap、showHint、showHistoryButton、
            showResizeGrip、textInsetX、textInsetY、lineFragmentPadding、
-           lineHeightMultiple、borderWidth、hasShadow。
+           lineHeightMultiple、borderWidth、hasShadow；底栏几何：gripSide、
+           gripTrailing、gripYOffset、buttonWidth、buttonHeight、buttonY、
+           buttonGripGap、historyY、historyWidth、historyHeight、hintY、hintHeight、
+           hintRightGap、scrollMinHeight、closeSide、closeMargin；历史面板与行几何：
+           panelWidth、panelHeightRatio、panelHeightMin、panelVerticalMargin、
+           scrollX、scrollY、scrollBottomGap、headerHeight、headerTitleX、
+           headerTitleWidth、headerTitleHeight、headerTitleYInset、toastX、
+           toastYInset、toastWidthInset、toastHeight、closeTrailing、
+           closeButtonWidth、clearTrailing、clearButtonWidth、headerButtonHeight、
+           segmentedX、segmentedYInset、segmentedWidth、segmentedHeight、countX、
+           countYInset、countWidth、countHeight、searchX、searchTrailing、
+           searchHeight、rowCollapsedHeight、rowExpandedExtraHeight、rowSpacing、
+           rowX、rowYOffset、rowWidthInset、rowListPad、rowHeaderTopInset、
+           rowLineHeight、badgeX、badgeYOffset、badgeHeight、draftBadgeWidth、
+           submittedBadgeWidth、timeGap、timeWidth、timeHeight、deleteTrailing、
+           smallButtonY、smallButtonSize、rowActionWidth、rowActionGap、titleGap、
+           titleMargin、previewX、previewY、previewHeight、expandedX、expandedY、
+           expandedBottomPad、textInsetWidth、panelOriginMargin。
         3. `bubble style set --id <你的 id>` 启用（同样需要设置写授权）。
 
         ## 行为守则

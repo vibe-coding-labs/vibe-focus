@@ -733,9 +733,10 @@ extension InputBubbleController: NSWindowDelegate {
         InputBubbleHistoryPanelController.shared.applyThemeLive()
     }
 
-    /// B385：版式样式变化 → 打开中的气泡重排；关闭态零动作。
+    /// B385：版式样式变化 → 打开中的气泡重排；关闭态零动作；历史面板开着也按新几何重排。
     @objc func bubbleStyleDidChange(_ notification: Notification) {
         applyStyleToOpenPanel()
+        InputBubbleHistoryPanelController.shared.applyStyleLive()
     }
 
     // MARK: 编辑器形态切换联动（2026-09-20 双形态）

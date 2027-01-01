@@ -362,28 +362,28 @@ final class BubbleSubmitButton: NSButton {
             path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
             NSGradient(starting: accent, ending: peach)?.draw(in: path, angle: -90)
         case .solidRounded:
-            radius = min(7, bounds.height / 2)
+            radius = min(active.buttonCornerRadius, bounds.height / 2)
             path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
             accent.setFill()
             path.fill()
         case .outline:
-            radius = min(7, bounds.height / 2)
+            radius = min(active.buttonCornerRadius, bounds.height / 2)
             path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
             NSColor.clear.setFill()
             path.fill()
             accent.setStroke()
-            path.lineWidth = 1.2
+            path.lineWidth = active.outlineStrokeWidth
             path.stroke()
         case .square:
-            radius = 2
+            radius = active.squareCornerRadius
             path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
             accent.setFill()
             path.fill()
         }
-        // 文案与前景：描边样式用主题底色上的强调色，其余用白字（与旧观感一致）
+        // 文案与前景：描边样式用强调色，其余用主题 buttonText（缺省白字，与旧观感一致）
         let labelColor: NSColor = active.buttonStyle == .outline
             ? accent
-            : NSColor.white
+            : active.buttonTextColor(dark: isDark)
         let attributes: [NSAttributedString.Key: Any] = [
             .font: active.font(role: .button),
             .foregroundColor: labelColor
@@ -432,12 +432,13 @@ final class BubbleCloseButton: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
-        let color = (themeSpec ?? theme).hintColor(dark: isDark).withAlphaComponent(0.9)
+        let active = themeSpec ?? theme
+        let color = active.hintColor(dark: isDark).withAlphaComponent(active.closeAlpha)
         color.setStroke()
         let b = bounds
-        let inset: CGFloat = 4.5
+        let inset = active.closeInset
         let path = NSBezierPath()
-        path.lineWidth = 1.4
+        path.lineWidth = active.closeStrokeWidth
         path.lineCapStyle = .round
         path.move(to: NSPoint(x: b.minX + inset, y: b.minY + inset))
         path.line(to: NSPoint(x: b.maxX - inset, y: b.maxY - inset))
@@ -494,10 +495,16 @@ final class BubbleHistoryButton: NSView {
         let color = isPressed ? active.accentColor(dark: isDark) : base
         let attributes: [NSAttributedString.Key: Any] = [
             .font: active.font(role: .meta),
-            .foregroundColor: color
+            .foregroundColor: color.withAlphaComponent(active.historyAlpha)
         ]
         let label = "历史" as NSString
         let size = label.size(withAttributes: attributes)
+        if active.historyStrokeWidth > 0 {
+            let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
+            color.withAlphaComponent(active.historyAlpha).setStroke()
+            outline.lineWidth = active.historyStrokeWidth
+            outline.stroke()
+        }
         label.draw(
             at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2),
             withAttributes: attributes
@@ -541,14 +548,15 @@ final class BubbleResizeHandleView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         // B384：握把色取主题弱化色
         let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
-        let color = (themeSpec ?? theme).dimColor(dark: isDark).withAlphaComponent(0.8)
+        let active = themeSpec ?? theme
+        let color = active.dimColor(dark: isDark).withAlphaComponent(active.gripAlpha)
         color.setStroke()
         let bounds = self.bounds
         let path = NSBezierPath()
-        path.lineWidth = 1.2
+        path.lineWidth = active.gripStrokeWidth
         path.lineCapStyle = .round
         // 三道 45° 斜线贴右下角（x−y=常数的平行线族，k 越大越靠角）
-        for offset in [CGFloat(2), 6, 10] {
+        for offset in active.gripOffsets {
             let constant = (bounds.maxX - bounds.minY) - offset
             path.move(to: NSPoint(x: constant + bounds.minY, y: bounds.minY))
             path.line(to: NSPoint(x: bounds.maxX, y: bounds.maxX - constant))

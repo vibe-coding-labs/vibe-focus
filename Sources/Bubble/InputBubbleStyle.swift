@@ -57,6 +57,90 @@ struct InputBubbleStyleSpec: Equatable, Sendable {
     /// 面板投影（关掉 = 贴纸风无阴影）
     var hasShadow: Bool
 
+    // —— 下列为 T2 全链路 token 化新增的几何/留白字段；默认值 = 历史硬编码值（旧观感零漂移） ——
+    // 底栏控件几何（InputBubbleLayout.contentFrames）
+    var gripSide: CGFloat = 14
+    var gripTrailing: CGFloat = 6
+    var gripYOffset: CGFloat = 1
+    var buttonWidth: CGFloat = 58
+    var buttonHeight: CGFloat = 18
+    var buttonY: CGFloat = 5
+    var buttonGripGap: CGFloat = 6
+    var historyY: CGFloat = 6
+    var historyWidth: CGFloat = 30
+    var historyHeight: CGFloat = 14
+    var hintY: CGFloat = 8
+    var hintHeight: CGFloat = 14
+    var hintRightGap: CGFloat = 6
+    var scrollMinHeight: CGFloat = 14
+    var closeSide: CGFloat = 16
+    var closeMargin: CGFloat = 5
+    // 历史面板几何（InputBubbleHistoryPanel）
+    var panelWidth: CGFloat = 460
+    var panelHeightRatio: CGFloat = 1.15
+    var panelHeightMin: CGFloat = 300
+    var panelVerticalMargin: CGFloat = 40
+    var scrollX: CGFloat = 8
+    var scrollY: CGFloat = 30
+    var scrollBottomGap: CGFloat = 6
+    var headerHeight: CGFloat = 56
+    var headerTitleX: CGFloat = 14
+    var headerTitleWidth: CGFloat = 90
+    var headerTitleHeight: CGFloat = 18
+    var headerTitleYInset: CGFloat = 28
+    var toastX: CGFloat = 108
+    var toastYInset: CGFloat = 26
+    var toastWidthInset: CGFloat = 188
+    var toastHeight: CGFloat = 14
+    var closeTrailing: CGFloat = 32
+    var closeButtonWidth: CGFloat = 20
+    var clearTrailing: CGFloat = 96
+    var clearButtonWidth: CGFloat = 60
+    var headerButtonHeight: CGFloat = 18
+    var segmentedX: CGFloat = 14
+    var segmentedYInset: CGFloat = 54
+    var segmentedWidth: CGFloat = 130
+    var segmentedHeight: CGFloat = 22
+    var countX: CGFloat = 152
+    var countYInset: CGFloat = 50
+    var countWidth: CGFloat = 84
+    var countHeight: CGFloat = 14
+    var searchX: CGFloat = 242
+    var searchTrailing: CGFloat = 14
+    var searchHeight: CGFloat = 22
+    var rowCollapsedHeight: CGFloat = 56
+    var rowExpandedExtraHeight: CGFloat = 230
+    var rowSpacing: CGFloat = 6
+    var rowX: CGFloat = 2
+    var rowYOffset: CGFloat = 3
+    var rowWidthInset: CGFloat = 4
+    var rowListPad: CGFloat = 4
+    var rowHeaderTopInset: CGFloat = 22
+    var rowLineHeight: CGFloat = 14
+    var badgeX: CGFloat = 10
+    var badgeYOffset: CGFloat = 1
+    var badgeHeight: CGFloat = 14
+    var draftBadgeWidth: CGFloat = 34
+    var submittedBadgeWidth: CGFloat = 46
+    var timeGap: CGFloat = 8
+    var timeWidth: CGFloat = 74
+    var timeHeight: CGFloat = 14
+    var deleteTrailing: CGFloat = 26
+    var smallButtonY: CGFloat = 0
+    var smallButtonSize: CGFloat = 16
+    var rowActionWidth: CGFloat = 32
+    var rowActionGap: CGFloat = 4
+    var titleGap: CGFloat = 6
+    var titleMargin: CGFloat = 12
+    var previewX: CGFloat = 10
+    var previewY: CGFloat = 8
+    var previewHeight: CGFloat = 15
+    var expandedX: CGFloat = 10
+    var expandedY: CGFloat = 28
+    var expandedBottomPad: CGFloat = 14
+    var textInsetWidth: CGFloat = 24
+    var panelOriginMargin: CGFloat = 8
+
     init(
         id: String, name: String, summary: String, baseID: String, isBuiltin: Bool,
         contentInsetX: CGFloat = 12, contentTopGap: CGFloat = 14, barHeight: CGFloat = 26,
@@ -64,7 +148,40 @@ struct InputBubbleStyleSpec: Equatable, Sendable {
         showHint: Bool = true, showHistoryButton: Bool = true, showResizeGrip: Bool = true,
         textInsetX: CGFloat = 5, textInsetY: CGFloat = 5,
         lineFragmentPadding: CGFloat = 5, lineHeightMultiple: CGFloat = 1.0,
-        borderWidth: CGFloat = 1.0, hasShadow: Bool = true
+        borderWidth: CGFloat = 1.0, hasShadow: Bool = true,
+        gripSide: CGFloat = 14, gripTrailing: CGFloat = 6, gripYOffset: CGFloat = 1,
+        buttonWidth: CGFloat = 58, buttonHeight: CGFloat = 18, buttonY: CGFloat = 5,
+        buttonGripGap: CGFloat = 6, historyY: CGFloat = 6, historyWidth: CGFloat = 30,
+        historyHeight: CGFloat = 14, hintY: CGFloat = 8, hintHeight: CGFloat = 14,
+        hintRightGap: CGFloat = 6, scrollMinHeight: CGFloat = 14,
+        closeSide: CGFloat = 16, closeMargin: CGFloat = 5,
+        panelWidth: CGFloat = 460, panelHeightRatio: CGFloat = 1.15,
+        panelHeightMin: CGFloat = 300, panelVerticalMargin: CGFloat = 40,
+        scrollX: CGFloat = 8, scrollY: CGFloat = 30, scrollBottomGap: CGFloat = 6,
+        headerHeight: CGFloat = 56, headerTitleX: CGFloat = 14,
+        headerTitleWidth: CGFloat = 90, headerTitleHeight: CGFloat = 18,
+        headerTitleYInset: CGFloat = 28, toastX: CGFloat = 108,
+        toastYInset: CGFloat = 26, toastWidthInset: CGFloat = 188, toastHeight: CGFloat = 14,
+        closeTrailing: CGFloat = 32, closeButtonWidth: CGFloat = 20,
+        clearTrailing: CGFloat = 96, clearButtonWidth: CGFloat = 60,
+        headerButtonHeight: CGFloat = 18, segmentedX: CGFloat = 14,
+        segmentedYInset: CGFloat = 54, segmentedWidth: CGFloat = 130,
+        segmentedHeight: CGFloat = 22, countX: CGFloat = 152,
+        countYInset: CGFloat = 50, countWidth: CGFloat = 84, countHeight: CGFloat = 14,
+        searchX: CGFloat = 242, searchTrailing: CGFloat = 14, searchHeight: CGFloat = 22,
+        rowCollapsedHeight: CGFloat = 56, rowExpandedExtraHeight: CGFloat = 230,
+        rowSpacing: CGFloat = 6, rowX: CGFloat = 2, rowYOffset: CGFloat = 3,
+        rowWidthInset: CGFloat = 4, rowListPad: CGFloat = 4, rowHeaderTopInset: CGFloat = 22,
+        rowLineHeight: CGFloat = 14, badgeX: CGFloat = 10, badgeYOffset: CGFloat = 1,
+        badgeHeight: CGFloat = 14, draftBadgeWidth: CGFloat = 34,
+        submittedBadgeWidth: CGFloat = 46, timeGap: CGFloat = 8, timeWidth: CGFloat = 74,
+        timeHeight: CGFloat = 14, deleteTrailing: CGFloat = 26, smallButtonY: CGFloat = 0,
+        smallButtonSize: CGFloat = 16, rowActionWidth: CGFloat = 32,
+        rowActionGap: CGFloat = 4, titleGap: CGFloat = 6,
+        titleMargin: CGFloat = 12, previewX: CGFloat = 10, previewY: CGFloat = 8,
+        previewHeight: CGFloat = 15, expandedX: CGFloat = 10, expandedY: CGFloat = 28,
+        expandedBottomPad: CGFloat = 14, textInsetWidth: CGFloat = 24,
+        panelOriginMargin: CGFloat = 8
     ) {
         self.id = id
         self.name = name
@@ -85,6 +202,86 @@ struct InputBubbleStyleSpec: Equatable, Sendable {
         self.lineHeightMultiple = lineHeightMultiple
         self.borderWidth = borderWidth
         self.hasShadow = hasShadow
+        self.gripSide = gripSide
+        self.gripTrailing = gripTrailing
+        self.gripYOffset = gripYOffset
+        self.buttonWidth = buttonWidth
+        self.buttonHeight = buttonHeight
+        self.buttonY = buttonY
+        self.buttonGripGap = buttonGripGap
+        self.historyY = historyY
+        self.historyWidth = historyWidth
+        self.historyHeight = historyHeight
+        self.hintY = hintY
+        self.hintHeight = hintHeight
+        self.hintRightGap = hintRightGap
+        self.scrollMinHeight = scrollMinHeight
+        self.closeSide = closeSide
+        self.closeMargin = closeMargin
+        self.panelWidth = panelWidth
+        self.panelHeightRatio = panelHeightRatio
+        self.panelHeightMin = panelHeightMin
+        self.panelVerticalMargin = panelVerticalMargin
+        self.scrollX = scrollX
+        self.scrollY = scrollY
+        self.scrollBottomGap = scrollBottomGap
+        self.headerHeight = headerHeight
+        self.headerTitleX = headerTitleX
+        self.headerTitleWidth = headerTitleWidth
+        self.headerTitleHeight = headerTitleHeight
+        self.headerTitleYInset = headerTitleYInset
+        self.toastX = toastX
+        self.toastYInset = toastYInset
+        self.toastWidthInset = toastWidthInset
+        self.toastHeight = toastHeight
+        self.closeTrailing = closeTrailing
+        self.closeButtonWidth = closeButtonWidth
+        self.clearTrailing = clearTrailing
+        self.clearButtonWidth = clearButtonWidth
+        self.headerButtonHeight = headerButtonHeight
+        self.segmentedX = segmentedX
+        self.segmentedYInset = segmentedYInset
+        self.segmentedWidth = segmentedWidth
+        self.segmentedHeight = segmentedHeight
+        self.countX = countX
+        self.countYInset = countYInset
+        self.countWidth = countWidth
+        self.countHeight = countHeight
+        self.searchX = searchX
+        self.searchTrailing = searchTrailing
+        self.searchHeight = searchHeight
+        self.rowCollapsedHeight = rowCollapsedHeight
+        self.rowExpandedExtraHeight = rowExpandedExtraHeight
+        self.rowSpacing = rowSpacing
+        self.rowX = rowX
+        self.rowYOffset = rowYOffset
+        self.rowWidthInset = rowWidthInset
+        self.rowListPad = rowListPad
+        self.rowHeaderTopInset = rowHeaderTopInset
+        self.rowLineHeight = rowLineHeight
+        self.badgeX = badgeX
+        self.badgeYOffset = badgeYOffset
+        self.badgeHeight = badgeHeight
+        self.draftBadgeWidth = draftBadgeWidth
+        self.submittedBadgeWidth = submittedBadgeWidth
+        self.timeGap = timeGap
+        self.timeWidth = timeWidth
+        self.timeHeight = timeHeight
+        self.deleteTrailing = deleteTrailing
+        self.smallButtonY = smallButtonY
+        self.smallButtonSize = smallButtonSize
+        self.rowActionWidth = rowActionWidth
+        self.rowActionGap = rowActionGap
+        self.titleGap = titleGap
+        self.titleMargin = titleMargin
+        self.previewX = previewX
+        self.previewY = previewY
+        self.previewHeight = previewHeight
+        self.expandedX = expandedX
+        self.expandedY = expandedY
+        self.expandedBottomPad = expandedBottomPad
+        self.textInsetWidth = textInsetWidth
+        self.panelOriginMargin = panelOriginMargin
     }
 
     /// 默认样式（standard）= 旧版式数值：layout 无参入口与解析兜底共用。
@@ -106,6 +303,53 @@ struct InputBubbleStyleSpec: Equatable, Sendable {
     static let lineFragmentPaddingClamp: ClosedRange<CGFloat> = 0...20
     static let lineHeightMultipleClamp: ClosedRange<CGFloat> = 0.8...2.0
     static let borderWidthClamp: ClosedRange<CGFloat> = 0...4
+    static let geometryClamp: ClosedRange<CGFloat> = 0...120
+    static let badgeWidthClamp: ClosedRange<CGFloat> = 16...80
+    static let rowHeightClamp: ClosedRange<CGFloat> = 24...120
+    static let expandedRowExtraClamp: ClosedRange<CGFloat> = 80...400
+    static let panelWidthClamp: ClosedRange<CGFloat> = 240...720
+    static let panelHeightRatioClamp: ClosedRange<CGFloat> = 0.6...2.0
+    static let panelHeightMinClamp: ClosedRange<CGFloat> = 160...500
+    static let panelVerticalMarginClamp: ClosedRange<CGFloat> = 0...200
+    static let panelOriginMarginClamp: ClosedRange<CGFloat> = 0...40
+    static let rowCollapsedClamp: ClosedRange<CGFloat> = 24...120
+    static let rowExpandedClamp: ClosedRange<CGFloat> = 80...400
+    static let rowSpacingClamp: ClosedRange<CGFloat> = 0...20
+    static let rowInsetClamp: ClosedRange<CGFloat> = 0...12
+    static let rowYOffsetClamp: ClosedRange<CGFloat> = 0...12
+    static let controlWidthClamp: ClosedRange<CGFloat> = 8...100
+    static let controlHeightClamp: ClosedRange<CGFloat> = 8...40
+    static let hintWidthClamp: ClosedRange<CGFloat> = 4...60
+    static let buttonHeightClamp: ClosedRange<CGFloat> = 8...36
+    static let smallButtonSizeClamp: ClosedRange<CGFloat> = 8...40
+    static let buttonWidthClamp: ClosedRange<CGFloat> = 24...120
+    static let scrollMinHeightClamp: ClosedRange<CGFloat> = 4...60
+    static let gripSideClamp: ClosedRange<CGFloat> = 6...40
+    static let closeSideClamp: ClosedRange<CGFloat> = 8...40
+    static let closeMarginClamp: ClosedRange<CGFloat> = 0...40
+    static let gripTrailingClamp: ClosedRange<CGFloat> = 0...40
+    static let gapClamp: ClosedRange<CGFloat> = 0...40
+    static let xInsetClamp: ClosedRange<CGFloat> = 0...60
+    static let trailingClamp: ClosedRange<CGFloat> = 0...160
+    static let toastWidthInsetClamp: ClosedRange<CGFloat> = 80...400
+    static let segmentedWidthClamp: ClosedRange<CGFloat> = 60...300
+    static let countWidthClamp: ClosedRange<CGFloat> = 20...160
+    static let titleWidthClamp: ClosedRange<CGFloat> = 30...240
+    static let timeWidthClamp: ClosedRange<CGFloat> = 30...160
+    static let rowActionWidthClamp: ClosedRange<CGFloat> = 12...80
+    static let textInsetWidthClamp: ClosedRange<CGFloat> = 0...80
+    static let expandedBottomPadClamp: ClosedRange<CGFloat> = 0...80
+    static let headerTopInsetClamp: ClosedRange<CGFloat> = 8...48
+
+    /// 历史行总高（收起态 + 展开附加高）。
+    func rowHeight(isExpanded: Bool) -> CGFloat {
+        rowCollapsedHeight + (isExpanded ? rowExpandedExtraHeight : 0)
+    }
+
+    /// 历史行底栏按钮 y（收起态为 0，展开态随 header 偏移）。
+    func rowHeaderY(rowHeight: CGFloat) -> CGFloat {
+        rowHeight - rowHeaderTopInset
+    }
 
     /// 是否注入行距（1.0 = 系统默认，不建段落样式对象）。纯值判定，薄映射共用。
     var needsLineHeightOverride: Bool {
@@ -157,6 +401,86 @@ struct BubbleStyleDocument: Codable, Equatable, Sendable {
     var lineHeightMultiple: Double? = nil
     var borderWidth: Double? = nil
     var hasShadow: Bool? = nil
+    var gripSide: Double? = nil
+    var gripTrailing: Double? = nil
+    var gripYOffset: Double? = nil
+    var buttonWidth: Double? = nil
+    var buttonHeight: Double? = nil
+    var buttonY: Double? = nil
+    var buttonGripGap: Double? = nil
+    var historyY: Double? = nil
+    var historyWidth: Double? = nil
+    var historyHeight: Double? = nil
+    var hintY: Double? = nil
+    var hintHeight: Double? = nil
+    var hintRightGap: Double? = nil
+    var scrollMinHeight: Double? = nil
+    var closeSide: Double? = nil
+    var closeMargin: Double? = nil
+    var panelWidth: Double? = nil
+    var panelHeightRatio: Double? = nil
+    var panelHeightMin: Double? = nil
+    var panelVerticalMargin: Double? = nil
+    var scrollX: Double? = nil
+    var scrollY: Double? = nil
+    var scrollBottomGap: Double? = nil
+    var headerHeight: Double? = nil
+    var headerTitleX: Double? = nil
+    var headerTitleWidth: Double? = nil
+    var headerTitleHeight: Double? = nil
+    var headerTitleYInset: Double? = nil
+    var toastX: Double? = nil
+    var toastYInset: Double? = nil
+    var toastWidthInset: Double? = nil
+    var toastHeight: Double? = nil
+    var closeTrailing: Double? = nil
+    var closeButtonWidth: Double? = nil
+    var clearTrailing: Double? = nil
+    var clearButtonWidth: Double? = nil
+    var headerButtonHeight: Double? = nil
+    var segmentedX: Double? = nil
+    var segmentedYInset: Double? = nil
+    var segmentedWidth: Double? = nil
+    var segmentedHeight: Double? = nil
+    var countX: Double? = nil
+    var countYInset: Double? = nil
+    var countWidth: Double? = nil
+    var countHeight: Double? = nil
+    var searchX: Double? = nil
+    var searchTrailing: Double? = nil
+    var searchHeight: Double? = nil
+    var rowCollapsedHeight: Double? = nil
+    var rowExpandedExtraHeight: Double? = nil
+    var rowSpacing: Double? = nil
+    var rowX: Double? = nil
+    var rowYOffset: Double? = nil
+    var rowWidthInset: Double? = nil
+    var rowListPad: Double? = nil
+    var rowHeaderTopInset: Double? = nil
+    var rowLineHeight: Double? = nil
+    var badgeX: Double? = nil
+    var badgeYOffset: Double? = nil
+    var badgeHeight: Double? = nil
+    var draftBadgeWidth: Double? = nil
+    var submittedBadgeWidth: Double? = nil
+    var timeGap: Double? = nil
+    var timeWidth: Double? = nil
+    var timeHeight: Double? = nil
+    var deleteTrailing: Double? = nil
+    var smallButtonY: Double? = nil
+    var smallButtonSize: Double? = nil
+    var rowActionWidth: Double? = nil
+    var rowActionGap: Double? = nil
+    var titleGap: Double? = nil
+    var titleMargin: Double? = nil
+    var previewX: Double? = nil
+    var previewY: Double? = nil
+    var previewHeight: Double? = nil
+    var expandedX: Double? = nil
+    var expandedY: Double? = nil
+    var expandedBottomPad: Double? = nil
+    var textInsetWidth: Double? = nil
+    var panelOriginMargin: Double? = nil
 
     init() {}
 }
@@ -219,7 +543,167 @@ enum InputBubbleStyleResolver {
                                         InputBubbleStyleSpec.lineHeightMultipleClamp, "lineHeightMultiple"),
             borderWidth: clamped(document.borderWidth, parent.borderWidth,
                                  InputBubbleStyleSpec.borderWidthClamp, "borderWidth"),
-            hasShadow: document.hasShadow ?? parent.hasShadow
+            hasShadow: document.hasShadow ?? parent.hasShadow,
+            gripSide: clamped(document.gripSide, parent.gripSide,
+                                        InputBubbleStyleSpec.gripSideClamp, "gripSide"),
+            gripTrailing: clamped(document.gripTrailing, parent.gripTrailing,
+                                        InputBubbleStyleSpec.gripTrailingClamp, "gripTrailing"),
+            gripYOffset: clamped(document.gripYOffset, parent.gripYOffset,
+                                        InputBubbleStyleSpec.gapClamp, "gripYOffset"),
+            buttonWidth: clamped(document.buttonWidth, parent.buttonWidth,
+                                        InputBubbleStyleSpec.buttonWidthClamp, "buttonWidth"),
+            buttonHeight: clamped(document.buttonHeight, parent.buttonHeight,
+                                        InputBubbleStyleSpec.buttonHeightClamp, "buttonHeight"),
+            buttonY: clamped(document.buttonY, parent.buttonY,
+                                        InputBubbleStyleSpec.gapClamp, "buttonY"),
+            buttonGripGap: clamped(document.buttonGripGap, parent.buttonGripGap,
+                                        InputBubbleStyleSpec.gapClamp, "buttonGripGap"),
+            historyY: clamped(document.historyY, parent.historyY,
+                                        InputBubbleStyleSpec.gapClamp, "historyY"),
+            historyWidth: clamped(document.historyWidth, parent.historyWidth,
+                                        InputBubbleStyleSpec.controlWidthClamp, "historyWidth"),
+            historyHeight: clamped(document.historyHeight, parent.historyHeight,
+                                        InputBubbleStyleSpec.controlHeightClamp, "historyHeight"),
+            hintY: clamped(document.hintY, parent.hintY,
+                                        InputBubbleStyleSpec.gapClamp, "hintY"),
+            hintHeight: clamped(document.hintHeight, parent.hintHeight,
+                                        InputBubbleStyleSpec.controlHeightClamp, "hintHeight"),
+            hintRightGap: clamped(document.hintRightGap, parent.hintRightGap,
+                                        InputBubbleStyleSpec.gapClamp, "hintRightGap"),
+            scrollMinHeight: clamped(document.scrollMinHeight, parent.scrollMinHeight,
+                                        InputBubbleStyleSpec.scrollMinHeightClamp, "scrollMinHeight"),
+            closeSide: clamped(document.closeSide, parent.closeSide,
+                                        InputBubbleStyleSpec.closeSideClamp, "closeSide"),
+            closeMargin: clamped(document.closeMargin, parent.closeMargin,
+                                        InputBubbleStyleSpec.closeMarginClamp, "closeMargin"),
+            panelWidth: clamped(document.panelWidth, parent.panelWidth,
+                                        InputBubbleStyleSpec.panelWidthClamp, "panelWidth"),
+            panelHeightRatio: clamped(document.panelHeightRatio, parent.panelHeightRatio,
+                                        InputBubbleStyleSpec.panelHeightRatioClamp, "panelHeightRatio"),
+            panelHeightMin: clamped(document.panelHeightMin, parent.panelHeightMin,
+                                        InputBubbleStyleSpec.panelHeightMinClamp, "panelHeightMin"),
+            panelVerticalMargin: clamped(document.panelVerticalMargin, parent.panelVerticalMargin,
+                                        InputBubbleStyleSpec.panelVerticalMarginClamp, "panelVerticalMargin"),
+            scrollX: clamped(document.scrollX, parent.scrollX,
+                                        InputBubbleStyleSpec.xInsetClamp, "scrollX"),
+            scrollY: clamped(document.scrollY, parent.scrollY,
+                                        InputBubbleStyleSpec.gapClamp, "scrollY"),
+            scrollBottomGap: clamped(document.scrollBottomGap, parent.scrollBottomGap,
+                                        InputBubbleStyleSpec.gapClamp, "scrollBottomGap"),
+            headerHeight: clamped(document.headerHeight, parent.headerHeight,
+                                        InputBubbleStyleSpec.geometryClamp, "headerHeight"),
+            headerTitleX: clamped(document.headerTitleX, parent.headerTitleX,
+                                        InputBubbleStyleSpec.xInsetClamp, "headerTitleX"),
+            headerTitleWidth: clamped(document.headerTitleWidth, parent.headerTitleWidth,
+                                        InputBubbleStyleSpec.titleWidthClamp, "headerTitleWidth"),
+            headerTitleHeight: clamped(document.headerTitleHeight, parent.headerTitleHeight,
+                                        InputBubbleStyleSpec.controlHeightClamp, "headerTitleHeight"),
+            headerTitleYInset: clamped(document.headerTitleYInset, parent.headerTitleYInset,
+                                        InputBubbleStyleSpec.gapClamp, "headerTitleYInset"),
+            toastX: clamped(document.toastX, parent.toastX,
+                                        InputBubbleStyleSpec.xInsetClamp, "toastX"),
+            toastYInset: clamped(document.toastYInset, parent.toastYInset,
+                                        InputBubbleStyleSpec.gapClamp, "toastYInset"),
+            toastWidthInset: clamped(document.toastWidthInset, parent.toastWidthInset,
+                                        InputBubbleStyleSpec.toastWidthInsetClamp, "toastWidthInset"),
+            toastHeight: clamped(document.toastHeight, parent.toastHeight,
+                                        InputBubbleStyleSpec.controlHeightClamp, "toastHeight"),
+            closeTrailing: clamped(document.closeTrailing, parent.closeTrailing,
+                                        InputBubbleStyleSpec.trailingClamp, "closeTrailing"),
+            closeButtonWidth: clamped(document.closeButtonWidth, parent.closeButtonWidth,
+                                        InputBubbleStyleSpec.controlWidthClamp, "closeButtonWidth"),
+            clearTrailing: clamped(document.clearTrailing, parent.clearTrailing,
+                                        InputBubbleStyleSpec.trailingClamp, "clearTrailing"),
+            clearButtonWidth: clamped(document.clearButtonWidth, parent.clearButtonWidth,
+                                        InputBubbleStyleSpec.controlWidthClamp, "clearButtonWidth"),
+            headerButtonHeight: clamped(document.headerButtonHeight, parent.headerButtonHeight,
+                                        InputBubbleStyleSpec.controlHeightClamp, "headerButtonHeight"),
+            segmentedX: clamped(document.segmentedX, parent.segmentedX,
+                                        InputBubbleStyleSpec.xInsetClamp, "segmentedX"),
+            segmentedYInset: clamped(document.segmentedYInset, parent.segmentedYInset,
+                                        InputBubbleStyleSpec.gapClamp, "segmentedYInset"),
+            segmentedWidth: clamped(document.segmentedWidth, parent.segmentedWidth,
+                                        InputBubbleStyleSpec.segmentedWidthClamp, "segmentedWidth"),
+            segmentedHeight: clamped(document.segmentedHeight, parent.segmentedHeight,
+                                        InputBubbleStyleSpec.controlHeightClamp, "segmentedHeight"),
+            countX: clamped(document.countX, parent.countX,
+                                        InputBubbleStyleSpec.xInsetClamp, "countX"),
+            countYInset: clamped(document.countYInset, parent.countYInset,
+                                        InputBubbleStyleSpec.gapClamp, "countYInset"),
+            countWidth: clamped(document.countWidth, parent.countWidth,
+                                        InputBubbleStyleSpec.countWidthClamp, "countWidth"),
+            countHeight: clamped(document.countHeight, parent.countHeight,
+                                        InputBubbleStyleSpec.controlHeightClamp, "countHeight"),
+            searchX: clamped(document.searchX, parent.searchX,
+                                        InputBubbleStyleSpec.xInsetClamp, "searchX"),
+            searchTrailing: clamped(document.searchTrailing, parent.searchTrailing,
+                                        InputBubbleStyleSpec.trailingClamp, "searchTrailing"),
+            searchHeight: clamped(document.searchHeight, parent.searchHeight,
+                                        InputBubbleStyleSpec.controlHeightClamp, "searchHeight"),
+            rowCollapsedHeight: clamped(document.rowCollapsedHeight, parent.rowCollapsedHeight,
+                                        InputBubbleStyleSpec.rowCollapsedClamp, "rowCollapsedHeight"),
+            rowExpandedExtraHeight: clamped(document.rowExpandedExtraHeight, parent.rowExpandedExtraHeight,
+                                        InputBubbleStyleSpec.rowExpandedClamp, "rowExpandedExtraHeight"),
+            rowSpacing: clamped(document.rowSpacing, parent.rowSpacing,
+                                        InputBubbleStyleSpec.rowSpacingClamp, "rowSpacing"),
+            rowX: clamped(document.rowX, parent.rowX,
+                                        InputBubbleStyleSpec.rowInsetClamp, "rowX"),
+            rowYOffset: clamped(document.rowYOffset, parent.rowYOffset,
+                                        InputBubbleStyleSpec.rowYOffsetClamp, "rowYOffset"),
+            rowWidthInset: clamped(document.rowWidthInset, parent.rowWidthInset,
+                                        InputBubbleStyleSpec.rowInsetClamp, "rowWidthInset"),
+            rowListPad: clamped(document.rowListPad, parent.rowListPad,
+                                        InputBubbleStyleSpec.rowInsetClamp, "rowListPad"),
+            rowHeaderTopInset: clamped(document.rowHeaderTopInset, parent.rowHeaderTopInset,
+                                        InputBubbleStyleSpec.headerTopInsetClamp, "rowHeaderTopInset"),
+            rowLineHeight: clamped(document.rowLineHeight, parent.rowLineHeight,
+                                        InputBubbleStyleSpec.controlHeightClamp, "rowLineHeight"),
+            badgeX: clamped(document.badgeX, parent.badgeX,
+                                        InputBubbleStyleSpec.xInsetClamp, "badgeX"),
+            badgeYOffset: clamped(document.badgeYOffset, parent.badgeYOffset,
+                                        InputBubbleStyleSpec.gapClamp, "badgeYOffset"),
+            badgeHeight: clamped(document.badgeHeight, parent.badgeHeight,
+                                        InputBubbleStyleSpec.controlHeightClamp, "badgeHeight"),
+            draftBadgeWidth: clamped(document.draftBadgeWidth, parent.draftBadgeWidth,
+                                        InputBubbleStyleSpec.badgeWidthClamp, "draftBadgeWidth"),
+            submittedBadgeWidth: clamped(document.submittedBadgeWidth, parent.submittedBadgeWidth,
+                                        InputBubbleStyleSpec.badgeWidthClamp, "submittedBadgeWidth"),
+            timeGap: clamped(document.timeGap, parent.timeGap,
+                                        InputBubbleStyleSpec.gapClamp, "timeGap"),
+            timeWidth: clamped(document.timeWidth, parent.timeWidth,
+                                        InputBubbleStyleSpec.timeWidthClamp, "timeWidth"),
+            timeHeight: clamped(document.timeHeight, parent.timeHeight,
+                                        InputBubbleStyleSpec.controlHeightClamp, "timeHeight"),
+            deleteTrailing: clamped(document.deleteTrailing, parent.deleteTrailing,
+                                        InputBubbleStyleSpec.trailingClamp, "deleteTrailing"),
+            smallButtonY: clamped(document.smallButtonY, parent.smallButtonY,
+                                        InputBubbleStyleSpec.gapClamp, "smallButtonY"),
+            smallButtonSize: clamped(document.smallButtonSize, parent.smallButtonSize,
+                                        InputBubbleStyleSpec.smallButtonSizeClamp, "smallButtonSize"),
+            rowActionWidth: clamped(document.rowActionWidth, parent.rowActionWidth,
+                                        InputBubbleStyleSpec.rowActionWidthClamp, "rowActionWidth"),
+            rowActionGap: clamped(document.rowActionGap, parent.rowActionGap,
+                                        InputBubbleStyleSpec.gapClamp, "rowActionGap"),
+            titleGap: clamped(document.titleGap, parent.titleGap,
+                                        InputBubbleStyleSpec.gapClamp, "titleGap"),
+            titleMargin: clamped(document.titleMargin, parent.titleMargin,
+                                        InputBubbleStyleSpec.gapClamp, "titleMargin"),
+            previewX: clamped(document.previewX, parent.previewX,
+                                        InputBubbleStyleSpec.xInsetClamp, "previewX"),
+            previewY: clamped(document.previewY, parent.previewY,
+                                        InputBubbleStyleSpec.gapClamp, "previewY"),
+            previewHeight: clamped(document.previewHeight, parent.previewHeight,
+                                        InputBubbleStyleSpec.controlHeightClamp, "previewHeight"),
+            expandedX: clamped(document.expandedX, parent.expandedX,
+                                        InputBubbleStyleSpec.xInsetClamp, "expandedX"),
+            expandedY: clamped(document.expandedY, parent.expandedY,
+                                        InputBubbleStyleSpec.gapClamp, "expandedY"),
+            expandedBottomPad: clamped(document.expandedBottomPad, parent.expandedBottomPad,
+                                        InputBubbleStyleSpec.expandedBottomPadClamp, "expandedBottomPad"),
+            textInsetWidth: clamped(document.textInsetWidth, parent.textInsetWidth,
+                                        InputBubbleStyleSpec.textInsetWidthClamp, "textInsetWidth"),
+            panelOriginMargin: clamped(document.panelOriginMargin, parent.panelOriginMargin,
+                                        InputBubbleStyleSpec.panelOriginMarginClamp, "panelOriginMargin")
         )
     }
 
@@ -232,6 +716,40 @@ enum InputBubbleStyleResolver {
     static let lineFragmentPaddingClamp = InputBubbleStyleSpec.lineFragmentPaddingClamp
     static let lineHeightMultipleClamp = InputBubbleStyleSpec.lineHeightMultipleClamp
     static let borderWidthClamp = InputBubbleStyleSpec.borderWidthClamp
+    static let gripSideClamp = InputBubbleStyleSpec.gripSideClamp
+    static let gripTrailingClamp = InputBubbleStyleSpec.gripTrailingClamp
+    static let gapClamp = InputBubbleStyleSpec.gapClamp
+    static let buttonWidthClamp = InputBubbleStyleSpec.buttonWidthClamp
+    static let buttonHeightClamp = InputBubbleStyleSpec.buttonHeightClamp
+    static let controlWidthClamp = InputBubbleStyleSpec.controlWidthClamp
+    static let controlHeightClamp = InputBubbleStyleSpec.controlHeightClamp
+    static let scrollMinHeightClamp = InputBubbleStyleSpec.scrollMinHeightClamp
+    static let closeSideClamp = InputBubbleStyleSpec.closeSideClamp
+    static let closeMarginClamp = InputBubbleStyleSpec.closeMarginClamp
+    static let panelWidthClamp = InputBubbleStyleSpec.panelWidthClamp
+    static let panelHeightRatioClamp = InputBubbleStyleSpec.panelHeightRatioClamp
+    static let panelHeightMinClamp = InputBubbleStyleSpec.panelHeightMinClamp
+    static let panelVerticalMarginClamp = InputBubbleStyleSpec.panelVerticalMarginClamp
+    static let xInsetClamp = InputBubbleStyleSpec.xInsetClamp
+    static let geometryClamp = InputBubbleStyleSpec.geometryClamp
+    static let titleWidthClamp = InputBubbleStyleSpec.titleWidthClamp
+    static let toastWidthInsetClamp = InputBubbleStyleSpec.toastWidthInsetClamp
+    static let trailingClamp = InputBubbleStyleSpec.trailingClamp
+    static let segmentedWidthClamp = InputBubbleStyleSpec.segmentedWidthClamp
+    static let countWidthClamp = InputBubbleStyleSpec.countWidthClamp
+    static let rowCollapsedClamp = InputBubbleStyleSpec.rowCollapsedClamp
+    static let rowExpandedClamp = InputBubbleStyleSpec.rowExpandedClamp
+    static let rowSpacingClamp = InputBubbleStyleSpec.rowSpacingClamp
+    static let rowInsetClamp = InputBubbleStyleSpec.rowInsetClamp
+    static let rowYOffsetClamp = InputBubbleStyleSpec.rowYOffsetClamp
+    static let headerTopInsetClamp = InputBubbleStyleSpec.headerTopInsetClamp
+    static let badgeWidthClamp = InputBubbleStyleSpec.badgeWidthClamp
+    static let timeWidthClamp = InputBubbleStyleSpec.timeWidthClamp
+    static let smallButtonSizeClamp = InputBubbleStyleSpec.smallButtonSizeClamp
+    static let rowActionWidthClamp = InputBubbleStyleSpec.rowActionWidthClamp
+    static let expandedBottomPadClamp = InputBubbleStyleSpec.expandedBottomPadClamp
+    static let textInsetWidthClamp = InputBubbleStyleSpec.textInsetWidthClamp
+    static let panelOriginMarginClamp = InputBubbleStyleSpec.panelOriginMarginClamp
 
     private static func nonEmpty(_ raw: String?) -> String? {
         TextNormalization.nonEmpty(raw)

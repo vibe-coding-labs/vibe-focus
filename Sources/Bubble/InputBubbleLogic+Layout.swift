@@ -107,37 +107,42 @@ enum InputBubbleLayout {
         for size: CGSize,
         style: InputBubbleStyleSpec
     ) -> (hint: CGRect, scroll: CGRect, button: CGRect, grip: CGRect, close: CGRect, history: CGRect) {
-        let gripSide: CGFloat = 14
-        let buttonSize = CGSize(width: 58, height: 18)
+        let gripSide = style.gripSide
+        let buttonSize = CGSize(width: style.buttonWidth, height: style.buttonHeight)
         // 底栏垂直居中：控件在 [barBottom, barHeight] 区间内居中（standard 下与旧值一致）
         let barBottom = style.barHeight
-        let grip = CGRect(x: size.width - gripSide - 6,
-                          y: (barBottom - gripSide) / 2 + 1,
+        let grip = CGRect(x: size.width - gripSide - style.gripTrailing,
+                          y: (barBottom - gripSide) / 2 + style.gripYOffset,
                           width: gripSide, height: gripSide)
         let button = CGRect(
-            x: grip.minX - 6 - buttonSize.width,
-            y: 5,
+            x: grip.minX - style.buttonGripGap - buttonSize.width,
+            y: style.buttonY,
             width: buttonSize.width,
             height: buttonSize.height
         )
         // B196：历史入口钮贴最左（「历史」二字 10pt），提示文案让位其右
         let historyX = style.barInsetX
-        let history = CGRect(x: historyX, y: 6, width: style.showHistoryButton ? 30 : 0, height: 14)
-        // 提示文案右缘距提交钮固定 6px（B175 旧式的等价改写：旧公式
-        // `button.minX - history.maxX - 11` 且 hintX = history.maxX + 5，
-        // 净差即 6；旧值不可改，coordGeom 域有逐像素断言锁）。
+        let history = CGRect(x: historyX, y: style.historyY,
+                             width: style.showHistoryButton ? style.historyWidth : 0,
+                             height: style.historyHeight)
+        // 提示文案右缘距提交钮由 style.hintRightGap 控制（standard 6；
+        // 旧公式 `button.minX - history.maxX - 11` 且 hintX = history.maxX + 5，
+        // 净差即 6；standard 下逐像素等价，coordGeom 域有断言锁）。
         let hintX = style.showHistoryButton ? history.maxX + style.controlGap : historyX
-        let hint = CGRect(x: hintX, y: 8,
-                          width: max(button.minX - hintX - 6, 0), height: 14)
+        let hint = CGRect(x: hintX, y: style.hintY,
+                          width: max(button.minX - hintX - style.hintRightGap, 0),
+                          height: style.hintHeight)
         let scroll = CGRect(
             x: style.contentInsetX, y: barBottom,
             width: max(size.width - style.contentInsetX * 2, 0),
             height: max(size.height - barBottom - style.contentTopGap,
                         // 最小一行高度：尺寸贴近底栏时不产负高度
-                        14)
+                        style.scrollMinHeight)
         )
-        let closeSide: CGFloat = 16
-        let close = CGRect(x: size.width - closeSide - 5, y: size.height - closeSide - 5, width: closeSide, height: closeSide)
+        let closeSide = style.closeSide
+        let close = CGRect(x: size.width - closeSide - style.closeMargin,
+                           y: size.height - closeSide - style.closeMargin,
+                           width: closeSide, height: closeSide)
         return (hint, scroll, button, grip, close, history)
     }
 

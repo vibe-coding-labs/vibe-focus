@@ -577,5 +577,124 @@ extension RunnerHarness {
                   std.lineHeightOverride(basedOn: base) == nil
                   && relaxed.lineHeightOverride(basedOn: nil) != nil)
         }
+
+        // ===== T2 全链路 token 化：standard 几何默认值锁死 + contentFrames 逐项 + 新字段解析/夹取 =====
+        do {
+            let std = InputBubbleStyleSpec.standard
+            let builtinStd = InputBubbleStyleCatalog.builtinsByID["standard"]!
+            // 1) standard 新几何默认值 = 旧硬编码（面板/行/底栏逐项）
+            check("styleToken: standard 底栏几何默认值",
+                  std.gripSide == 14 && std.gripTrailing == 6 && std.gripYOffset == 1
+                  && std.buttonWidth == 58 && std.buttonHeight == 18 && std.buttonY == 5
+                  && std.buttonGripGap == 6 && std.historyY == 6 && std.historyWidth == 30
+                  && std.historyHeight == 14 && std.hintY == 8 && std.hintHeight == 14
+                  && std.hintRightGap == 6 && std.scrollMinHeight == 14
+                  && std.closeSide == 16 && std.closeMargin == 5)
+            check("styleToken: standard 历史面板几何默认值",
+                  std.panelWidth == 460 && std.panelHeightRatio == 1.15
+                  && std.panelHeightMin == 300 && std.panelVerticalMargin == 40
+                  && std.scrollX == 8 && std.scrollY == 30 && std.scrollBottomGap == 6
+                  && std.headerHeight == 56 && std.headerTitleX == 14
+                  && std.headerTitleWidth == 90 && std.headerTitleHeight == 18
+                  && std.headerTitleYInset == 28 && std.toastX == 108
+                  && std.toastYInset == 26 && std.toastWidthInset == 188 && std.toastHeight == 14
+                  && std.closeTrailing == 32 && std.closeButtonWidth == 20
+                  && std.clearTrailing == 96 && std.clearButtonWidth == 60
+                  && std.headerButtonHeight == 18 && std.segmentedX == 14
+                  && std.segmentedYInset == 54 && std.segmentedWidth == 130
+                  && std.segmentedHeight == 22 && std.countX == 152
+                  && std.countYInset == 50 && std.countWidth == 84 && std.countHeight == 14
+                  && std.searchX == 242 && std.searchTrailing == 14 && std.searchHeight == 22)
+            check("styleToken: standard 历史行几何默认值",
+                  std.rowCollapsedHeight == 56 && std.rowExpandedExtraHeight == 230
+                  && std.rowSpacing == 6 && std.rowX == 2 && std.rowYOffset == 3
+                  && std.rowWidthInset == 4 && std.rowListPad == 4
+                  && std.rowHeaderTopInset == 22 && std.rowLineHeight == 14
+                  && std.badgeX == 10 && std.badgeYOffset == 1 && std.badgeHeight == 14
+                  && std.draftBadgeWidth == 34 && std.submittedBadgeWidth == 46
+                  && std.timeGap == 8 && std.timeWidth == 74 && std.timeHeight == 14
+                  && std.deleteTrailing == 26 && std.smallButtonY == 0
+                  && std.smallButtonSize == 16 && std.rowActionWidth == 32
+                  && std.rowActionGap == 4 && std.titleGap == 6 && std.titleMargin == 12
+                  && std.previewX == 10 && std.previewY == 8 && std.previewHeight == 15
+                  && std.expandedX == 10 && std.expandedY == 28 && std.expandedBottomPad == 14
+                  && std.textInsetWidth == 24 && std.panelOriginMargin == 8)
+            check("styleToken: 四套内置样式全部新几何落在合法夹取域",
+                  InputBubbleStyleCatalog.builtins.allSatisfy { s in
+                      InputBubbleStyleSpec.panelWidthClamp.contains(s.panelWidth)
+                      && InputBubbleStyleSpec.geometryClamp.contains(s.headerHeight)
+                      && InputBubbleStyleSpec.rowCollapsedClamp.contains(s.rowCollapsedHeight)
+                      && InputBubbleStyleSpec.rowExpandedClamp.contains(s.rowExpandedExtraHeight)
+                      && InputBubbleStyleSpec.rowSpacingClamp.contains(s.rowSpacing)
+                      && InputBubbleStyleSpec.gripSideClamp.contains(s.gripSide)
+                      && InputBubbleStyleSpec.closeSideClamp.contains(s.closeSide)
+                      && InputBubbleStyleSpec.buttonWidthClamp.contains(s.buttonWidth)
+                  })
+            check("styleToken: rowHeight / rowHeaderY helper 默认值",
+                  std.rowHeight(isExpanded: false) == 56 && std.rowHeight(isExpanded: true) == 286
+                  && std.rowHeaderY(rowHeight: 56) == 34 && std.rowHeaderY(rowHeight: 286) == 264)
+            // 2) contentFrames 逐像素锁定旧值（standard，480×150 与 320×100）
+            let frames = InputBubbleLayout.contentFrames(
+                for: CGSize(width: 480, height: 150), style: std)
+            // barBottom = barHeight(26)+contentTopGap(14)=40; barTop=26
+            // grip: (480-14-6, (40-14)/2+1, 14, 14) = (460, 14, 14, 14)
+            check("styleToken: contentFrames grip 逐像素 (460,14,14,14)",
+                  frames.grip == CGRect(x: 460, y: 14, width: 14, height: 14))
+            // button: (460-6-58, 5, 58, 18) = (396, 5, 58, 18)
+            check("styleToken: contentFrames button 逐像素 (396,5,58,18)",
+                  frames.button == CGRect(x: 396, y: 5, width: 58, height: 18))
+            // history: (10, 6, 30, 14)
+            check("styleToken: contentFrames history 逐像素 (10,6,30,14)",
+                  frames.history == CGRect(x: 10, y: 6, width: 30, height: 14))
+            // hint: x=30+5=35, y=8, w=396-35-6=355, h=14
+            check("styleToken: contentFrames hint 逐像素 (35,8,355,14)",
+                  frames.hint == CGRect(x: 35, y: 8, width: 355, height: 14))
+            // scroll: (12, 40, 456, 150-40-14=96)
+            check("styleToken: contentFrames scroll 逐像素 (12,40,456,96)",
+                  frames.scroll == CGRect(x: 12, y: 40, width: 456, height: 96))
+            // close: (480-16-5, 150-16-5, 16, 16) = (459, 129, 16, 16)
+            check("styleToken: contentFrames close 逐像素 (459,129,16,16)",
+                  frames.close == CGRect(x: 459, y: 129, width: 16, height: 16))
+            // 逐像素同旧硬编码 = 新字段组装等价
+            check("styleToken: 内置 standard 与纯 .standard 帧逐字段相等",
+                  frames == InputBubbleLayout.contentFrames(for: CGSize(width: 480, height: 150), style: builtinStd))
+            // 3) 文档解析/夹取：新几何字段全量覆盖 + 越界夹取告警
+            var sd = BubbleStyleDocument()
+            sd.id = "tok-style"; sd.parent = "standard"
+            sd.panelWidth = 480; sd.panelOriginMargin = 10; sd.gripSide = 16
+            sd.rowCollapsedHeight = 60; sd.rowExpandedExtraHeight = 200; sd.rowSpacing = 8
+            sd.headerHeight = 60; sd.closeMargin = 6; sd.buttonWidth = 60
+            var wm: [String] = []
+            let ms = InputBubbleStyleResolver.merge(
+                document: sd, parent: builtinStd, id: "tok-style", warnings: &wm)
+            check("styleToken: 新几何 merge 覆盖零告警",
+                  wm.isEmpty && ms.panelWidth == 480 && ms.panelOriginMargin == 10
+                  && ms.gripSide == 16 && ms.rowCollapsedHeight == 60
+                  && ms.rowExpandedExtraHeight == 200 && ms.rowSpacing == 8
+                  && ms.headerHeight == 60 && ms.closeMargin == 6 && ms.buttonWidth == 60
+                  && ms.rowHeight(isExpanded: true) == 260)
+            var bad = BubbleStyleDocument()
+            bad.panelWidth = 100; bad.panelHeightRatio = 9; bad.rowSpacing = 99
+            bad.gripSide = 1; bad.closeSide = 99; bad.buttonWidth = 1
+            bad.textInsetWidth = 999; bad.panelOriginMargin = 999; bad.rowCollapsedHeight = 1
+            var wb: [String] = []
+            let mb = InputBubbleStyleResolver.merge(
+                document: bad, parent: builtinStd, id: "tok-bad", warnings: &wb)
+            check("styleToken: 新几何夹取落点",
+                  mb.panelWidth == 240 && mb.panelHeightRatio == 2.0 && mb.rowSpacing == 20
+                  && mb.gripSide == 6 && mb.closeSide == 40 && mb.buttonWidth == 24
+                  && mb.textInsetWidth == 80 && mb.panelOriginMargin == 40
+                  && mb.rowCollapsedHeight == 24)
+            check("styleToken: 新几何夹取告警逐条存在",
+                  wb == ["gripSide 1.0 越界，夹到 6.0",
+                         "buttonWidth 1.0 越界，夹到 24.0",
+                         "closeSide 99.0 越界，夹到 40.0",
+                         "panelWidth 100.0 越界，夹到 240.0",
+                         "panelHeightRatio 9.0 越界，夹到 2.0",
+                         "rowCollapsedHeight 1.0 越界，夹到 24.0",
+                         "rowSpacing 99.0 越界，夹到 20.0",
+                         "textInsetWidth 999.0 越界，夹到 80.0",
+                         "panelOriginMargin 999.0 越界，夹到 40.0"])
+        }
     }
 }

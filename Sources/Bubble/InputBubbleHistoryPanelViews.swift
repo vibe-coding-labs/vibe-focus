@@ -25,7 +25,8 @@ final class HistoryStatusBadge: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         // B384：徽章色取主题（草稿=draftBadge / 已提交=accent）
-        let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
+        let (resolved, isDark) = resolveBubbleTheme(effectiveAppearance)
+        let theme = themeSpec ?? resolved
         let (label, color): (String, NSColor) = status == .draft
             ? ("草稿", theme.draftBadgeColor(dark: isDark))
             : ("已提交", theme.accentColor(dark: isDark))
@@ -35,7 +36,7 @@ final class HistoryStatusBadge: NSView {
         ]
         let textSize = (label as NSString).size(withAttributes: attributes)
         let pill = NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2)
-        color.withAlphaComponent(0.14).setFill()
+        color.withAlphaComponent(theme.badgeFillAlpha).setFill()
         pill.fill()
         (label as NSString).draw(
             at: NSPoint(x: (bounds.width - textSize.width) / 2, y: (bounds.height - textSize.height) / 2),
@@ -50,11 +51,18 @@ final class HistoryMiniButton: NSView {
     // var：清空钮两段确认（B203）需要改标题；draw 每帧读现值
     var title: String
     var onClick: (() -> Void)?
+    /// T2：主题热刷（nil = draw 现查）
+    var themeSpec: InputBubbleThemeSpec?
     private var isPressed = false
 
-    init(title: String, width: CGFloat) {
+    init(title: String, width: CGFloat, height: CGFloat = 16) {
         self.title = title
-        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 16))
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: height))
+    }
+
+    func applyTheme(_ theme: InputBubbleThemeSpec) {
+        themeSpec = theme
+        needsDisplay = true
     }
 
     required init?(coder: NSCoder) { nil }
@@ -86,7 +94,8 @@ final class HistoryMiniButton: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         // B384：按下=主题强调色，常态=主题弱化色
-        let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
+        let (resolved, isDark) = resolveBubbleTheme(effectiveAppearance)
+        let theme = themeSpec ?? resolved
         let color = isPressed ? theme.accentColor(dark: isDark) : theme.dimColor(dark: isDark)
         let attributes: [NSAttributedString.Key: Any] = [
             .font: theme.font(role: .meta),
@@ -105,6 +114,8 @@ final class HistoryMiniButton: NSView {
 final class HistoryRowView: NSView {
     static let collapsedHeight: CGFloat = 56
     static let expandedExtraHeight: CGFloat = 230
+    /// T2：版式样式（nil = standard，保持旧默认值逐像素不变）
+    var styleSpec: InputBubbleStyleSpec?
 
     let entry: InputBubbleHistoryEntry
     let isExpanded: Bool
@@ -124,10 +135,13 @@ final class HistoryRowView: NSView {
     private let deleteButton = HistoryMiniButton(title: "✕", width: 16)
     private var expandedScroll: NSScrollView?
 
-    init(entry: InputBubbleHistoryEntry, isExpanded: Bool, width: CGFloat) {
+    init(entry: InputBubbleHistoryEntry, isExpanded: Bool, width: CGFloat,
+         style: InputBubbleStyleSpec? = nil) {
         self.entry = entry
         self.isExpanded = isExpanded
-        let height = Self.height(isExpanded: isExpanded)
+        self.styleSpec = style
+        let activeStyle = style ?? InputBubbleStyleSpec.standard
+        let height = Self.height(isExpanded: isExpanded, style: activeStyle)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: height))
 
         badge.status = entry.status
@@ -157,21 +171,25 @@ final class HistoryRowView: NSView {
         [copyButton, fillButton, deleteButton].forEach { addSubview($0) }
 
         if isExpanded {
+            let textWidth = max(width - activeStyle.textInsetWidth, 0)
             let scroll = NSScrollView(frame: .zero)
             scroll.hasVerticalScroller = true
             scroll.drawsBackground = false
             scroll.borderType = .lineBorder
-            let text = NSTextView(frame: NSRect(x: 0, y: 0, width: width - 24, height: 100))
+            let text = NSTextView(frame: NSRect(x: 0, y: 0, width: textWidth, height: 100))
             text.string = entry.text
             text.font = theme.font(role: .preview)
             text.isEditable = false
             text.drawsBackground = false
             text.textContainer?.widthTracksTextView = true
-            text.textContainer?.containerSize = NSSize(width: width - 24, height: .greatestFiniteMagnitude)
+            text.textContainer?.containerSize = NSSize(width: textWidth, height: .greatestFiniteMagnitude)
             scroll.documentView = text
             expandedScroll = scroll
             addSubview(scroll)
         }
+        badge.applyTheme(theme)
+        for button in [copyButton, fillButton, deleteButton] { button.applyTheme(theme) }
+        layout()
     }
 
     required init?(coder: NSCoder) { nil }
@@ -187,11 +205,34 @@ final class HistoryRowView: NSView {
         titleLabel.textColor = ThemeColorProvider.make(for: .dim)
         previewLabel.textColor = ThemeColorProvider.make(for: .text)
         (expandedScroll?.documentView as? NSTextView)?.font = theme.font(role: .preview)
+        for button in [copyButton, fillButton, deleteButton] { button.applyTheme(theme) }
         needsDisplay = true
+    }
+
+    /// T2：样式热刷（几何由 layout 按 style 现算）
+    func applyStyle(_ style: InputBubbleStyleSpec) {
+        styleSpec = style
+        let target = Self.height(isExpanded: isExpanded, style: style)
+        if abs(frame.height - target) > 0.5 {
+            frame.size.height = target
+        }
+        if isExpanded {
+            let textWidth = max(bounds.width - style.textInsetWidth, 0)
+            if let scroll = expandedScroll, let text = scroll.documentView as? NSTextView {
+                text.frame.size.width = textWidth
+                text.textContainer?.containerSize = NSSize(width: textWidth, height: .greatestFiniteMagnitude)
+            }
+        }
+        needsLayout = true
+        layout()
     }
 
     static func height(isExpanded: Bool) -> CGFloat {
         collapsedHeight + (isExpanded ? expandedExtraHeight : 0)
+    }
+
+    static func height(isExpanded: Bool, style: InputBubbleStyleSpec) -> CGFloat {
+        style.rowHeight(isExpanded: isExpanded)
     }
 
     static func timeText(for date: Date, now: Date = Date()) -> String {
@@ -207,20 +248,33 @@ final class HistoryRowView: NSView {
 
     override func layout() {
         super.layout()
+        let style = styleSpec ?? InputBubbleStyleSpec.standard
         let w = bounds.width
-        let headerY = bounds.height - 22
-        let badgeWidth: CGFloat = entry.status == .draft ? 34 : 46
-        badge.frame = NSRect(x: 10, y: headerY + 1, width: badgeWidth, height: 14)
-        timeLabel.frame = NSRect(x: badge.frame.maxX + 8, y: headerY + 1, width: 74, height: 14)
-        deleteButton.frame = NSRect(x: w - 26, y: headerY, width: 16, height: 16)
-        fillButton.frame = NSRect(x: deleteButton.frame.minX - 36, y: headerY, width: 32, height: 16)
-        copyButton.frame = NSRect(x: fillButton.frame.minX - 36, y: headerY, width: 32, height: 16)
+        let headerY = bounds.height - style.rowHeaderTopInset
+        let badgeWidth = entry.status == .draft ? style.draftBadgeWidth : style.submittedBadgeWidth
+        badge.frame = NSRect(x: style.badgeX, y: headerY + style.badgeYOffset,
+                             width: badgeWidth, height: style.badgeHeight)
+        timeLabel.frame = NSRect(x: badge.frame.maxX + style.timeGap, y: headerY + style.badgeYOffset,
+                                 width: style.timeWidth, height: style.timeHeight)
+        deleteButton.frame = NSRect(x: w - style.deleteTrailing, y: headerY,
+                                    width: style.smallButtonSize, height: style.smallButtonSize)
+        fillButton.frame = NSRect(x: deleteButton.frame.minX - style.rowActionWidth - style.rowActionGap,
+                                  y: headerY, width: style.rowActionWidth, height: style.smallButtonSize)
+        copyButton.frame = NSRect(x: fillButton.frame.minX - style.rowActionWidth - style.rowActionGap,
+                                  y: headerY, width: style.rowActionWidth, height: style.smallButtonSize)
         titleLabel.frame = NSRect(
-            x: timeLabel.frame.maxX + 6, y: headerY + 1,
-            width: max(copyButton.frame.minX - timeLabel.frame.maxX - 12, 0), height: 14
+            x: timeLabel.frame.maxX + style.titleGap, y: headerY + style.badgeYOffset,
+            width: max(copyButton.frame.minX - timeLabel.frame.maxX - style.titleMargin, 0),
+            height: style.rowLineHeight
         )
-        previewLabel.frame = NSRect(x: 10, y: 8, width: w - 20, height: 15)
-        expandedScroll?.frame = NSRect(x: 10, y: 28, width: w - 20, height: Self.expandedExtraHeight - 14)
+        previewLabel.frame = NSRect(x: style.previewX, y: style.previewY,
+                                    width: w - style.previewX * 2, height: style.previewHeight)
+        expandedScroll?.frame = NSRect(x: style.expandedX, y: style.expandedY,
+                                       width: w - style.expandedX * 2,
+                                       height: style.rowExpandedExtraHeight - style.expandedBottomPad)
+        for button in [copyButton, fillButton, deleteButton] {
+            button.frame.origin.y = headerY + style.smallButtonY
+        }
     }
 
     // MARK: 命中分流：按钮/展开全文区各自接管，其余整行可点（展开/收起）
@@ -242,14 +296,17 @@ final class HistoryRowView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         // B384：行底色/描边取主题（rowFill / rowBorder，主题值自带透明语义）
-        let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
+        let (resolved, isDark) = resolveBubbleTheme(effectiveAppearance)
+        let theme = themeSpec ?? resolved
         let background = theme.rowFillColor(dark: isDark)
         let border = theme.rowBorderColor(dark: isDark)
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 8, yRadius: 8)
+        let inset = theme.rowInset
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset),
+                                xRadius: theme.rowCornerRadius, yRadius: theme.rowCornerRadius)
         background.setFill()
         path.fill()
         border.setStroke()
-        path.lineWidth = 1
+        path.lineWidth = theme.rowBorderWidth
         path.stroke()
     }
 

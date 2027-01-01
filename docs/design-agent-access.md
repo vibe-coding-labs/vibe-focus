@@ -252,3 +252,25 @@ L1 集快照捕获、标题编辑退后（AX 按窗 ID 寻址管道另批）；A
 产品已经一半是 Agent 产品了（hook 链就是 Agent 通道的特例）；本提案把另一半补上——
 **让 Agent 像人一样主动、完整、可审计地使用同一能力层**：读通道给它眼睛，
 写通道给它手，快照给它 undo，notify 给它嘴，MCP 给它进入 Agent 生态的门票。
+
+## T2（2027-01-01）：输入框全链路 token 化
+
+输入框主题与版式样式的可自定义面已从「颜色 + 少量几何」扩展到全链路：
+
+- **主题新增字段**：`buttonText`（提交钮文案色两槽）、`outlineStrokeWidth` / `buttonCornerRadius` /
+  `squareCornerRadius`（提交钮）、`closeStrokeWidth` / `closeAlpha` / `closeInset`（关闭钮）、
+  `gripStrokeWidth` / `gripAlpha` / `gripOffsets`（缩放握把，最多 8 条）、`badgeFillAlpha`、
+  `panelBackgroundAlpha` / `panelBorderWidth`、`rowBorderWidth` / `rowInset` / `rowCornerRadius`、
+  `historyStrokeWidth` / `historyAlpha`、`codeFontFamily`（Markdown 等宽字体族）、
+  `headingFontSizes`（1~6 级标题字号，部分覆盖保留 parent 其余级别）、
+  `headingBoldMinLevel`（几级起用 semibold，默认 5）、`headingAccentMaxLevel`（几级止用 accent 色，默认 3）、
+  `roleFonts`（按 `body/hint/button/title/preview/meta` 角色逐字段覆盖 `font`；JSON 值可写字符串家族名或 `{family,size,weight}` 对象）。
+- **样式新增几何字段（89 个）**：底栏（握把/提交钮/历史钮/提示/滚动最小高/关闭钮几何）、
+  历史面板（`panelWidth`、`panelHeightRatio`、`panelHeightMin`、`panelVerticalMargin`、header/search/
+  segmented/count/toast/close/clear 坐标与尺寸、滚动区留白、`panelOriginMargin`）、
+  历史行（收起/展开高、行距 `rowSpacing`、行内标题/徽章/时间/删除/展开区坐标与留白）。
+- **兼容契约**：所有新字段默认值 = 旧硬编码渲染值，cream / standard 默认渲染观感零漂移；
+  resolver 统一夹取并产出稳定顺序告警（新字段告警追加在旧字段之后）；JSON 文档缺省字段不产生告警。
+- **传播**：`InputBubbleHistoryPanelController.applyStyleLive()` 在样式切换时即时重算面板与行帧，
+  `MarkdownLiveRenderPlan` 从 spec 读取等宽字体族与标题层级规则；`AgentOnboarding` 字段表与两份
+  `exampleJSON()` 同步列出全部新字段，供用户的 Claude Code 直接生成/修改主题与样式。

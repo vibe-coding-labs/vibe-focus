@@ -249,16 +249,15 @@ enum MarkdownLiveRenderPlan {
     @MainActor static var baseFont: NSFont { baseFont(theme: ThemeContext.current()) }
     static func baseFont(theme: ThemeContext) -> NSFont { theme.theme.font(role: .body) }
     @MainActor static var codeFont: NSFont {
-        let base = baseFont
-        return NSFont(name: "Menlo", size: base.pointSize)
-            ?? NSFont.userFixedPitchFont(ofSize: base.pointSize)
-            ?? base
+        codeFont(theme: ThemeContext.current())
     }
     static func codeFont(theme: ThemeContext) -> NSFont {
         let base = baseFont(theme: theme)
-        return NSFont(name: "Menlo", size: base.pointSize)
-            ?? NSFont.userFixedPitchFont(ofSize: base.pointSize)
-            ?? base
+        if let family = theme.theme.resolvedCodeFontFamily(), !family.isEmpty,
+           let named = NSFont(name: family, size: base.pointSize) {
+            return named
+        }
+        return NSFont.userFixedPitchFont(ofSize: base.pointSize) ?? base
     }
 
     @MainActor static func headingFont(level: Int) -> NSFont { headingFont(level: level, theme: ThemeContext.current()) }
@@ -266,8 +265,8 @@ enum MarkdownLiveRenderPlan {
         // B384：倍率按「实际可用的正文字号」算——主题 font.size 若是整数，
         // 命名字体可能被取整（12.5→13），此时以系统对同字号的实际落点为准
         //（系统字体一般不做取整，主题里的 12.5 会原样生效）。
-        let size = (headingFontSizes[level] ?? 13) * theme.scale
-        return level >= 5
+        let size = theme.theme.headingFontSizeBase(forLevel: level) * theme.scale
+        return theme.theme.headingIsSemibold(level: level)
             ? NSFont.systemFont(ofSize: size, weight: .semibold)
             : NSFont.boldSystemFont(ofSize: size)
     }
@@ -358,7 +357,7 @@ enum MarkdownLiveRenderPlan {
             case .heading(let level):
                 out.addAttributes([
                     .font: headingFont(level: level, theme: ctx),
-                    .foregroundColor: level <= 3 ? accentTint(theme: ctx) : bodyTextColor(theme: ctx)
+                    .foregroundColor: ctx.theme.headingUsesAccent(level: level) ? accentTint(theme: ctx) : bodyTextColor(theme: ctx)
                 ], range: block.range)
             case .quote:
                 out.addAttributes([
@@ -462,7 +461,7 @@ enum MarkdownLiveRenderPlan {
         if let level = headingLevel(ofLine: lineContent) {
             return [
                 .font: headingFont(level: level, theme: ctx),
-                .foregroundColor: level <= 3 ? accentTint(theme: ctx) : bodyTextColor(theme: ctx)
+                .foregroundColor: ctx.theme.headingUsesAccent(level: level) ? accentTint(theme: ctx) : bodyTextColor(theme: ctx)
             ]
         }
         if quoteMarkerLength(ofLine: lineContent) > 0 {

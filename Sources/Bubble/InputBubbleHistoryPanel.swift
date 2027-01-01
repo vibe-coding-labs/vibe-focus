@@ -41,11 +41,12 @@ final class InputBubbleHistoryPanelController: NSObject {
     private var searchQuery = ""
     private var searchField: NSTextField?
     private var clearButton: HistoryMiniButton?
+    private var closeButton: HistoryMiniButton?
+    private var segmented: NSSegmentedControl?
     private var clearArmed = false
     private var clearDisarmWorkItem: DispatchWorkItem?
     /// B306：键盘收发复查循环的在途拍（close 时取消，防给已关面板发激活）
     private var settleWorkItem: DispatchWorkItem?
-    private let panelWidth: CGFloat = 460
 
     var isVisible: Bool { panel?.isVisible ?? false }
 
@@ -72,6 +73,8 @@ final class InputBubbleHistoryPanelController: NSObject {
         searchQuery = ""
         searchField = nil
         clearButton = nil
+        closeButton = nil
+        segmented = nil
         clearArmed = false
         clearDisarmWorkItem?.cancel()
         // B306：复查循环随面板生命周期终止
@@ -122,8 +125,13 @@ final class InputBubbleHistoryPanelController: NSObject {
         // 换窗唤起后面板重开：过滤目标跟随当前绑定点
         expandedID = nil
 
+        let style = InputBubbleStyleCatalog.activeStyle()
+        let panelWidth = style.panelWidth
         let visibleFrame = containingVisibleFrame(of: anchorFrame)
-        let height = min(panelWidth * 1.15, max(visibleFrame.height - 40, 300))
+        let height = min(
+            panelWidth * style.panelHeightRatio,
+            max(visibleFrame.height - style.panelVerticalMargin, style.panelHeightMin)
+        )
         let panel = InputBubbleHistoryPanel(
             contentRect: NSRect(origin: .zero, size: NSSize(width: panelWidth, height: height)),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -134,23 +142,33 @@ final class InputBubbleHistoryPanelController: NSObject {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         // B385：投影随版式样式（与气泡面板同口径）
-        panel.hasShadow = InputBubbleStyleCatalog.activeStyle().hasShadow
+        panel.hasShadow = style.hasShadow
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
 
         let content = HistoryPanelContentView(frame: NSRect(origin: .zero, size: panel.frame.size))
         contentView = content
         panel.contentView = content
-        buildHeader(in: content, contentHeight: height)
+        buildHeader(in: content, contentHeight: height, style: style)
 
-        let scroll = NSScrollView(frame: NSRect(x: 8, y: 30, width: panelWidth - 16, height: height - 56 - 30 - 6))
+        let scroll = NSScrollView(frame: NSRect(
+            x: style.scrollX,
+            y: style.scrollY,
+            width: panelWidth - style.scrollX * 2,
+            height: height - style.headerHeight - style.scrollY - style.scrollBottomGap
+        ))
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         content.addSubview(scroll)
         listScroll = scroll
 
-        panel.setFrameOrigin(origin(anchorFrame: anchorFrame, panelSize: panel.frame.size, visibleFrame: visibleFrame))
+        panel.setFrameOrigin(origin(
+            anchorFrame: anchorFrame,
+            panelSize: panel.frame.size,
+            visibleFrame: visibleFrame,
+            margin: style.panelOriginMargin
+        ))
         self.panel = panel
         refresh()
         panel.makeKeyAndOrderFront(nil)
@@ -172,8 +190,8 @@ final class InputBubbleHistoryPanelController: NSObject {
 
     // MARK: 头部（标题 + 提示 toast + ✕ + 过滤段 + 计数）
 
-    private func buildHeader(in content: NSView, contentHeight: CGFloat) {
-        let w = panelWidth
+    private func buildHeader(in content: NSView, contentHeight: CGFloat, style: InputBubbleStyleSpec) {
+        let w = style.panelWidth
         let (theme, isDark) = resolveBubbleTheme(content.effectiveAppearance)
         let titleColor = theme.textColor(dark: isDark)
 
@@ -181,46 +199,85 @@ final class InputBubbleHistoryPanelController: NSObject {
         titleLabelField = title
         title.font = theme.font(role: .title)
         title.textColor = titleColor
-        title.frame = NSRect(x: 14, y: contentHeight - 28, width: 90, height: 18)
+        title.frame = NSRect(
+            x: style.headerTitleX,
+            y: contentHeight - style.headerTitleYInset,
+            width: style.headerTitleWidth,
+            height: style.headerTitleHeight
+        )
         content.addSubview(title)
 
         let toast = NSTextField(labelWithString: "")
         // B385：提示/计数/搜索框字体随主题（resolver 的 font 规格按角色缺省字号）
         toast.font = theme.font(role: .hint)
         toast.textColor = theme.accentColor(dark: isDark)
-        toast.frame = NSRect(x: 108, y: contentHeight - 26, width: w - 188, height: 14)
+        toast.frame = NSRect(
+            x: style.toastX,
+            y: contentHeight - style.toastYInset,
+            width: w - style.toastWidthInset,
+            height: style.toastHeight
+        )
         content.addSubview(toast)
         toastLabel = toast
 
-        let closeButton = HistoryMiniButton(title: "✕", width: 20)
-        closeButton.frame = NSRect(x: w - 32, y: contentHeight - 28, width: 20, height: 18)
-        closeButton.onClick = { [weak self] in self?.close() }
-        content.addSubview(closeButton)
+        let close = HistoryMiniButton(title: "✕", width: style.closeButtonWidth, height: style.headerButtonHeight)
+        close.applyTheme(theme)
+        close.frame = NSRect(
+            x: w - style.closeTrailing,
+            y: contentHeight - style.headerTitleYInset,
+            width: style.closeButtonWidth,
+            height: style.headerButtonHeight
+        )
+        close.onClick = { [weak self] in self?.close() }
+        content.addSubview(close)
+        closeButton = close
 
         // B203 清空：两段确认（首点变「确认清空」，3s 不跟第二点自动还原），
         // 只清当前过滤结果（本窗/全部 × 搜索词），不动其它窗的历史。
-        let clear = HistoryMiniButton(title: "清空", width: 60)
-        clear.frame = NSRect(x: w - 96, y: contentHeight - 28, width: 60, height: 18)
+        let clear = HistoryMiniButton(title: "清空", width: style.clearButtonWidth, height: style.headerButtonHeight)
+        clear.applyTheme(theme)
+        clear.frame = NSRect(
+            x: w - style.clearTrailing,
+            y: contentHeight - style.headerTitleYInset,
+            width: style.clearButtonWidth,
+            height: style.headerButtonHeight
+        )
         clear.onClick = { [weak self] in self?.clearVisibleEntries() }
         content.addSubview(clear)
         clearButton = clear
 
-        let segmented = NSSegmentedControl(
+        let segmentedControl = NSSegmentedControl(
             labels: ["本窗", "全部"], trackingMode: .selectOne, target: self, action: #selector(scopeDidChange(_:))
         )
-        segmented.selectedSegment = scope == .currentWindow ? 0 : 1
-        segmented.frame = NSRect(x: 14, y: contentHeight - 54, width: 130, height: 22)
-        content.addSubview(segmented)
+        segmentedControl.selectedSegment = scope == .currentWindow ? 0 : 1
+        segmentedControl.frame = NSRect(
+            x: style.segmentedX,
+            y: contentHeight - style.segmentedYInset,
+            width: style.segmentedWidth,
+            height: style.segmentedHeight
+        )
+        content.addSubview(segmentedControl)
+        segmented = segmentedControl
 
         let count = NSTextField(labelWithString: "")
         count.font = theme.font(role: .hint)
         count.textColor = theme.dimColor(dark: isDark)
-        count.frame = NSRect(x: 152, y: contentHeight - 50, width: 84, height: 14)
+        count.frame = NSRect(
+            x: style.countX,
+            y: contentHeight - style.countYInset,
+            width: style.countWidth,
+            height: style.countHeight
+        )
         content.addSubview(count)
         countLabel = count
 
         // B203 搜索框：正文/窗名子串折叠匹配；输入即刷（整表重建毫秒级）
-        let field = NSTextField(frame: NSRect(x: 242, y: contentHeight - 54, width: w - 242 - 14, height: 22))
+        let field = NSTextField(frame: NSRect(
+            x: style.searchX,
+            y: contentHeight - style.segmentedYInset,
+            width: w - style.searchX - style.searchTrailing,
+            height: style.searchHeight
+        ))
         field.placeholderString = "搜索正文或窗名…"
         field.font = theme.font(role: .meta)
         field.delegate = self
@@ -257,13 +314,84 @@ final class InputBubbleHistoryPanelController: NSObject {
         countLabel?.font = theme.font(role: .hint)
         countLabel?.textColor = theme.dimColor(dark: isDark)
         searchField?.font = theme.font(role: .meta)
+        clearButton?.applyTheme(theme)
+        closeButton?.applyTheme(theme)
         content.needsDisplay = true
         refresh()
         log("[InputBubble] history theme applied live", fields: ["theme": theme.id])
     }
 
+    /// T2：版式样式同步变更 → 面板开着时按新几何重设面板尺寸/头部控件/滚动区并整表重建。
+    func applyStyleLive() {
+        guard let panel, panel.isVisible, let content = contentView else { return }
+        let style = InputBubbleStyleCatalog.activeStyle()
+        let visibleFrame = containingVisibleFrame(of: panel.frame)
+        let height = min(
+            style.panelWidth * style.panelHeightRatio,
+            max(visibleFrame.height - style.panelVerticalMargin, style.panelHeightMin)
+        )
+        let newSize = NSSize(width: style.panelWidth, height: height)
+        let oldOrigin = panel.frame.origin
+        panel.setFrame(NSRect(origin: oldOrigin, size: newSize), display: true)
+        content.frame = NSRect(origin: .zero, size: newSize)
+        panel.hasShadow = style.hasShadow
+
+        titleLabelField?.frame = NSRect(
+            x: style.headerTitleX,
+            y: height - style.headerTitleYInset,
+            width: style.headerTitleWidth,
+            height: style.headerTitleHeight
+        )
+        toastLabel?.frame = NSRect(
+            x: style.toastX,
+            y: height - style.toastYInset,
+            width: style.panelWidth - style.toastWidthInset,
+            height: style.toastHeight
+        )
+        closeButton?.frame = NSRect(
+            x: style.panelWidth - style.closeTrailing,
+            y: height - style.headerTitleYInset,
+            width: style.closeButtonWidth,
+            height: style.headerButtonHeight
+        )
+        clearButton?.frame = NSRect(
+            x: style.panelWidth - style.clearTrailing,
+            y: height - style.headerTitleYInset,
+            width: style.clearButtonWidth,
+            height: style.headerButtonHeight
+        )
+        segmented?.frame = NSRect(
+            x: style.segmentedX,
+            y: height - style.segmentedYInset,
+            width: style.segmentedWidth,
+            height: style.segmentedHeight
+        )
+        countLabel?.frame = NSRect(
+            x: style.countX,
+            y: height - style.countYInset,
+            width: style.countWidth,
+            height: style.countHeight
+        )
+        searchField?.frame = NSRect(
+            x: style.searchX,
+            y: height - style.segmentedYInset,
+            width: style.panelWidth - style.searchX - style.searchTrailing,
+            height: style.searchHeight
+        )
+        listScroll?.frame = NSRect(
+            x: style.scrollX,
+            y: style.scrollY,
+            width: style.panelWidth - style.scrollX * 2,
+            height: height - style.headerHeight - style.scrollY - style.scrollBottomGap
+        )
+        content.needsDisplay = true
+        refresh()
+        log("[InputBubble] history style applied live", fields: ["style": style.id])
+    }
+
     private func refresh() {
         guard let listScroll else { return }
+        let style = InputBubbleStyleCatalog.activeStyle()
         let visible = currentVisibleEntries()
         let queryBlank = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         countLabel?.stringValue = visible.isEmpty
@@ -273,20 +401,28 @@ final class InputBubbleHistoryPanelController: NSObject {
         // B203：重排（展开/删除/搜索）保留视口，不再跳回顶部
         let previousOffset = listScroll.contentView.bounds.origin.y
         let contentWidth = listScroll.frame.width
-        let rowWidth = contentWidth - 4
-        let totalHeight = visible.reduce(0) { $0 + HistoryRowView.height(isExpanded: $1.at == expandedID) + 6 }
-        let document = NSView(frame: NSRect(x: 0, y: 0, width: contentWidth, height: max(totalHeight + 4, listScroll.frame.height)))
+        let rowWidth = contentWidth - style.rowWidthInset
+        let totalHeight = visible.reduce(0) {
+            $0 + HistoryRowView.height(isExpanded: $1.at == expandedID, style: style) + style.rowSpacing
+        }
+        let document = NSView(frame: NSRect(
+            x: 0,
+            y: 0,
+            width: contentWidth,
+            height: max(totalHeight + style.rowListPad, listScroll.frame.height)
+        ))
         document.wantsLayer = true
 
         var y = document.frame.height
         for entry in visible {
             let expanded = entry.at == expandedID
-            let rowHeight = HistoryRowView.height(isExpanded: expanded)
-            y -= rowHeight + 6
-            let row = HistoryRowView(entry: entry, isExpanded: expanded, width: rowWidth)
+            let rowHeight = HistoryRowView.height(isExpanded: expanded, style: style)
+            y -= rowHeight + style.rowSpacing
+            let row = HistoryRowView(entry: entry, isExpanded: expanded, width: rowWidth, style: style)
             // B385：行字号随主题（现查生效主题；主题热切换时面板整表重建走同源）
             row.themeSpec = InputBubbleThemeCatalog.activeTheme()
-            row.frame.origin = NSPoint(x: 2, y: y + 3)
+            row.styleSpec = style
+            row.frame.origin = NSPoint(x: style.rowX, y: y + style.rowYOffset)
             row.onToggleExpand = { [weak self] in
                 guard let self else { return }
                 self.expandedID = self.expandedID == entry.at ? nil : entry.at
@@ -427,20 +563,20 @@ final class InputBubbleHistoryPanelController: NSObject {
 
     // MARK: 定位（锚气泡：先右后左，双轴夹进所在屏可视区）
 
-    private func origin(anchorFrame: CGRect, panelSize: NSSize, visibleFrame: CGRect) -> NSPoint {
-        Self.panelOrigin(anchorFrame: anchorFrame, panelSize: panelSize, visibleFrame: visibleFrame)
+    private func origin(anchorFrame: CGRect, panelSize: NSSize, visibleFrame: CGRect, margin: CGFloat = 8) -> NSPoint {
+        Self.panelOrigin(anchorFrame: anchorFrame, panelSize: panelSize, visibleFrame: visibleFrame, margin: margin)
     }
 
-    /// 面板定位决策（纯函数，B242 提纯 Runner 直测）：X 先贴气泡右侧 8pt，右侧放不下
-    /// 改左侧，再放不下夹进可视区；Y 贴气泡顶沿对齐后双轴夹进可视区（上下各留 8pt）。
-    static func panelOrigin(anchorFrame: CGRect, panelSize: NSSize, visibleFrame: CGRect) -> NSPoint {
-        let rightX = anchorFrame.maxX + 8
-        let leftX = anchorFrame.minX - 8 - panelSize.width
+    /// 面板定位决策（纯函数，B242 提纯 Runner 直测）：X 先贴气泡右侧 margin（默认 8pt），右侧放不下
+    /// 改左侧，再放不下夹进可视区；Y 贴气泡顶沿对齐后双轴夹进可视区（上下各留 margin）。
+    static func panelOrigin(anchorFrame: CGRect, panelSize: NSSize, visibleFrame: CGRect, margin: CGFloat = 8) -> NSPoint {
+        let rightX = anchorFrame.maxX + margin
+        let leftX = anchorFrame.minX - margin - panelSize.width
         let x = rightX + panelSize.width <= visibleFrame.maxX
             ? rightX
             : max(min(leftX, visibleFrame.maxX - panelSize.width), visibleFrame.minX)
         let topY = anchorFrame.maxY - panelSize.height
-        let y = min(max(topY, visibleFrame.minY + 8), visibleFrame.maxY - panelSize.height - 8)
+        let y = min(max(topY, visibleFrame.minY + margin), visibleFrame.maxY - panelSize.height - margin)
         return NSPoint(x: x, y: y)
     }
 
@@ -488,13 +624,13 @@ final class HistoryPanelContentView: NSView {
         // B384：面板底与气泡卡片同主题（0.98 不透明加重，面板叠在窗口上更实）
         let (theme, isDark) = resolveBubbleTheme(effectiveAppearance)
         let radius = theme.cornerRadius
-        let background = theme.background.nsColor(forAppearance: isDark).withAlphaComponent(0.98)
+        let background = theme.panelBackground(dark: isDark)
         let border = theme.borderColor(dark: isDark)
         let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
         background.setFill()
         path.fill()
         border.setStroke()
-        path.lineWidth = 1
+        path.lineWidth = theme.panelBorderWidth
         path.stroke()
     }
 }

@@ -102,6 +102,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t9LinuxPortableExpansion()
     t10ResidualCoverageArms()
     t11BubbleThemeStyleTests()
+    t12BubbleTokenizationTests()
     return LinuxCheck.summary()
 }
 
@@ -7202,5 +7203,640 @@ func t11BubbleThemeStyleTests() {
         _ = InputBubbleStyleCatalog.reloadUserStyles(home: emptyHome)
         check("t11: 收尾清空用户样式缓存",
               InputBubbleStyleCatalog.userStyles.isEmpty && InputBubbleStyleCatalog.allStyles.count == 4)
+    }
+}
+
+// MARK: - T2 输入框全链路 token 化（主题/版式新字段默认值、解析夹取、覆盖规则）
+
+func t12BubbleTokenizationTests() {
+    let std = InputBubbleStyleSpec.standard
+    let cream = InputBubbleThemeCatalog.builtinsByID["cream"]!
+
+    // A. cream 主题新字段默认值 = 旧硬编码渲染值
+    do {
+        check("t12: cream buttonText 纯白两槽",
+              cream.buttonText.light == ThemeHexColor(red: 255, green: 255, blue: 255)
+              && cream.buttonText.dark == ThemeHexColor(red: 255, green: 255, blue: 255))
+        check("t12: cream 控件描边宽度/透明度默认值",
+              cream.outlineStrokeWidth == 1.2 && cream.buttonCornerRadius == 7
+              && cream.squareCornerRadius == 2 && cream.closeStrokeWidth == 1.4
+              && cream.closeAlpha == 0.9 && cream.closeInset == 4.5
+              && cream.gripStrokeWidth == 1.2 && cream.gripAlpha == 0.8)
+        check("t12: cream gripOffsets 默认 [2,6,10] 且类型为 [CGFloat]",
+              cream.gripOffsets == [2, 6, 10] && type(of: cream.gripOffsets) == [CGFloat].self)
+        check("t12: cream 面板/行/历史钮透明度与描边默认值",
+              cream.badgeFillAlpha == 0.14 && cream.panelBackgroundAlpha == 0.98
+              && cream.panelBorderWidth == 1 && cream.rowBorderWidth == 1
+              && cream.rowInset == 2 && cream.rowCornerRadius == 8
+              && cream.historyStrokeWidth == 0 && cream.historyAlpha == 1)
+        check("t12: cream Markdown 字体/标题默认规则",
+              cream.codeFontFamily == "Menlo"
+              && cream.headingFontSizes == [1: 20, 2: 17, 3: 15, 4: 14, 5: 13, 6: 12]
+              && cream.headingBoldMinLevel == 5 && cream.headingAccentMaxLevel == 3
+              && cream.roleFonts.isEmpty)
+        // 全部内置主题继承同一组默认值
+        check("t12: 6 套内置主题默认新字段一致",
+              InputBubbleThemeCatalog.builtins.allSatisfy {
+                  $0.buttonText == cream.buttonText && $0.outlineStrokeWidth == 1.2
+                  && $0.gripOffsets == [2, 6, 10] && $0.panelBackgroundAlpha == 0.98
+                  && $0.codeFontFamily == "Menlo" && $0.headingBoldMinLevel == 5
+                  && $0.headingAccentMaxLevel == 3
+              })
+    }
+
+    // B. style standard 新几何字段默认值 = 旧硬编码
+    do {
+        check("t12: standard 底栏几何默认值",
+              std.gripSide == 14 && std.gripTrailing == 6 && std.gripYOffset == 1
+              && std.buttonWidth == 58 && std.buttonHeight == 18 && std.buttonY == 5
+              && std.buttonGripGap == 6 && std.historyY == 6 && std.historyWidth == 30
+              && std.historyHeight == 14 && std.hintY == 8 && std.hintHeight == 14
+              && std.hintRightGap == 6 && std.scrollMinHeight == 14
+              && std.closeSide == 16 && std.closeMargin == 5)
+        check("t12: standard 历史面板几何默认值",
+              std.panelWidth == 460 && std.panelHeightRatio == 1.15
+              && std.panelHeightMin == 300 && std.panelVerticalMargin == 40
+              && std.scrollX == 8 && std.scrollY == 30 && std.scrollBottomGap == 6
+              && std.headerHeight == 56 && std.headerTitleX == 14
+              && std.headerTitleWidth == 90 && std.headerTitleHeight == 18
+              && std.headerTitleYInset == 28 && std.toastX == 108
+              && std.toastYInset == 26 && std.toastWidthInset == 188 && std.toastHeight == 14
+              && std.closeTrailing == 32 && std.closeButtonWidth == 20
+              && std.clearTrailing == 96 && std.clearButtonWidth == 60
+              && std.headerButtonHeight == 18 && std.segmentedX == 14
+              && std.segmentedYInset == 54 && std.segmentedWidth == 130
+              && std.segmentedHeight == 22 && std.countX == 152
+              && std.countYInset == 50 && std.countWidth == 84 && std.countHeight == 14
+              && std.searchX == 242 && std.searchTrailing == 14 && std.searchHeight == 22)
+        check("t12: standard 历史行几何默认值",
+              std.rowCollapsedHeight == 56 && std.rowExpandedExtraHeight == 230
+              && std.rowSpacing == 6 && std.rowX == 2 && std.rowYOffset == 3
+              && std.rowWidthInset == 4 && std.rowListPad == 4
+              && std.rowHeaderTopInset == 22 && std.rowLineHeight == 14
+              && std.badgeX == 10 && std.badgeYOffset == 1 && std.badgeHeight == 14
+              && std.draftBadgeWidth == 34 && std.submittedBadgeWidth == 46
+              && std.timeGap == 8 && std.timeWidth == 74 && std.timeHeight == 14
+              && std.deleteTrailing == 26 && std.smallButtonY == 0
+              && std.smallButtonSize == 16 && std.rowActionWidth == 32
+              && std.rowActionGap == 4 && std.titleGap == 6 && std.titleMargin == 12
+              && std.previewX == 10 && std.previewY == 8 && std.previewHeight == 15
+              && std.expandedX == 10 && std.expandedY == 28 && std.expandedBottomPad == 14
+              && std.textInsetWidth == 24 && std.panelOriginMargin == 8)
+        check("t12: style rowHeight / rowHeaderY helper",
+              std.rowHeight(isExpanded: false) == 56 && std.rowHeight(isExpanded: true) == 286
+              && std.rowHeaderY(rowHeight: 56) == 34 && std.rowHeaderY(rowHeight: 286) == 264)
+    }
+
+    // C. 主题角色字体覆盖 / 标题规则 / 等宽字体族 helper
+    do {
+        let original = InputBubbleThemeCatalog.injectedFontFamilies
+        InputBubbleThemeCatalog.injectedFontFamilies = ["Menlo", "Helvetica Neue"]
+        defer { InputBubbleThemeCatalog.injectedFontFamilies = original }
+        var spec = cream
+        spec.roleFonts = ["hint": ThemeFontSpec(family: "Helvetica Neue", size: 11, weight: 500)]
+        let hintFont = spec.resolvedFont(role: .hint)
+        check("t12: roleFonts 覆盖按角色生效（family/size/weight）",
+              hintFont.family == "Helvetica Neue" && hintFont.size == 11 && hintFont.weight == .medium)
+        let bodyFont = spec.resolvedFont(role: .body)
+        check("t12: 未覆盖角色回落全局 font",
+              bodyFont.family == nil && bodyFont.size == 13 && bodyFont.weight == .medium)
+        // 仅覆盖 size，family/weight 缺省回落全局 font
+        var partial = cream
+        partial.font = ThemeFontSpec(family: "Menlo", size: 14, weight: 450)
+        partial.roleFonts = ["title": ThemeFontSpec(family: nil, size: 18, weight: nil)]
+        let titleFont = partial.resolvedFont(role: .title)
+        check("t12: roleFonts 仅覆盖 size 时家族/字重回退全局 font",
+              titleFont.family == "Menlo" && titleFont.size == 18 && titleFont.weight == .medium)
+        // 角色字体家族不可用 → 静默回落系统字体（字号照用）
+        var badRole = cream
+        badRole.roleFonts = ["meta": ThemeFontSpec(family: "No Such Family", size: 9, weight: 400)]
+        let metaFont = badRole.resolvedFont(role: .meta)
+        check("t12: 角色字体家族不可用回落系统字体、字号照用",
+              metaFont.family == nil && metaFont.size == 9)
+        // 等宽字体族解析
+        check("t12: resolvedCodeFontFamily 可用家族命中", cream.resolvedCodeFontFamily() == "Menlo")
+        var noCode = cream
+        noCode.codeFontFamily = nil
+        check("t12: resolvedCodeFontFamily nil → 回落系统等宽",
+              noCode.resolvedCodeFontFamily() == nil)
+        var ghostCode = cream
+        ghostCode.codeFontFamily = "No Such Family"
+        check("t12: resolvedCodeFontFamily 不可用家族 → nil",
+              ghostCode.resolvedCodeFontFamily() == nil)
+        // 标题规则 helper
+        check("t12: headingFontSizeBase 1~6 默认逐级 + 未知级别回落 13",
+              cream.headingFontSizeBase(forLevel: 1) == 20
+              && cream.headingFontSizeBase(forLevel: 3) == 15
+              && cream.headingFontSizeBase(forLevel: 6) == 12
+              && cream.headingFontSizeBase(forLevel: 7) == 13
+              && cream.headingFontSizeBase(forLevel: 0) == 13)
+        check("t12: headingIsSemibold 5 级起（1~4 bold / 5+ semibold）",
+              !cream.headingIsSemibold(level: 1) && !cream.headingIsSemibold(level: 4)
+              && cream.headingIsSemibold(level: 5) && cream.headingIsSemibold(level: 6))
+        check("t12: headingUsesAccent 1~3 级用 accent 色（4+ 正文色）",
+              cream.headingUsesAccent(level: 1) && cream.headingUsesAccent(level: 3)
+              && !cream.headingUsesAccent(level: 4) && !cream.headingUsesAccent(level: 6))
+        var customHeading = cream
+        customHeading.headingFontSizes = [1: 24, 2: 19]
+        customHeading.headingBoldMinLevel = 3
+        customHeading.headingAccentMaxLevel = 2
+        check("t12: 自定义标题规则生效",
+              customHeading.headingFontSizeBase(forLevel: 1) == 24
+              && customHeading.headingFontSizeBase(forLevel: 2) == 19
+              && customHeading.headingFontSizeBase(forLevel: 3) == 13
+              && customHeading.headingIsSemibold(level: 3)
+              && !customHeading.headingIsSemibold(level: 2)
+              && customHeading.headingUsesAccent(level: 2)
+              && !customHeading.headingUsesAccent(level: 3))
+    }
+
+    // D. ThemeRoleFontDocument 宽容解码（字符串 / 对象）+ BubbleThemeDocument 新字段 Codable 往返
+    do {
+        let fromStr = try? JSONDecoder().decode(ThemeRoleFontDocument.self, from: Data("\"Menlo\"".utf8))
+        check("t12: ThemeRoleFontDocument 字符串宽容解码为仅 family",
+              fromStr == ThemeRoleFontDocument(family: "Menlo", size: nil, weight: nil))
+        let fromObj = try? JSONDecoder().decode(
+            ThemeRoleFontDocument.self, from: Data(#"{"family":"Menlo","size":11,"weight":500}"#.utf8))
+        check("t12: ThemeRoleFontDocument 对象解码三字段",
+              fromObj == ThemeRoleFontDocument(family: "Menlo", size: 11, weight: 500))
+        let fromEmpty = try? JSONDecoder().decode(ThemeRoleFontDocument.self, from: Data("{}".utf8))
+        check("t12: ThemeRoleFontDocument 空对象三字段 nil",
+              fromEmpty == ThemeRoleFontDocument(family: nil, size: nil, weight: nil))
+        let badRole = try? JSONDecoder().decode(ThemeRoleFontDocument.self, from: Data("123".utf8))
+        check("t12: ThemeRoleFontDocument 非法类型解码失败", badRole == nil)
+
+        var doc = BubbleThemeDocument()
+        doc.id = "tok"; doc.parent = "cream"
+        doc.buttonText = ThemeColorDocument(light: "#101010", dark: "#202020")
+        doc.outlineStrokeWidth = 1.5; doc.buttonCornerRadius = 6; doc.squareCornerRadius = 3
+        doc.closeStrokeWidth = 1.6; doc.closeAlpha = 0.85; doc.closeInset = 5
+        doc.gripStrokeWidth = 1.3; doc.gripAlpha = 0.75; doc.gripOffsets = [3, 7, 11]
+        doc.badgeFillAlpha = 0.2; doc.panelBackgroundAlpha = 0.95; doc.panelBorderWidth = 2
+        doc.rowBorderWidth = 1.5; doc.rowInset = 3; doc.rowCornerRadius = 9
+        doc.historyStrokeWidth = 1; doc.historyAlpha = 0.9
+        doc.codeFontFamily = "Menlo"
+        doc.headingFontSizes = ["1": 22, "2": 18]
+        doc.headingBoldMinLevel = 4; doc.headingAccentMaxLevel = 2
+        doc.roleFonts = ["body": ThemeRoleFontDocument(family: "Menlo", size: 13, weight: 400),
+                         "hint": ThemeRoleFontDocument(family: "Helvetica Neue", size: nil, weight: nil)]
+        let rt = (try? JSONEncoder().encode(doc)).flatMap {
+            try? JSONDecoder().decode(BubbleThemeDocument.self, from: $0)
+        }
+        check("t12: BubbleThemeDocument 新字段 Codable 往返", rt == doc)
+        let missing = try? JSONDecoder().decode(
+            BubbleThemeDocument.self, from: Data(#"{"id":"m","parent":"cream"}"#.utf8))
+        check("t12: 新字段缺省全部 nil（不干扰旧文档）",
+              missing?.buttonText == nil && missing?.outlineStrokeWidth == nil
+              && missing?.gripOffsets == nil && missing?.codeFontFamily == nil
+              && missing?.headingFontSizes == nil && missing?.roleFonts == nil
+              && missing?.headingBoldMinLevel == nil && missing?.headingAccentMaxLevel == nil)
+    }
+
+    // E. 主题 resolver 新字段解析 / 夹取 / 告警（告警顺序追加在旧字段之后）
+    do {
+        let original = InputBubbleThemeCatalog.injectedFontFamilies
+        InputBubbleThemeCatalog.injectedFontFamilies = ["Menlo", "Helvetica Neue"]
+        defer { InputBubbleThemeCatalog.injectedFontFamilies = original }
+        var w: [String] = []
+        let empty = InputBubbleThemeResolver.merge(
+            document: BubbleThemeDocument(), parent: cream, id: "t-empty", warnings: &w)
+        check("t12: merge 空文档全继承新字段且零告警",
+              w.isEmpty && empty.buttonText == cream.buttonText
+              && empty.outlineStrokeWidth == 1.2 && empty.gripOffsets == [2, 6, 10]
+              && empty.badgeFillAlpha == 0.14 && empty.panelBackgroundAlpha == 0.98
+              && empty.codeFontFamily == "Menlo"
+              && empty.headingFontSizes == cream.headingFontSizes
+              && empty.headingBoldMinLevel == 5 && empty.headingAccentMaxLevel == 3
+              && empty.roleFonts.isEmpty)
+
+        // 全字段合法覆盖
+        var d = BubbleThemeDocument()
+        d.buttonText = ThemeColorDocument(light: "#111111", dark: "#222222")
+        d.outlineStrokeWidth = 2; d.buttonCornerRadius = 9; d.squareCornerRadius = 4
+        d.closeStrokeWidth = 2.2; d.closeAlpha = 0.5; d.closeInset = 6
+        d.gripStrokeWidth = 1.8; d.gripAlpha = 0.6; d.gripOffsets = [1, 3, 5, 7]
+        d.badgeFillAlpha = 0.25; d.panelBackgroundAlpha = 0.9; d.panelBorderWidth = 1.5
+        d.rowBorderWidth = 2.5; d.rowInset = 4; d.rowCornerRadius = 10
+        d.historyStrokeWidth = 1.2; d.historyAlpha = 0.88
+        d.codeFontFamily = "Helvetica Neue"
+        d.headingFontSizes = ["1": 24, "6": 13]
+        d.headingBoldMinLevel = 4; d.headingAccentMaxLevel = 2
+        d.roleFonts = ["body": ThemeRoleFontDocument(family: "Menlo", size: 14, weight: 450)]
+        var w2: [String] = []
+        let m2 = InputBubbleThemeResolver.merge(document: d, parent: cream, id: "t-full", warnings: &w2)
+        check("t12: merge 新字段全量覆盖零告警",
+              w2.isEmpty && m2.buttonText.light == ThemeHexColor(red: 0x11, green: 0x11, blue: 0x11)
+              && m2.buttonText.dark == ThemeHexColor(red: 0x22, green: 0x22, blue: 0x22)
+              && m2.outlineStrokeWidth == 2 && m2.buttonCornerRadius == 9
+              && m2.squareCornerRadius == 4 && m2.closeStrokeWidth == 2.2
+              && m2.closeAlpha == 0.5 && m2.closeInset == 6
+              && m2.gripStrokeWidth == 1.8 && m2.gripAlpha == 0.6
+              && m2.gripOffsets == [1, 3, 5, 7] && m2.badgeFillAlpha == 0.25
+              && m2.panelBackgroundAlpha == 0.9 && m2.panelBorderWidth == 1.5
+              && m2.rowBorderWidth == 2.5 && m2.rowInset == 4 && m2.rowCornerRadius == 10
+              && m2.historyStrokeWidth == 1.2 && m2.historyAlpha == 0.88
+              && m2.codeFontFamily == "Helvetica Neue"
+              && m2.headingFontSizes[1] == 24 && m2.headingFontSizes[6] == 13
+              && m2.headingFontSizes[2] == 17
+              && m2.headingBoldMinLevel == 4 && m2.headingAccentMaxLevel == 2
+              && m2.roleFonts["body"] == ThemeFontSpec(family: "Menlo", size: 14, weight: 450))
+        check("t12: headingFontSizes 局部覆盖保留 parent 其余级别",
+              m2.headingFontSizes[3] == 15 && m2.headingFontSizes[4] == 14 && m2.headingFontSizes[5] == 13)
+        check("t12: merge 后按角色字体覆盖落到 resolvedFont",
+              m2.resolvedFont(role: .body).size == 14
+              && m2.resolvedFont(role: .body).weight == .medium
+              && m2.resolvedFont(role: .body).family == "Menlo")
+
+        // 夹取矩阵 + 告警文案（按文档字段顺序）
+        var dc = BubbleThemeDocument()
+        dc.outlineStrokeWidth = 99
+        dc.buttonCornerRadius = -3
+        dc.squareCornerRadius = 50
+        dc.closeStrokeWidth = -1
+        dc.closeAlpha = 2
+        dc.closeInset = 40
+        dc.gripStrokeWidth = 90
+        dc.gripAlpha = -0.5
+        dc.gripOffsets = [-1, 100]
+        dc.badgeFillAlpha = 5
+        dc.panelBackgroundAlpha = -2
+        dc.panelBorderWidth = 40
+        dc.rowBorderWidth = -4
+        dc.rowInset = 30
+        dc.rowCornerRadius = -1
+        dc.historyStrokeWidth = 8
+        dc.historyAlpha = 3
+        var wc: [String] = []
+        let mc = InputBubbleThemeResolver.merge(document: dc, parent: cream, id: "t-clamp", warnings: &wc)
+        check("t12: resolver 主题新字段夹取落点",
+              mc.outlineStrokeWidth == 6 && mc.buttonCornerRadius == 0
+              && mc.squareCornerRadius == 16 && mc.closeStrokeWidth == 0
+              && mc.closeAlpha == 1 && mc.closeInset == 12
+              && mc.gripStrokeWidth == 6 && mc.gripAlpha == 0
+              && mc.gripOffsets == [0, 40] && mc.badgeFillAlpha == 1
+              && mc.panelBackgroundAlpha == 0 && mc.panelBorderWidth == 6
+              && mc.rowBorderWidth == 0 && mc.rowInset == 16
+              && mc.rowCornerRadius == 0 && mc.historyStrokeWidth == 6
+              && mc.historyAlpha == 1)
+        check("t12: resolver 主题新字段夹取告警文案顺序稳定",
+              wc == ["gripOffsets[0] -1.0 越界，夹到 0.0",
+                     "gripOffsets[1] 100.0 越界，夹到 40.0",
+                     "outlineStrokeWidth 99.0 越界，夹到 6.0",
+                     "buttonCornerRadius -3.0 越界，夹到 0.0",
+                     "squareCornerRadius 50.0 越界，夹到 16.0",
+                     "closeStrokeWidth -1.0 越界，夹到 0.0",
+                     "closeAlpha 2.0 越界，夹到 1.0",
+                     "closeInset 40.0 越界，夹到 12.0",
+                     "gripStrokeWidth 90.0 越界，夹到 6.0",
+                     "gripAlpha -0.5 越界，夹到 0.0",
+                     "badgeFillAlpha 5.0 越界，夹到 1.0",
+                     "panelBackgroundAlpha -2.0 越界，夹到 0.0",
+                     "panelBorderWidth 40.0 越界，夹到 6.0",
+                     "rowBorderWidth -4.0 越界，夹到 0.0",
+                     "rowInset 30.0 越界，夹到 16.0",
+                     "rowCornerRadius -1.0 越界，夹到 0.0",
+                     "historyStrokeWidth 8.0 越界，夹到 6.0",
+                     "historyAlpha 3.0 越界，夹到 1.0"])
+
+        // gripOffsets 超过 8 条截取；边界值（0/6/1/12）不告警
+        var dg = BubbleThemeDocument()
+        dg.gripOffsets = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        var wg: [String] = []
+        let mg = InputBubbleThemeResolver.merge(document: dg, parent: cream, id: "t-g", warnings: &wg)
+        check("t12: gripOffsets 超 8 条截取前 8 条并告警",
+              mg.gripOffsets == [0, 1, 2, 3, 4, 5, 6, 7]
+              && wg == ["gripOffsets 最多 8 条，已截取前 8 条"])
+        var dEdge = BubbleThemeDocument()
+        dEdge.outlineStrokeWidth = 0; dEdge.closeStrokeWidth = 6
+        dEdge.closeAlpha = 0; dEdge.closeInset = 12
+        dEdge.gripAlpha = 1; dEdge.gripOffsets = [0, 40]
+        dEdge.badgeFillAlpha = 0; dEdge.panelBackgroundAlpha = 0
+        dEdge.panelBorderWidth = 6; dEdge.rowInset = 0; dEdge.rowCornerRadius = 16
+        dEdge.historyStrokeWidth = 0; dEdge.historyAlpha = 1
+        var we: [String] = []
+        let me = InputBubbleThemeResolver.merge(document: dEdge, parent: cream, id: "t-e", warnings: &we)
+        check("t12: resolver 主题新字段边界值不告警",
+              we.isEmpty && me.outlineStrokeWidth == 0 && me.closeStrokeWidth == 6
+              && me.closeAlpha == 0 && me.closeInset == 12 && me.gripAlpha == 1
+              && me.gripOffsets == [0, 40] && me.badgeFillAlpha == 0
+              && me.panelBackgroundAlpha == 0 && me.panelBorderWidth == 6
+              && me.rowInset == 0 && me.rowCornerRadius == 16
+              && me.historyStrokeWidth == 0 && me.historyAlpha == 1)
+
+        // buttonText 非法色值告警（沿用 color helper 文案）
+        var dbad = BubbleThemeDocument()
+        dbad.buttonText = ThemeColorDocument(light: "not-a-color", dark: "#123456")
+        var wbad: [String] = []
+        let mbad = InputBubbleThemeResolver.merge(document: dbad, parent: cream, id: "t-bt", warnings: &wbad)
+        check("t12: buttonText 非法色值回落继承并告警",
+              mbad.buttonText.light == cream.buttonText.light
+              && mbad.buttonText.dark == ThemeHexColor(red: 0x12, green: 0x34, blue: 0x56)
+              && wbad == ["buttonText.light 色值非法（not-a-color），回落继承值"])
+
+        // codeFontFamily：不可用告警回落；空串 → nil；可用采用
+        var dcf = BubbleThemeDocument(); dcf.codeFontFamily = "Comic Sans MS"
+        var wcf: [String] = []
+        let mcf = InputBubbleThemeResolver.merge(document: dcf, parent: cream, id: "t-cf", warnings: &wcf)
+        check("t12: codeFontFamily 不可用告警并回落继承值",
+              mcf.codeFontFamily == "Menlo" && wcf == ["等宽字体家族不可用（Comic Sans MS），回落继承值"])
+        var dce = BubbleThemeDocument(); dce.codeFontFamily = "   "
+        var wce: [String] = []
+        let mce = InputBubbleThemeResolver.merge(document: dce, parent: cream, id: "t-cf2", warnings: &wce)
+        check("t12: codeFontFamily 空白串 → nil（回落系统等宽）且零告警",
+              mce.codeFontFamily == nil && wce.isEmpty && mce.resolvedCodeFontFamily() == nil)
+
+        // headingFontSizes 键非法忽略；越界夹取；heading 级别夹取
+        var dh = BubbleThemeDocument()
+        dh.headingFontSizes = ["0": 20, "7": 20, "x": 20, "1": 99, "2": 5]
+        dh.headingBoldMinLevel = 99
+        dh.headingAccentMaxLevel = -3
+        var wh: [String] = []
+        let mh = InputBubbleThemeResolver.merge(document: dh, parent: cream, id: "t-h", warnings: &wh)
+        check("t12: headingFontSizes 非法键忽略 + 合法键越界夹取",
+              mh.headingFontSizes[1] == 40 && mh.headingFontSizes[2] == 10
+              && mh.headingFontSizes[3] == 15)
+        check("t12: headingBoldMinLevel / headingAccentMaxLevel 夹取",
+              mh.headingBoldMinLevel == 7 && mh.headingAccentMaxLevel == 0)
+        check("t12: headingFontSizes 告警文案与顺序",
+              wh == ["headingFontSizes 键 0 非法，忽略",
+                     "headingFontSizes[1] 99.0 越界，夹到 40.0",
+                     "headingFontSizes[2] 5.0 越界，夹到 10.0",
+                     "headingFontSizes 键 7 非法，忽略",
+                     "headingFontSizes 键 x 非法，忽略",
+                     "headingBoldMinLevel 99 越界，夹到 7",
+                     "headingAccentMaxLevel -3 越界，夹到 0"])
+
+        // roleFonts：未知角色忽略；可用/空串/不可用家族；size/weight 夹取
+        var dr = BubbleThemeDocument()
+        dr.roleFonts = [
+            "nope": ThemeRoleFontDocument(family: "Menlo", size: 12, weight: 400),
+            "body": ThemeRoleFontDocument(family: "Menlo", size: 99, weight: 50),
+            "hint": ThemeRoleFontDocument(family: "", size: 10, weight: 600),
+            "meta": ThemeRoleFontDocument(family: "Comic Sans MS", size: 9, weight: 400),
+            "title": ThemeRoleFontDocument(family: "Helvetica Neue", size: 18, weight: 900)
+        ]
+        var wr: [String] = []
+        let mr = InputBubbleThemeResolver.merge(document: dr, parent: cream, id: "t-r", warnings: &wr)
+        check("t12: roleFonts 未知角色忽略并告警",
+              mr.roleFonts["nope"] == nil && wr.contains("roleFonts 角色未知（nope），忽略"))
+        check("t12: roleFonts size/weight 夹取落点",
+              mr.roleFonts["body"] == ThemeFontSpec(family: "Menlo", size: 32, weight: 100)
+              && mr.roleFonts["hint"] == ThemeFontSpec(family: nil, size: 10, weight: 600)
+              && mr.roleFonts["title"] == ThemeFontSpec(family: "Helvetica Neue", size: 18, weight: 900))
+        check("t12: roleFonts 不可用家族回落系统字体并告警",
+              mr.roleFonts["meta"] == ThemeFontSpec(family: nil, size: 9, weight: 400)
+              && wr.contains("角色字体 meta 家族不可用（Comic Sans MS），回落系统字体"))
+        check("t12: roleFonts 告警顺序（未知角色→角色字体夹取→家族不可用）",
+              wr == ["角色字体 body 字号 99.0 越界，夹到 32.0",
+                     "角色字体 body 字重 50 越界，夹到 100",
+                     "角色字体 meta 家族不可用（Comic Sans MS），回落系统字体",
+                     "roleFonts 角色未知（nope），忽略"])
+
+        // 新告警追加在旧字段告警之后（旧字段仍先告警）
+        var dmix = BubbleThemeDocument()
+        dmix.backgroundAlpha = 9
+        dmix.outlineStrokeWidth = 99
+        var wmix: [String] = []
+        _ = InputBubbleThemeResolver.merge(document: dmix, parent: cream, id: "t-mix", warnings: &wmix)
+        check("t12: 新字段告警追加在旧字段告警之后",
+              wmix == ["backgroundAlpha 9.0 越界，夹到 1.0",
+                       "outlineStrokeWidth 99.0 越界，夹到 6.0"])
+
+        // 角色字体仅给 family（字符串形态）也能合并
+        var drs = BubbleThemeDocument()
+        drs.roleFonts = ["button": ThemeRoleFontDocument(family: "Helvetica Neue", size: nil, weight: nil)]
+        var wrs: [String] = []
+        let mrs = InputBubbleThemeResolver.merge(document: drs, parent: cream, id: "t-rs", warnings: &wrs)
+        check("t12: roleFonts 字符串形态只改 family",
+              wrs.isEmpty && mrs.roleFonts["button"] == ThemeFontSpec(family: "Helvetica Neue", size: nil, weight: nil)
+              && mrs.resolvedFont(role: .button).family == "Helvetica Neue"
+              && mrs.resolvedFont(role: .button).size == 11)
+    }
+
+    // F. 主题 exampleJSON 新字段样例可解析且零告警
+    do {
+        let original = InputBubbleThemeCatalog.injectedFontFamilies
+        InputBubbleThemeCatalog.injectedFontFamilies = ["Menlo", "Helvetica Neue"]
+        defer { InputBubbleThemeCatalog.injectedFontFamilies = original }
+        let lex = MainActor.assumeIsolated {
+            InputBubbleThemeCatalog.parseUserThemes(data: Data(InputBubbleThemeCatalog.exampleJSON().utf8))
+        }
+        check("t12: theme exampleJSON 新字段样例零告警",
+              lex.warnings.isEmpty
+              && lex.themes["ocean"]?.buttonText == ThemeColorPair.both(ThemeHexColor(red: 255, green: 255, blue: 255))
+              && lex.themes["ocean"]?.closeAlpha == 0.9
+              && lex.themes["ocean"]?.codeFontFamily == "Menlo"
+              && lex.themes["ocean"]?.roleFonts["title"] == ThemeFontSpec(family: nil, size: 15, weight: nil)
+              && lex.themes["my-paper"]?.outlineStrokeWidth == 1.4
+              && lex.themes["my-paper"]?.gripAlpha == 0.8
+              && lex.themes["my-paper"]?.headingFontSizes[1] == 22
+              && lex.themes["my-paper"]?.headingFontSizes[2] == 18)
+    }
+
+    // G. 样式 resolver 新几何字段解析/夹取/告警 + Codable 往返
+    do {
+        var sd = BubbleStyleDocument()
+        sd.id = "tok-style"; sd.parent = "standard"
+        sd.panelWidth = 480; sd.panelHeightRatio = 1.3; sd.panelHeightMin = 320
+        sd.panelVerticalMargin = 48; sd.scrollX = 10; sd.scrollY = 34; sd.scrollBottomGap = 8
+        sd.headerHeight = 60; sd.headerTitleX = 16; sd.headerTitleWidth = 100
+        sd.headerTitleHeight = 20; sd.headerTitleYInset = 30; sd.toastX = 50
+        sd.toastYInset = 28; sd.toastWidthInset = 200; sd.toastHeight = 16
+        sd.closeTrailing = 36; sd.closeButtonWidth = 22; sd.clearTrailing = 100
+        sd.clearButtonWidth = 64; sd.headerButtonHeight = 20; sd.segmentedX = 16
+        sd.segmentedYInset = 36; sd.segmentedWidth = 140; sd.segmentedHeight = 24
+        sd.countX = 40; sd.countYInset = 30; sd.countWidth = 90; sd.countHeight = 16
+        sd.searchX = 56; sd.searchTrailing = 16; sd.searchHeight = 24
+        sd.rowCollapsedHeight = 60; sd.rowExpandedExtraHeight = 200; sd.rowSpacing = 8
+        sd.rowX = 4; sd.rowYOffset = 5; sd.rowWidthInset = 6; sd.rowListPad = 6
+        sd.rowHeaderTopInset = 24; sd.rowLineHeight = 16; sd.badgeX = 12
+        sd.badgeYOffset = 2; sd.badgeHeight = 16; sd.draftBadgeWidth = 36
+        sd.submittedBadgeWidth = 48; sd.timeGap = 10; sd.timeWidth = 80
+        sd.timeHeight = 16; sd.deleteTrailing = 28; sd.smallButtonY = 2
+        sd.smallButtonSize = 18; sd.rowActionWidth = 36; sd.rowActionGap = 6
+        sd.titleGap = 8; sd.titleMargin = 14; sd.previewX = 12; sd.previewY = 10
+        sd.previewHeight = 17; sd.expandedX = 12; sd.expandedY = 30
+        sd.expandedBottomPad = 16; sd.textInsetWidth = 28; sd.panelOriginMargin = 10
+        sd.gripSide = 16; sd.gripTrailing = 8; sd.gripYOffset = 2; sd.buttonWidth = 60
+        sd.buttonHeight = 20; sd.buttonY = 6; sd.buttonGripGap = 8; sd.historyY = 8
+        sd.historyWidth = 34; sd.historyHeight = 16; sd.hintY = 10; sd.hintHeight = 16
+        sd.hintRightGap = 8; sd.scrollMinHeight = 16; sd.closeSide = 18; sd.closeMargin = 6
+        let rt = (try? JSONEncoder().encode(sd)).flatMap {
+            try? JSONDecoder().decode(BubbleStyleDocument.self, from: $0)
+        }
+        check("t12: BubbleStyleDocument 新几何字段 Codable 往返", rt == sd)
+        var w0: [String] = []
+        let m0 = InputBubbleStyleResolver.merge(
+            document: BubbleStyleDocument(), parent: std, id: "s-empty", warnings: &w0)
+        check("t12: style merge 空文档全继承新几何零告警",
+              w0.isEmpty && m0.id == "s-empty" && m0.name == "s-empty"
+              && m0.baseID == "standard" && !m0.isBuiltin
+              && m0.gripSide == std.gripSide && m0.panelWidth == std.panelWidth
+              && m0.rowCollapsedHeight == std.rowCollapsedHeight
+              && m0.panelOriginMargin == std.panelOriginMargin
+              && m0.closeMargin == std.closeMargin && m0.scrollMinHeight == std.scrollMinHeight
+              && m0.hintHeight == std.hintHeight && m0.buttonGripGap == std.buttonGripGap
+              && m0.expandedBottomPad == std.expandedBottomPad && m0.textInsetWidth == std.textInsetWidth)
+        var ws: [String] = []
+        let ms = InputBubbleStyleResolver.merge(document: sd, parent: std, id: "s-full", warnings: &ws)
+        check("t12: style merge 新几何全量覆盖零告警",
+              ws.isEmpty && ms.panelWidth == 480 && ms.panelHeightRatio == 1.3
+              && ms.panelHeightMin == 320 && ms.panelVerticalMargin == 48
+              && ms.scrollX == 10 && ms.scrollY == 34 && ms.scrollBottomGap == 8
+              && ms.headerHeight == 60 && ms.headerTitleX == 16
+              && ms.toastWidthInset == 200 && ms.closeTrailing == 36
+              && ms.clearButtonWidth == 64 && ms.segmentedWidth == 140
+              && ms.toastX == 50 && ms.segmentedYInset == 36
+              && ms.countX == 40 && ms.countYInset == 30
+              && ms.countWidth == 90 && ms.searchX == 56 && ms.searchTrailing == 16
+              && ms.rowCollapsedHeight == 60 && ms.rowExpandedExtraHeight == 200
+              && ms.rowSpacing == 8 && ms.rowX == 4 && ms.rowYOffset == 5
+              && ms.badgeHeight == 16 && ms.draftBadgeWidth == 36
+              && ms.submittedBadgeWidth == 48 && ms.titleMargin == 14
+              && ms.previewHeight == 17 && ms.expandedX == 12 && ms.expandedY == 30
+              && ms.expandedBottomPad == 16 && ms.textInsetWidth == 28
+              && ms.panelOriginMargin == 10 && ms.gripSide == 16
+              && ms.buttonWidth == 60 && ms.scrollMinHeight == 16
+              && ms.closeSide == 18 && ms.closeMargin == 6)
+        check("t12: style merge 后 rowHeight helper 随新几何",
+              ms.rowHeight(isExpanded: false) == 60 && ms.rowHeight(isExpanded: true) == 260)
+
+        // 夹取矩阵（每个 clamp 至少上/下界一例）
+        var sclamp = BubbleStyleDocument()
+        sclamp.panelWidth = 100; sclamp.panelHeightRatio = 9; sclamp.panelHeightMin = 10
+        sclamp.panelVerticalMargin = 999; sclamp.scrollX = -1; sclamp.scrollY = 999
+        sclamp.scrollBottomGap = -1; sclamp.headerHeight = 500; sclamp.headerTitleX = 999
+        sclamp.headerTitleWidth = 1; sclamp.headerTitleHeight = 999; sclamp.headerTitleYInset = -1
+        sclamp.toastX = 999; sclamp.toastYInset = -1; sclamp.toastWidthInset = 1
+        sclamp.toastHeight = 999; sclamp.closeTrailing = 999
+        sclamp.closeButtonWidth = 999; sclamp.clearTrailing = 999
+        sclamp.clearButtonWidth = 1; sclamp.headerButtonHeight = 999
+        sclamp.segmentedX = 999; sclamp.segmentedYInset = -1; sclamp.segmentedWidth = 1
+        sclamp.segmentedHeight = 999; sclamp.countX = 999; sclamp.countYInset = -1
+        sclamp.countWidth = 1; sclamp.countHeight = 999; sclamp.searchX = 999
+        sclamp.searchTrailing = 999; sclamp.searchHeight = 999
+        sclamp.rowCollapsedHeight = 1; sclamp.rowExpandedExtraHeight = 1
+        sclamp.rowSpacing = 999; sclamp.rowX = 999; sclamp.rowYOffset = 999
+        sclamp.rowWidthInset = 999; sclamp.rowListPad = 999
+        sclamp.rowHeaderTopInset = 1; sclamp.rowLineHeight = 999; sclamp.badgeX = 999
+        sclamp.badgeYOffset = 999; sclamp.badgeHeight = 999; sclamp.draftBadgeWidth = 1
+        sclamp.submittedBadgeWidth = 1; sclamp.timeGap = 999; sclamp.timeWidth = 1
+        sclamp.timeHeight = 999; sclamp.deleteTrailing = 999; sclamp.smallButtonY = 999
+        sclamp.smallButtonSize = 999; sclamp.rowActionWidth = 1; sclamp.rowActionGap = 999
+        sclamp.titleGap = 999; sclamp.titleMargin = 999; sclamp.previewX = 999
+        sclamp.previewY = 999; sclamp.previewHeight = 999; sclamp.expandedX = 999
+        sclamp.expandedY = 999; sclamp.expandedBottomPad = 999
+        sclamp.textInsetWidth = 999; sclamp.panelOriginMargin = 999
+        sclamp.gripSide = 1; sclamp.gripTrailing = 999; sclamp.gripYOffset = 999
+        sclamp.buttonWidth = 1; sclamp.buttonHeight = 999; sclamp.buttonY = 999
+        sclamp.buttonGripGap = 999; sclamp.historyY = 999; sclamp.historyWidth = 1
+        sclamp.historyHeight = 999; sclamp.hintY = 999; sclamp.hintHeight = 999
+        sclamp.hintRightGap = 999; sclamp.scrollMinHeight = 999
+        sclamp.closeSide = 1; sclamp.closeMargin = 999
+        var wsc: [String] = []
+        let sc = InputBubbleStyleResolver.merge(document: sclamp, parent: std, id: "s-clamp", warnings: &wsc)
+        check("t12: resolver 样式新几何夹取落点",
+              sc.panelWidth == 240 && sc.panelHeightRatio == 2.0 && sc.panelHeightMin == 160
+              && sc.panelVerticalMargin == 200 && sc.scrollX == 0 && sc.scrollY == 40
+              && sc.scrollBottomGap == 0 && sc.headerHeight == 120 && sc.headerTitleX == 60
+              && sc.headerTitleWidth == 30 && sc.headerTitleHeight == 40 && sc.headerTitleYInset == 0
+              && sc.toastX == 60 && sc.toastYInset == 0 && sc.toastWidthInset == 80
+              && sc.toastHeight == 40 && sc.closeTrailing == 160
+              && sc.closeButtonWidth == 100 && sc.clearTrailing == 160
+              && sc.clearButtonWidth == 8 && sc.headerButtonHeight == 40
+              && sc.segmentedX == 60 && sc.segmentedYInset == 0 && sc.segmentedWidth == 60
+              && sc.segmentedHeight == 40 && sc.countX == 60 && sc.countYInset == 0
+              && sc.countWidth == 20 && sc.countHeight == 40 && sc.searchX == 60
+              && sc.searchTrailing == 160 && sc.searchHeight == 40
+              && sc.rowCollapsedHeight == 24 && sc.rowExpandedExtraHeight == 80
+              && sc.rowSpacing == 20 && sc.rowX == 12 && sc.rowYOffset == 12
+              && sc.rowWidthInset == 12 && sc.rowListPad == 12
+              && sc.rowHeaderTopInset == 8 && sc.rowLineHeight == 40 && sc.badgeX == 60
+              && sc.badgeYOffset == 40 && sc.badgeHeight == 40 && sc.draftBadgeWidth == 16
+              && sc.submittedBadgeWidth == 16 && sc.timeGap == 40 && sc.timeWidth == 30
+              && sc.timeHeight == 40 && sc.deleteTrailing == 160 && sc.smallButtonY == 40
+              && sc.smallButtonSize == 40 && sc.rowActionWidth == 12 && sc.rowActionGap == 40
+              && sc.titleGap == 40 && sc.titleMargin == 40 && sc.previewX == 60
+              && sc.previewY == 40 && sc.previewHeight == 40 && sc.expandedX == 60
+              && sc.expandedY == 40 && sc.expandedBottomPad == 80
+              && sc.textInsetWidth == 80 && sc.panelOriginMargin == 40
+              && sc.gripSide == 6 && sc.gripTrailing == 40 && sc.gripYOffset == 40
+              && sc.buttonWidth == 24 && sc.buttonHeight == 36 && sc.buttonY == 40
+              && sc.buttonGripGap == 40 && sc.historyY == 40 && sc.historyWidth == 8
+              && sc.historyHeight == 40 && sc.hintY == 40 && sc.hintHeight == 40
+              && sc.hintRightGap == 40 && sc.scrollMinHeight == 60
+              && sc.closeSide == 8 && sc.closeMargin == 40)
+        let expectedLabels = [
+            "gripSide", "gripTrailing", "gripYOffset", "buttonWidth", "buttonHeight",
+            "buttonY", "buttonGripGap", "historyY", "historyWidth", "historyHeight",
+            "hintY", "hintHeight", "hintRightGap", "scrollMinHeight",
+            "closeSide", "closeMargin",
+            "panelWidth", "panelHeightRatio", "panelHeightMin", "panelVerticalMargin",
+            "scrollX", "scrollY", "scrollBottomGap", "headerHeight", "headerTitleX",
+            "headerTitleWidth", "headerTitleHeight", "headerTitleYInset", "toastX",
+            "toastYInset", "toastWidthInset", "toastHeight", "closeTrailing",
+            "closeButtonWidth", "clearTrailing", "clearButtonWidth", "headerButtonHeight",
+            "segmentedX", "segmentedYInset", "segmentedWidth", "segmentedHeight",
+            "countX", "countYInset", "countWidth", "countHeight", "searchX",
+            "searchTrailing", "searchHeight", "rowCollapsedHeight", "rowExpandedExtraHeight",
+            "rowSpacing", "rowX", "rowYOffset", "rowWidthInset", "rowListPad",
+            "rowHeaderTopInset", "rowLineHeight", "badgeX", "badgeYOffset", "badgeHeight",
+            "draftBadgeWidth", "submittedBadgeWidth", "timeGap", "timeWidth", "timeHeight",
+            "deleteTrailing", "smallButtonY", "smallButtonSize", "rowActionWidth",
+            "rowActionGap", "titleGap", "titleMargin", "previewX", "previewY",
+            "previewHeight", "expandedX", "expandedY", "expandedBottomPad",
+            "textInsetWidth", "panelOriginMargin"
+        ]
+        check("t12: resolver 样式新几何告警逐字段顺序与条数",
+              wsc.count == expectedLabels.count
+              && wsc.enumerated().allSatisfy { idx, msg in
+                  msg.hasPrefix(expectedLabels[idx] + " ") && msg.contains("越界，夹到 ")
+              })
+        // 边界值不告警
+        var sedge = BubbleStyleDocument()
+        sedge.panelWidth = 240; sedge.panelHeightRatio = 0.6; sedge.panelHeightMin = 160
+        sedge.panelVerticalMargin = 0; sedge.scrollX = 0; sedge.scrollY = 0
+        sedge.scrollBottomGap = 0; sedge.headerHeight = 0; sedge.headerTitleX = 0
+        sedge.headerTitleWidth = 30; sedge.headerTitleHeight = 8; sedge.headerTitleYInset = 0
+        sedge.toastX = 0; sedge.toastYInset = 0; sedge.toastWidthInset = 80
+        sedge.toastHeight = 8; sedge.closeTrailing = 0; sedge.closeButtonWidth = 8
+        sedge.clearTrailing = 0; sedge.clearButtonWidth = 8; sedge.headerButtonHeight = 8
+        sedge.segmentedX = 0; sedge.segmentedYInset = 0; sedge.segmentedWidth = 60
+        sedge.segmentedHeight = 8; sedge.countX = 0; sedge.countYInset = 0
+        sedge.countWidth = 20; sedge.countHeight = 8; sedge.searchX = 0
+        sedge.searchTrailing = 0; sedge.searchHeight = 8
+        sedge.rowCollapsedHeight = 24; sedge.rowExpandedExtraHeight = 80
+        sedge.rowSpacing = 0; sedge.rowX = 0; sedge.rowYOffset = 0
+        sedge.rowWidthInset = 0; sedge.rowListPad = 0; sedge.rowHeaderTopInset = 8
+        sedge.rowLineHeight = 8; sedge.badgeX = 0; sedge.badgeYOffset = 0
+        sedge.badgeHeight = 8; sedge.draftBadgeWidth = 16; sedge.submittedBadgeWidth = 16
+        sedge.timeGap = 0; sedge.timeWidth = 30; sedge.timeHeight = 8
+        sedge.deleteTrailing = 0; sedge.smallButtonY = 0; sedge.smallButtonSize = 8
+        sedge.rowActionWidth = 12; sedge.rowActionGap = 0; sedge.titleGap = 0
+        sedge.titleMargin = 0; sedge.previewX = 0; sedge.previewY = 0
+        sedge.previewHeight = 8; sedge.expandedX = 0; sedge.expandedY = 0
+        sedge.expandedBottomPad = 0; sedge.textInsetWidth = 0
+        sedge.panelOriginMargin = 0; sedge.gripSide = 6; sedge.gripTrailing = 0
+        sedge.gripYOffset = 0; sedge.buttonWidth = 24; sedge.buttonHeight = 8
+        sedge.buttonY = 0; sedge.buttonGripGap = 0; sedge.historyY = 0
+        sedge.historyWidth = 8; sedge.historyHeight = 8; sedge.hintY = 0
+        sedge.hintHeight = 8; sedge.hintRightGap = 0; sedge.scrollMinHeight = 4
+        sedge.closeSide = 8; sedge.closeMargin = 0
+        var wse: [String] = []
+        let se = InputBubbleStyleResolver.merge(document: sedge, parent: std, id: "s-edge", warnings: &wse)
+        check("t12: resolver 样式新几何边界值零告警",
+              wse.isEmpty && se.panelWidth == 240 && se.panelHeightRatio == 0.6
+              && se.panelHeightMin == 160 && se.headerHeight == 0 && se.gripSide == 6
+              && se.buttonWidth == 24 && se.closeSide == 8 && se.scrollMinHeight == 4)
+
+        // 样式 exampleJSON 新字段样例零告警
+        let lex = MainActor.assumeIsolated {
+            InputBubbleStyleCatalog.parseUserStyles(data: Data(InputBubbleStyleCatalog.exampleJSON().utf8))
+        }
+        check("t12: style exampleJSON 新几何样例零告警",
+              lex.warnings.isEmpty
+              && lex.styles["dense-hint"]?.rowSpacing == 4
+              && lex.styles["wide-relaxed"]?.panelWidth == 480
+              && lex.styles["wide-relaxed"]?.headerHeight == 60)
     }
 }

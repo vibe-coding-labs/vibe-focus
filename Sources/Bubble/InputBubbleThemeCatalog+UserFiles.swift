@@ -179,7 +179,12 @@ extension InputBubbleThemeCatalog {
             "name": "海盐蓝",
             "parent": "cream",
             "accent": { "light": "#1E7FC2", "dark": "#63B3ED" },
-            "background": { "light": "#EEF4FA", "dark": "#10202E" }
+            "background": { "light": "#EEF4FA", "dark": "#10202E" },
+            "buttonText": "#FFFFFF",
+            "closeAlpha": 0.9,
+            "codeFontFamily": "Menlo",
+            "headingBoldMinLevel": 5,
+            "roleFonts": { "title": { "size": 15 } }
           },
           {
             "id": "my-paper",
@@ -187,7 +192,10 @@ extension InputBubbleThemeCatalog {
             "parent": "paper",
             "cornerRadius": 2,
             "buttonStyle": "outline",
-            "font": { "family": "Menlo", "size": 12.5, "weight": 500 }
+            "font": { "family": "Menlo", "size": 12.5, "weight": 500 },
+            "outlineStrokeWidth": 1.4,
+            "gripAlpha": 0.8,
+            "headingFontSizes": { "1": 22, "2": 18 }
           }
         ]
         """
