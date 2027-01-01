@@ -5,28 +5,54 @@ import AppKit
 #endif
 
 // MARK: - 用户主题文件解析/重载/生效主题/示例模板（从 InputBubbleThemeCatalog.swift 机械拆出，第四十八轮 T3）
-// decodeDocuments/indented 由 private 改 internal 供 extension 跨文件使用；行为逐字不变。
+// parseUserThemes 于 T3 委托共享 InputBubbleSpecChainResolver；indented 由 internal 供本文件使用。
 
 extension InputBubbleThemeCatalog {
 
     // MARK: 重读用户主题
 
+    /// 每个文件路径的最近一次快照（按 path 隔离，供热重载判定；Runner 用临时 home 互不污染）。
+    private static var themeFileSnapshots: [String: InputBubbleFileSnapshot] = [:]
+
     /// 从文件重读用户主题（设置页打开/主题切换/显式刷新时调用）。
     /// 返回告警；文件不存在 = 空数组（不是错误）。home 参数供 Runner 隔离测试。
+    /// 文件快照与上次不同（内容/存在性/mtime/大小变化）时广播
+    /// `.inputBubbleUserFilesDidReload`——设置页/控制器/历史面板据此热刷新。
     @discardableResult
     static func reloadUserThemes(home: String? = nil) -> [String] {
         let effectiveHome = home ?? InputBubbleThemeFiles.homeOverride ?? NSHomeDirectory()
         InputBubbleThemeFiles.writeExampleIfDirectoryExists(home: effectiveHome)
         let path = InputBubbleThemeFiles.themesPath(home: effectiveHome)
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else {
-            cachedUserThemes = [:]
-            cachedUserWarnings = []
-            return []
+        let snapshot = InputBubbleFileWatch.snapshot(of: path)
+        let previous = themeFileSnapshots[path]
+        themeFileSnapshots[path] = snapshot
+        let result: (themes: [String: InputBubbleThemeSpec], warnings: [String])
+        if let data = try? Data(contentsOf: URL(fileURLWithPath: path)) {
+            result = parseUserThemes(data: data, home: effectiveHome)
+        } else {
+            result = ([:], [])
         }
-        let result = parseUserThemes(data: data, home: effectiveHome)
         cachedUserThemes = result.themes
         cachedUserWarnings = result.warnings
+        if let previous, InputBubbleFileWatch.needsReload(previous: previous, current: snapshot) {
+            NotificationCenter.default.post(name: .inputBubbleUserFilesDidReload, object: nil)
+        }
         return result.warnings
+    }
+
+    /// 轮询入口：用户主题文件快照有变化（或该路径尚未加载过）才重新加载。
+    /// 返回 true = 本次发生了重载。文件不变时零文件解析开销（只做快照比对）。
+    @discardableResult
+    static func refreshUserThemesIfChanged(home: String? = nil) -> Bool {
+        let effectiveHome = home ?? InputBubbleThemeFiles.homeOverride ?? NSHomeDirectory()
+        let path = InputBubbleThemeFiles.themesPath(home: effectiveHome)
+        let current = InputBubbleFileWatch.snapshot(of: path)
+        if let previous = themeFileSnapshots[path],
+           !InputBubbleFileWatch.needsReload(previous: previous, current: current) {
+            return false
+        }
+        _ = reloadUserThemes(home: effectiveHome)
+        return true
     }
 
     /// 从 home 目录读取 bubble-themes.json 并解析（文件不存在 = 空集零告警；
@@ -43,85 +69,33 @@ extension InputBubbleThemeCatalog {
     }
 
     /// 把用户主题 JSON 解析成主题表（纯函数主力；Runner 直测不碰文件系统）。
-    /// parent 链解析：内置 → 已知用户主题 → 缺失/循环 → cream 兜底并告警。
+    /// 统一委托 InputBubbleSpecChainResolver（T3）：三形态宽容解码、id 索引、
+    /// 多 parent 回退链（parent 优先、parents 顺延）、成环/缺失回落 cream 并告警、
+    /// version 校验；既有告警文案/顺序由 InputBubbleSpecChainTexts 逐字保持。
     static func parseUserThemes(
         data: Data,
         home: String = NSHomeDirectory()
     ) -> (themes: [String: InputBubbleThemeSpec], warnings: [String]) {
-        var warnings: [String] = []
-        guard let raw = try? JSONSerialization.jsonObject(with: data) else {
-            return ([:], ["bubble-themes.json 不是合法 JSON，已忽略全部自定义主题"])
-        }
-        // 形态宽容：数组 = 主题列表；{"themes": [...]} = 列表；其它对象 = 一套主题
-        let documents: [BubbleThemeDocument]
-        if let dict = raw as? [String: Any], let array = dict["themes"] as? [Any] {
-            documents = Self.decodeDocuments(array: array, warnings: &warnings)
-        } else if let array = raw as? [Any] {
-            documents = Self.decodeDocuments(array: array, warnings: &warnings)
-        } else if let dict = raw as? [String: Any],
-                  let docData = try? JSONSerialization.data(withJSONObject: dict),
-                  let doc = try? JSONDecoder().decode(BubbleThemeDocument.self, from: docData) {
-            documents = [doc]
-        } else {
-            return ([:], ["bubble-themes.json 顶层必须是数组或对象，已忽略全部自定义主题"])
-        }
-
-        // 先建「原始文档」索引，再按 parent 依赖顺序解析（最多 N 轮，防环）
-        var byID: [String: BubbleThemeDocument] = [:]
-        for doc in documents {
-            guard let rawID = doc.id, !rawID.isEmpty else {
-                warnings.append("用户主题缺少 id，已跳过")
-                continue
+        let config = InputBubbleSpecChainResolver.Config<BubbleThemeDocument, InputBubbleThemeSpec>(
+            texts: .bubbleTheme,
+            topKey: "themes",
+            decodeElement: { InputBubbleSpecChainResolver.decode(BubbleThemeDocument.self, from: $0) },
+            idOf: { $0.id ?? "" },
+            parentCandidates: {
+                InputBubbleSpecChainResolver.normalizedCandidates(primary: $0.parent, extra: $0.parents)
+            },
+            versionOf: { $0.version },
+            merge: { doc, parent, id, warnings in
+                InputBubbleThemeResolver.merge(document: doc, parent: parent, id: id, warnings: &warnings)
             }
-            if byID[rawID] != nil {
-                warnings.append("用户主题 id 重复（\(rawID)），后一条生效")
-            }
-            byID[rawID] = doc
-        }
-
-        var resolved: [String: InputBubbleThemeSpec] = [:]
-        var pending = Set(byID.keys)
-
-        func resolve(_ id: String, stack: [String]) -> InputBubbleThemeSpec? {
-            if let done = resolved[id] { return done }
-            guard let doc = byID[id] else { return nil }
-            guard !stack.contains(id) else {
-                warnings.append("用户主题 parent 成环（\(stack.joined(separator: " -> ")) -> \(id)），其 parent 回落 cream")
-                return nil
-            }
-            let parent: InputBubbleThemeSpec
-            if let parentID = doc.parent, !parentID.isEmpty {
-                if let builtin = builtinsByID[parentID] {
-                    parent = builtin
-                } else if let inherited = resolve(parentID, stack: stack + [id]) {
-                    parent = inherited
-                } else {
-                    warnings.append("用户主题 \(id) 的 parent（\(parentID)）不存在，回落 cream")
-                    parent = builtinsByID["cream"]!
-                }
-            } else {
-                parent = builtinsByID["cream"]!
-            }
-            var localWarnings: [String] = []
-            let merged = InputBubbleThemeResolver.merge(document: doc, parent: parent, id: id, warnings: &localWarnings)
-            warnings.append(contentsOf: localWarnings.map { "\(id): \($0)" })
-            resolved[id] = merged
-            pending.remove(id)
-            return merged
-        }
-
-        // 依赖拓扑未定向：反复尝试直到一轮无进展（剩余 = 环/坏 parent，兜底 cream）
-        var progressed = true
-        while progressed && !pending.isEmpty {
-            progressed = false
-            for id in Array(pending) {
-                if resolve(id, stack: []) != nil { progressed = true }
-            }
-        }
-        for id in pending {
-            warnings.append("用户主题 \(id) 解析中断（parent 链不可达），已跳过")
-        }
-        return (resolved, warnings)
+        )
+        let result = InputBubbleSpecChainResolver.parse(
+            data: data,
+            builtinsByID: builtinsByID,
+            defaultSpec: builtinsByID["cream"]!,
+            config: config
+        )
+        return (themes: result.specs, warnings: result.warnings)
     }
 
     // MARK: 生效主题

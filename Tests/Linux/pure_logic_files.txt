@@ -116,3 +116,4 @@ Sources/Bubble/InputBubbleThemeCatalog.swift
 Sources/Bubble/InputBubbleThemeCatalog+UserFiles.swift
 Sources/Bubble/InputBubbleStyle.swift
 Sources/Bubble/InputBubbleStyleCatalog.swift
+Sources/Bubble/InputBubbleSpecChain.swift

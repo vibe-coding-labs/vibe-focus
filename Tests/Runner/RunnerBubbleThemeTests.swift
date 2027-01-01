@@ -759,5 +759,164 @@ extension RunnerHarness {
             }
             check("themeToken: cream 六角色默认字号/系统家族不变", rolesOK)
         }
+
+        // ===== L. T3 可配置、可传播的主题样式框架（主题侧） =====
+        // 覆盖：共享 parent 链解析器经 InputBubbleThemeCatalog.parseUserThemes 的
+        // 多 parent 回退/成环/version 告警、组合 profile（styleRef/styleParent/内联 style/
+        // 子主题继承）、热重载广播与 refreshUserThemesIfChanged、内容版本与指纹、
+        // 仓库根 schema 字段清单一致、控制器关态热刷零动作。
+        do {
+            // ① 共享解析器（主题端）：多 parent 回退链 / 成环 / version
+            let multiTheme = InputBubbleThemeCatalog.parseUserThemes(
+                data: Data(#"[{"id":"m1","parent":"ghost","parents":["sakura","paper"]}]"#.utf8))
+            check("themeFramework: 多 parent 回退链命中首个可用且零告警",
+                  multiTheme.warnings.isEmpty
+                  && multiTheme.themes["m1"]?.background
+                     == InputBubbleThemeCatalog.builtinsByID["sakura"]!.background)
+            let cycleTheme = InputBubbleThemeCatalog.parseUserThemes(
+                data: Data(#"[{"id":"a","parent":"b"},{"id":"b","parent":"a"}]"#.utf8))
+            check("themeFramework: 成环告警且回落 cream",
+                  cycleTheme.themes.keys.sorted() == ["a", "b"]
+                  && cycleTheme.warnings.contains { $0.contains("parent 成环") }
+                  && cycleTheme.themes["a"]?.background
+                     == InputBubbleThemeCatalog.builtinsByID["cream"]!.background)
+            let verTheme = InputBubbleThemeCatalog.parseUserThemes(
+                data: Data(#"[{"id":"v","parent":"cream","version":3}]"#.utf8))
+            check("themeFramework: version 不受支持告警且按当前格式解析",
+                  verTheme.warnings.contains { $0.contains("version（3）不受支持") }
+                  && verTheme.themes["v"]?.baseID == "cream")
+
+            // ② 组合 profile：styleRef 空白归一、styleParent 覆盖 inline.parent、子主题继承
+            let comboTheme = InputBubbleThemeCatalog.parseUserThemes(data: Data(#"""
+            [{"id":"refd","parent":"cream","styleRef":"compact"},
+             {"id":"blank","parent":"cream","styleRef":"   "},
+             {"id":"inline1","parent":"cream","style":{"panelWidth":500,"parent":"paper"}},
+             {"id":"inline2","parent":"cream","styleParent":"relaxed","style":{"panelWidth":500}},
+             {"id":"child","parent":"refd"}]
+            """#.utf8))
+            check("themeFramework: 组合 profile styleRef 解析且空白归一 none",
+                  comboTheme.warnings.isEmpty
+                  && comboTheme.themes["refd"]?.styleBinding == .ref("compact")
+                  && comboTheme.themes["blank"]?.styleBinding == InputBubbleThemeStyleBinding.none
+                  && comboTheme.themes["child"]?.styleBinding == .ref("compact"))
+            if case .inline(let doc1, let parent1) = comboTheme.themes["inline1"]?.styleBinding {
+                check("themeFramework: 内联 style 解码且 parent 取 inline.parent",
+                      doc1.panelWidth == 500 && parent1 == "paper")
+            } else { check("themeFramework: 内联 style 解码且 parent 取 inline.parent", false) }
+            if case .inline(_, let parent2) = comboTheme.themes["inline2"]?.styleBinding {
+                check("themeFramework: styleParent 覆盖 inline.parent", parent2 == "relaxed")
+            } else { check("themeFramework: styleParent 覆盖 inline.parent", false) }
+
+            // ③ 热重载广播：reloadUserThemes + refreshUserThemesIfChanged（临时 home 隔离）
+            final class ThemeReloadProbe: NSObject {
+                var count = 0
+                @objc func hit(_ note: Notification) { count += 1 }
+            }
+            let reloadProbe = ThemeReloadProbe()
+            NotificationCenter.default.addObserver(
+                reloadProbe, selector: #selector(ThemeReloadProbe.hit(_:)),
+                name: .inputBubbleUserFilesDidReload, object: nil)
+            defer { NotificationCenter.default.removeObserver(reloadProbe) }
+
+            let savedThemeHome = InputBubbleThemeFiles.homeOverride
+            let savedStyleHome = InputBubbleStyleFiles.homeOverride
+            let savedThemePref = InputBubblePreferences.themeID
+            let savedStylePref = InputBubblePreferences.styleID
+            let reloadHome = NSTemporaryDirectory() + "vf-theme-framework-\(UUID().uuidString)"
+            let cleanHome = NSTemporaryDirectory() + "vf-theme-framework-clean-\(UUID().uuidString)"
+            try? FileManager.default.createDirectory(
+                atPath: reloadHome + "/.vibefocus", withIntermediateDirectories: true)
+            defer {
+                InputBubbleThemeFiles.homeOverride = savedThemeHome
+                InputBubbleStyleFiles.homeOverride = savedStyleHome
+                InputBubblePreferences.themeID = savedThemePref
+                InputBubblePreferences.styleID = savedStylePref
+                _ = InputBubbleThemeCatalog.reloadUserThemes(home: cleanHome)
+                _ = InputBubbleStyleCatalog.reloadUserStyles(home: cleanHome)
+                try? FileManager.default.removeItem(atPath: reloadHome)
+            }
+            _ = InputBubbleThemeCatalog.reloadUserThemes(home: reloadHome)
+            check("themeFramework: 首次 reload 不广播，refresh 未变化返回 false",
+                  reloadProbe.count == 0
+                  && InputBubbleThemeCatalog.refreshUserThemesIfChanged(home: reloadHome) == false)
+            try? #"[{"id":"live","parent":"sakura"}]"#
+                .write(toFile: InputBubbleThemeFiles.themesPath(home: reloadHome),
+                       atomically: true, encoding: .utf8)
+            check("themeFramework: 文件变更 → refresh 返回 true 并广播 1 次",
+                  InputBubbleThemeCatalog.refreshUserThemesIfChanged(home: reloadHome) == true
+                  && reloadProbe.count == 1
+                  && InputBubbleThemeCatalog.userThemes["live"]?.baseID == "sakura")
+            check("themeFramework: 文件未变 → refresh false 不重复广播",
+                  InputBubbleThemeCatalog.refreshUserThemesIfChanged(home: reloadHome) == false
+                  && reloadProbe.count == 1)
+            try? FileManager.default.removeItem(
+                atPath: InputBubbleThemeFiles.themesPath(home: reloadHome))
+            check("themeFramework: 删除文件 → refresh true、广播累加、缓存清空",
+                  InputBubbleThemeCatalog.refreshUserThemesIfChanged(home: reloadHome) == true
+                  && reloadProbe.count == 2
+                  && InputBubbleThemeCatalog.userThemes.isEmpty)
+
+            // ④ 内容版本、指纹与面板重建判定
+            InputBubbleThemeFiles.homeOverride = reloadHome
+            let versionBefore = InputBubbleThemeCatalog.userThemeContentVersion
+            let customThemeJSON = #"[{"id":"live2","parent":"paper","styleRef":"compact"}]"#
+            try? customThemeJSON.write(
+                toFile: InputBubbleThemeFiles.themesPath(home: reloadHome),
+                atomically: true, encoding: .utf8)
+            let versionAfter = InputBubbleThemeCatalog.userThemeContentVersion
+            check("themeFramework: userThemeContentVersion 随文件内容变化且等于 FNV-1a",
+                  versionAfter != versionBefore
+                  && versionAfter == InputBubbleFileWatch.fnv1a(Data(customThemeJSON.utf8)))
+            let fpA = InputBubbleThemeFingerprint(
+                themeID: "live2", appearance: .system, contentVersion: versionBefore)
+            let fpB = InputBubbleThemeFingerprint(
+                themeID: "live2", appearance: .system, contentVersion: versionAfter)
+            check("themeFramework: 主题指纹 contentVersion 变化不相等",
+                  fpA != fpB && fpA == InputBubbleThemeFingerprint(
+                      themeID: "live2", appearance: .system, contentVersion: versionBefore))
+            let size = NSSize(width: 480, height: 150)
+            let builtFp = InputBubblePanelBuildPlan.Fingerprint(
+                size: size, submitOnEnter: false, editorKind: .plain, theme: fpB,
+                styleID: "standard", styleVersion: 0)
+            check("themeFramework: 指纹 styleVersion 变化 → 下次唤起重建",
+                  InputBubblePanelBuildPlan.needsRebuild(
+                      built: builtFp, size: size, submitOnEnter: false,
+                      editorKind: .plain, theme: fpB, styleID: "standard", styleVersion: 1)
+                  && !InputBubblePanelBuildPlan.needsRebuild(
+                      built: builtFp, size: size, submitOnEnter: false,
+                      editorKind: .plain, theme: fpB, styleID: "standard", styleVersion: 0))
+
+            // ⑤ 控制器通知入口（关态热刷零动作、不崩）与 2s 轮询定时器
+            let controller = InputBubbleController.shared
+            let savedPhase = controller.phase
+            let savedBuilt = controller.panelBuiltFor
+            controller.phase = .idle
+            controller.bubbleUserFilesDidReload(
+                Notification(name: .inputBubbleUserFilesDidReload, object: nil))
+            controller.bubbleThemeDidChange(
+                Notification(name: InputBubblePreferences.themeDidChangeNotification, object: nil))
+            controller.bubbleStyleDidChange(
+                Notification(name: InputBubblePreferences.styleDidChangeNotification, object: nil))
+            check("themeFramework: 控制器关态收到三类通知零动作不崩",
+                  controller.phase == .idle && controller.panelBuiltFor == savedBuilt)
+            controller.phase = savedPhase
+            check("themeFramework: 控制器持有 2s 文件热重载轮询定时器",
+                  controller.userFilesWatchTimer != nil)
+
+            // ⑥ schema/字段清单（仓库根由 #filePath 推导：Tests/Runner/<file> → 上溯 3 级）
+            let repoRoot = ((#filePath as NSString).deletingLastPathComponent as NSString)
+                .deletingLastPathComponent
+            let rootPath = (repoRoot as NSString).deletingLastPathComponent
+            let themeSchema = InputBubbleSpecFieldCatalog.schemaProperties(
+                name: "bubble-theme", root: rootPath)
+            check("themeFramework: theme schema 可读且与文档字段一致（47）",
+                  themeSchema == InputBubbleSpecFieldCatalog.themeFields
+                  && themeSchema?.count == 47)
+            let styleSchema = InputBubbleSpecFieldCatalog.schemaProperties(
+                name: "bubble-style", root: rootPath)
+            check("themeFramework: style schema 可读且与文档字段一致（100）",
+                  styleSchema == InputBubbleSpecFieldCatalog.styleFields
+                  && styleSchema?.count == 100)
+        }
     }
 }

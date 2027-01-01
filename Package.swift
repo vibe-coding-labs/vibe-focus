@@ -38,7 +38,8 @@ let package = Package(
             resources: [
                 .copy("../Resources/yabai-space-changed.sh"),
                 .copy("../Resources/claude-session-hook-example.sh"),
-                .copy("../Resources/Sounds")
+                .copy("../Resources/Sounds"),
+                .copy("../Resources/schema")
             ],
             swiftSettings: [
                 .enableExperimentalFeature("StrictConcurrency")

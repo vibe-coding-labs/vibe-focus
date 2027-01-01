@@ -415,6 +415,18 @@ private struct InputBubbleSectionView: View {
         ) { _ in
             styleID = InputBubblePreferences.styleID
         }
+        // T3：用户主题/样式文件热重载 → 设置页同步刷新告警与候选项（无需点刷新）
+        .onReceive(
+            NotificationCenter.default.publisher(for: .inputBubbleUserFilesDidReload)
+                .receive(on: RunLoop.main)
+        ) { _ in
+            themeWarnings = InputBubbleThemeCatalog.userThemeWarnings
+            styleWarnings = InputBubbleStyleCatalog.userStyleWarnings
+            themeReloadTick += 1
+            styleReloadTick += 1
+            if !availableThemeIDs.contains(themeID) { themeID = "cream" }
+            if !availableStyleIDs.contains(styleID) { styleID = "standard" }
+        }
         // B175：气泡拖拽落账（或他处写偏好）→ 镜像 @State 回写，滑杆实时跟随。
         // 同值回写不触发 onChange，联动回路自然收敛。
         .onReceive(
@@ -456,7 +468,7 @@ private struct InputBubbleSectionView: View {
 
     /// 版式样式预览条：同一套主题下，左侧输入区留白与底栏高度随样式变化。
     private var stylePreview: some View {
-        let style = InputBubbleStyleCatalog.activeStyle(id: styleID)
+        let style = InputBubbleStyleCatalog.effectiveStyle(themeID: themeID, styleID: styleID)
         let theme = InputBubbleThemeCatalog.activeTheme(id: themeID)
         let isDark = InputBubbleThemeCatalog.isDark(
             appearance: NSApp.effectiveAppearance, override: appearanceOverride)

@@ -113,6 +113,8 @@ final class InputBubbleController: NSObject {
     var followWindowOrigin: NSPoint?
     var followBubbleOrigin: NSPoint?
     var followTimer: Timer?
+    /// T3：用户主题/样式文件热重载轮询定时器（2s 快照比对；快照变化才重读并广播）
+    var userFilesWatchTimer: Timer?
     /// B186 语音气泡让位：true=已降到 .floating 给 LazyTyper 录音气泡让位
     var voiceYielded = false
     // B319：followTick（+Follow.swift）巡检计数跨文件访问，private 放宽
@@ -170,9 +172,23 @@ final class InputBubbleController: NSObject {
             name: InputBubblePreferences.styleDidChangeNotification,
             object: nil
         )
+        // T3：用户主题/样式文件热重载（无需重启/点刷新；文件内容变化即重读并广播）
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(bubbleUserFilesDidReload(_:)),
+            name: .inputBubbleUserFilesDidReload,
+            object: nil
+        )
         // 启动期预热：用户主题/样式文件 + 生效缓存（关闭态唤起前即就绪）
         InputBubbleThemeCatalog.reloadUserThemes()
         InputBubbleStyleCatalog.reloadUserStyles()
+        // T3：2s 轮询快照（只比对 exists+mtime+size+内容哈希，不变零解析开销）。
+        // 闭包不捕获 self：首次触发时（2s 后）static shared 必已初始化完成。
+        userFilesWatchTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { InputBubbleController.shared.tickUserFilesWatch() }
+            }
+        }
     }
 
     // MARK: 热键入口（CGEventTap / Carbon / fallback 三通道汇合点；TitleEditor 同款非隔离静态）
@@ -737,6 +753,21 @@ extension InputBubbleController: NSWindowDelegate {
     @objc func bubbleStyleDidChange(_ notification: Notification) {
         applyStyleToOpenPanel()
         InputBubbleHistoryPanelController.shared.applyStyleLive()
+    }
+
+    /// T3：用户主题/样式文件热重载广播 → 已开面板与历史面板按新解析结果刷新
+    /// （不重启 app；设置页另由 .onReceive 刷新告警与候选项）。都关着时零动作。
+    @objc func bubbleUserFilesDidReload(_ notification: Notification) {
+        applyThemeToOpenPanel()
+        applyStyleToOpenPanel()
+        InputBubbleHistoryPanelController.shared.applyThemeLive()
+        InputBubbleHistoryPanelController.shared.applyStyleLive()
+    }
+
+    /// T3：轮询拍——快照变化才重读（重读内部广播通知触发上面热刷）。
+    func tickUserFilesWatch() {
+        _ = InputBubbleThemeCatalog.refreshUserThemesIfChanged()
+        _ = InputBubbleStyleCatalog.refreshUserStylesIfChanged()
     }
 
     // MARK: 编辑器形态切换联动（2026-09-20 双形态）

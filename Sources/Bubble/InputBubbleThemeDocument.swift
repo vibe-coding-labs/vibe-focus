@@ -68,6 +68,17 @@ struct BubbleThemeDocument: Codable, Equatable, Sendable {
     var summary: String? = nil
     /// 继承基底：内置 id 或另一条用户主题 id；缺省 cream。
     var parent: String? = nil
+    /// —— T3 可传播框架扩展 ——
+    /// 文档版本（缺省 1；非 1 告警并按当前格式解析）
+    var version: Int? = nil
+    /// 多 parent 回退链（parent 优先，parents 顺延；全部不可用回落 cream）
+    var parents: [String]? = nil
+    /// 主题绑定的样式引用（另一套样式 id：内置或 bubble-styles.json 用户样式）
+    var styleRef: String? = nil
+    /// 内联 style 文档的继承基底（缺省 standard；覆盖 style.parent）
+    var styleParent: String? = nil
+    /// 内联 style 文档（主题局部覆盖版式样式，组合 profile）
+    var style: BubbleStyleDocument? = nil
     /// 亮/暗两槽；也可写成 "background": "#RRGGBB"（一个值两槽同色）。
     var background: ThemeColorDocument? = nil
     var backgroundAlpha: Double? = nil
@@ -123,7 +134,8 @@ struct BubbleThemeDocument: Codable, Equatable, Sendable {
              gripOffsets, badgeFillAlpha, panelBackgroundAlpha, panelBorderWidth,
              rowBorderWidth, rowInset, rowCornerRadius, historyStrokeWidth, historyAlpha,
              codeFontFamily, headingFontSizes, headingBoldMinLevel, headingAccentMaxLevel,
-             roleFonts
+             roleFonts,
+             version, parents, styleRef, styleParent, style
     }
 
     init() {}
@@ -134,6 +146,11 @@ struct BubbleThemeDocument: Codable, Equatable, Sendable {
         name = try c.decodeIfPresent(String.self, forKey: .name)
         summary = try c.decodeIfPresent(String.self, forKey: .summary)
         parent = try c.decodeIfPresent(String.self, forKey: .parent)
+        version = try c.decodeIfPresent(Int.self, forKey: .version)
+        parents = try c.decodeIfPresent([String].self, forKey: .parents)
+        styleRef = try c.decodeIfPresent(String.self, forKey: .styleRef)
+        styleParent = try c.decodeIfPresent(String.self, forKey: .styleParent)
+        style = try c.decodeIfPresent(BubbleStyleDocument.self, forKey: .style)
         background = try c.decodeIfPresent(ThemeColorDocument.self, forKey: .background)
         backgroundAlpha = try c.decodeIfPresent(Double.self, forKey: .backgroundAlpha)
         border = try c.decodeIfPresent(ThemeColorDocument.self, forKey: .border)
@@ -185,6 +202,11 @@ struct BubbleThemeDocument: Codable, Equatable, Sendable {
         try c.encodeIfPresent(name, forKey: .name)
         try c.encodeIfPresent(summary, forKey: .summary)
         try c.encodeIfPresent(parent, forKey: .parent)
+        try c.encodeIfPresent(version, forKey: .version)
+        try c.encodeIfPresent(parents, forKey: .parents)
+        try c.encodeIfPresent(styleRef, forKey: .styleRef)
+        try c.encodeIfPresent(styleParent, forKey: .styleParent)
+        try c.encodeIfPresent(style, forKey: .style)
         try c.encodeIfPresent(background, forKey: .background)
         try c.encodeIfPresent(backgroundAlpha, forKey: .backgroundAlpha)
         try c.encodeIfPresent(border, forKey: .border)
@@ -453,6 +475,17 @@ enum InputBubbleThemeResolver {
             }
         }
 
+        // —— T3：组合 profile 样式绑定（styleRef / styleParent / 内联 style）——
+        let styleBinding: InputBubbleThemeStyleBinding
+        if let inline = document.style {
+            let inlineParent = nonEmpty(document.styleParent) ?? nonEmpty(inline.parent)
+            styleBinding = .inline(style: inline, parent: inlineParent)
+        } else if let ref = nonEmpty(document.styleRef) {
+            styleBinding = .ref(ref)
+        } else {
+            styleBinding = parent.styleBinding
+        }
+
         return InputBubbleThemeSpec(
             id: id,
             name: name,
@@ -507,7 +540,8 @@ enum InputBubbleThemeResolver {
             headingFontSizes: headingSizes,
             headingBoldMinLevel: boldMin,
             headingAccentMaxLevel: accentMax,
-            roleFonts: roleFonts
+            roleFonts: roleFonts,
+            styleBinding: styleBinding
         )
     }
 

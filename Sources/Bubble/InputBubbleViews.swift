@@ -158,7 +158,7 @@ final class MarkdownBubbleTextView: InputBubbleTextView {
             theme: InputBubbleThemeCatalog.activeTheme(),
             isDark: InputBubbleThemeCatalog.isDark(appearance: effectiveAppearance)
         )
-        let style = InputBubbleStyleCatalog.activeStyle()
+        let style = InputBubbleStyleCatalog.effectiveStyle()
         applyTextMetrics(style)
         var rendered = MarkdownLiveRenderPlan.render(source, theme: ctx)
         if let paragraph = style.lineHeightOverride(basedOn: nil) {
@@ -214,7 +214,7 @@ final class BubbleCardView: NSView {
     var styleSpec: InputBubbleStyleSpec?
 
     private var activeStyle: InputBubbleStyleSpec {
-        styleSpec ?? InputBubbleStyleCatalog.activeStyle()
+        styleSpec ?? InputBubbleStyleCatalog.effectiveStyle()
     }
 
     override func viewDidMoveToWindow() {

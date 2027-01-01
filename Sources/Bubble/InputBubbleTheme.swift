@@ -166,6 +166,17 @@ enum BubbleButtonStyle: String, Codable, CaseIterable, Sendable {
 
 /// 主题完整规格（全部字段已解析落地）。内置主题与「继承+用户覆盖」合并后的
 /// 结果都是它；视图层只认它。
+/// T3：主题携带的样式绑定（组合 profile —— 一套主题可打包版式样式，让主题
+/// 既是配色也是完整观感；用户显式选了非 standard 样式时仍以用户选择优先）。
+enum InputBubbleThemeStyleBinding: Equatable, Sendable {
+    /// 不绑定：版式完全由 InputBubblePreferences.styleID 决定
+    case none
+    /// 引用另一套样式 id（内置或 bubble-styles.json 用户样式）
+    case ref(String)
+    /// 内联 style 文档：以 `parent`（缺省 standard）为基底合并
+    case inline(style: BubbleStyleDocument, parent: String?)
+}
+
 struct InputBubbleThemeSpec: Equatable, Sendable {
     let id: String
     let name: String
@@ -238,6 +249,8 @@ struct InputBubbleThemeSpec: Equatable, Sendable {
     var headingAccentMaxLevel: Int = 3
     /// 按角色字体覆盖（键 = ThemeFontRole.rawValue；缺省槽继承全局 font）
     var roleFonts: [String: ThemeFontSpec] = [:]
+    /// T3：主题携带的样式绑定（默认 none；组合 profile 让主题可暂时覆盖版式）
+    var styleBinding: InputBubbleThemeStyleBinding = .none
 
     init(
         id: String, name: String, summary: String, baseID: String, isBuiltin: Bool,
@@ -259,7 +272,8 @@ struct InputBubbleThemeSpec: Equatable, Sendable {
         codeFontFamily: String? = "Menlo",
         headingFontSizes: [Int: CGFloat] = [1: 20, 2: 17, 3: 15, 4: 14, 5: 13, 6: 12],
         headingBoldMinLevel: Int = 5, headingAccentMaxLevel: Int = 3,
-        roleFonts: [String: ThemeFontSpec] = [:]
+        roleFonts: [String: ThemeFontSpec] = [:],
+        styleBinding: InputBubbleThemeStyleBinding = .none
     ) {
         self.id = id
         self.name = name
@@ -304,6 +318,7 @@ struct InputBubbleThemeSpec: Equatable, Sendable {
         self.headingBoldMinLevel = headingBoldMinLevel
         self.headingAccentMaxLevel = headingAccentMaxLevel
         self.roleFonts = roleFonts
+        self.styleBinding = styleBinding
     }
 
     // 色值便捷取用（dark = 解析后的外观槽）

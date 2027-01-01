@@ -387,6 +387,11 @@ struct BubbleStyleDocument: Codable, Equatable, Sendable {
     var summary: String? = nil
     /// 继承基底：内置样式 id 或另一条用户样式 id；缺省 standard。
     var parent: String? = nil
+    /// —— T3 可传播框架扩展 ——
+    /// 文档版本（缺省 1；非 1 告警并按当前格式解析）
+    var version: Int? = nil
+    /// 多 parent 回退链（parent 优先，parents 顺延；全部不可用回落 standard）
+    var parents: [String]? = nil
     var contentInsetX: Double? = nil
     var contentTopGap: Double? = nil
     var barHeight: Double? = nil

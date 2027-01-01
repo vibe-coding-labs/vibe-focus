@@ -247,5 +247,53 @@ extension RunnerHarness {
         controller.toggle(anchorFrame: .zero, currentWindowID: nil, fill: { _ in })
         pump(0.1)
         check("historyCtl: 可见时 toggle 收面板", !controller.isVisible)
+
+        // ===== T3：历史面板热重载（样式文件/用户样式变更 → 已开历史面板无需重启即刷新） =====
+        do {
+            _ = InputBubbleController.shared
+            let savedTheme = InputBubblePreferences.themeID
+            let savedStyle = InputBubblePreferences.styleID
+            let savedStyleHome = InputBubbleStyleFiles.homeOverride
+            let home = NSTemporaryDirectory() + "vf-history-framework-\(UUID().uuidString)"
+            let cleanHome = NSTemporaryDirectory() + "vf-history-framework-clean-\(UUID().uuidString)"
+            try? FileManager.default.createDirectory(
+                atPath: home + "/.vibefocus", withIntermediateDirectories: true)
+            defer {
+                InputBubblePreferences.themeID = savedTheme
+                InputBubblePreferences.styleID = savedStyle
+                InputBubbleStyleFiles.homeOverride = savedStyleHome
+                _ = InputBubbleStyleCatalog.reloadUserStyles(home: cleanHome)
+                try? FileManager.default.removeItem(atPath: home)
+            }
+            controller.toggle(
+                anchorFrame: CGRect(x: 200, y: 400, width: 500, height: 180),
+                currentWindowID: 5_150,
+                fill: { _ in })
+            pump(0.4)
+            let openedPanel = panel()
+            let defaultWidth = InputBubbleStyleCatalog.effectiveStyle().panelWidth
+            check("historyCtl: 重开后按生效样式几何落位",
+                  controller.isVisible && openedPanel != nil
+                  && openedPanel?.frame.width == defaultWidth)
+            InputBubbleStyleFiles.homeOverride = home
+            let stylesPath = InputBubbleStyleFiles.stylesPath(home: home)
+            let stylesV1 = #"[{"id":"s-hist","parent":"standard","panelWidth":520,"closeTrailing":40}]"#
+            try? stylesV1.write(toFile: stylesPath, atomically: true, encoding: .utf8)
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: home)
+            InputBubblePreferences.styleID = "s-hist"
+            pump(0.1)
+            check("historyCtl: 选中用户样式即热改面板宽度与关闭钮位置",
+                  controller.isVisible && panel() === openedPanel
+                  && panel()?.frame.width == 520
+                  && miniButton("✕")?.frame.origin.x == 520 - 40)
+            let stylesV2 = #"[{"id":"s-hist","parent":"standard","panelWidth":500,"closeTrailing":36}]"#
+            try? stylesV2.write(toFile: stylesPath, atomically: true, encoding: .utf8)
+            let changed = InputBubbleStyleCatalog.refreshUserStylesIfChanged(home: home)
+            pump(0.1)
+            check("historyCtl: 样式文件变更热重载 → 已开历史面板无需重启即刷新",
+                  changed && controller.isVisible && panel() === openedPanel
+                  && panel()?.frame.width == 500
+                  && miniButton("✕")?.frame.origin.x == 500 - 36)
+        }
     }
 }

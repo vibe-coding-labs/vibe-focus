@@ -1,0 +1,514 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibefocus.local/schema/bubble-theme.schema.json",
+  "title": "VibeFocus 输入气泡主题（bubble-themes.json 单条文档）",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "唯一 id（必填，供 styleRef / 偏好选择引用）"
+    },
+    "name": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "parent": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "description": "文档版本，当前支持 1；缺省按 1 解析"
+    },
+    "parents": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "多 parent 回退链（parent 优先，parents 顺延）"
+    },
+    "styleRef": {
+      "type": "string",
+      "description": "主题绑定的样式 id（内置或 bubble-styles.json 用户样式）"
+    },
+    "styleParent": {
+      "type": "string",
+      "description": "内联 style 文档的继承基底（缺省 standard）"
+    },
+    "style": {
+      "type": "object",
+      "description": "内联版式样式文档（组合 profile），字段见 bubble-style.schema.json"
+    },
+    "background": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "light": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            },
+            "dark": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "backgroundAlpha": {
+      "type": "number",
+      "minimum": 0.2,
+      "maximum": 1.0
+    },
+    "border": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "light": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            },
+            "dark": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "accent": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "light": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            },
+            "dark": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "accentPeach": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "light": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            },
+            "dark": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "text": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "light": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            },
+            "dark": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "dim": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "light": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            },
+            "dark": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "hint": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "light": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            },
+            "dark": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "codeBackground": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "light": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            },
+            "dark": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "draftBadge": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "light": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            },
+            "dark": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "rowFill": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "light": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            },
+            "dark": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "rowBorder": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "light": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            },
+            "dark": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "cornerRadius": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 30
+    },
+    "buttonStyle": {
+      "type": "string",
+      "enum": [
+        "gradientPill",
+        "solidRounded",
+        "outline",
+        "square"
+      ]
+    },
+    "font": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "family": {
+              "type": "string"
+            },
+            "size": {
+              "type": "number",
+              "minimum": 8,
+              "maximum": 32
+            },
+            "weight": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 900
+            }
+          }
+        }
+      ]
+    },
+    "buttonText": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "light": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            },
+            "dark": {
+              "type": "string",
+              "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "outlineStrokeWidth": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 6
+    },
+    "buttonCornerRadius": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 16
+    },
+    "squareCornerRadius": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 16
+    },
+    "closeStrokeWidth": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 6
+    },
+    "closeAlpha": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "closeInset": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 12
+    },
+    "gripStrokeWidth": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 6
+    },
+    "gripAlpha": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "gripOffsets": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 40
+      }
+    },
+    "badgeFillAlpha": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "panelBackgroundAlpha": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "panelBorderWidth": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 6
+    },
+    "rowBorderWidth": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 6
+    },
+    "rowInset": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 16
+    },
+    "rowCornerRadius": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 16
+    },
+    "historyStrokeWidth": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 6
+    },
+    "historyAlpha": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "codeFontFamily": {
+      "type": "string"
+    },
+    "headingFontSizes": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6"
+        ]
+      },
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 10,
+        "maximum": 40
+      }
+    },
+    "headingBoldMinLevel": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 7
+    },
+    "headingAccentMaxLevel": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6
+    },
+    "roleFonts": {
+      "type": "object",
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "family": {
+                "type": "string"
+              },
+              "size": {
+                "type": "number",
+                "minimum": 8,
+                "maximum": 32
+              },
+              "weight": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 900
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "additionalProperties": true,
+  "x-framework": {
+    "file": "~/.vibefocus/bubble-themes.json",
+    "topLevelForms": [
+      "数组 [doc]",
+      "{\"themes\": [doc]}",
+      "单个 doc 对象"
+    ],
+    "inheritance": "parent 优先，parents 顺延回退，缺省/不可用回落内置 cream",
+    "localOverride": "未给字段继承 parent；非法色值/未知 buttonStyle/不可用字体家族回落继承值并记告警；数值越界夹取到 minimum..maximum"
+  }
+}

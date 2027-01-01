@@ -125,7 +125,7 @@ final class InputBubbleHistoryPanelController: NSObject {
         // 换窗唤起后面板重开：过滤目标跟随当前绑定点
         expandedID = nil
 
-        let style = InputBubbleStyleCatalog.activeStyle()
+        let style = InputBubbleStyleCatalog.effectiveStyle()
         let panelWidth = style.panelWidth
         let visibleFrame = containingVisibleFrame(of: anchorFrame)
         let height = min(
@@ -324,7 +324,7 @@ final class InputBubbleHistoryPanelController: NSObject {
     /// T2：版式样式同步变更 → 面板开着时按新几何重设面板尺寸/头部控件/滚动区并整表重建。
     func applyStyleLive() {
         guard let panel, panel.isVisible, let content = contentView else { return }
-        let style = InputBubbleStyleCatalog.activeStyle()
+        let style = InputBubbleStyleCatalog.effectiveStyle()
         let visibleFrame = containingVisibleFrame(of: panel.frame)
         let height = min(
             style.panelWidth * style.panelHeightRatio,
@@ -391,7 +391,7 @@ final class InputBubbleHistoryPanelController: NSObject {
 
     private func refresh() {
         guard let listScroll else { return }
-        let style = InputBubbleStyleCatalog.activeStyle()
+        let style = InputBubbleStyleCatalog.effectiveStyle()
         let visible = currentVisibleEntries()
         let queryBlank = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         countLabel?.stringValue = visible.isEmpty

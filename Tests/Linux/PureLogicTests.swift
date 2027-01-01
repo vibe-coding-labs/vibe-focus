@@ -103,6 +103,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t10ResidualCoverageArms()
     t11BubbleThemeStyleTests()
     t12BubbleTokenizationTests()
+    t13BubbleFrameworkTests()
     return LinuxCheck.summary()
 }
 
@@ -7838,5 +7839,443 @@ func t12BubbleTokenizationTests() {
               && lex.styles["dense-hint"]?.rowSpacing == 4
               && lex.styles["wide-relaxed"]?.panelWidth == 480
               && lex.styles["wide-relaxed"]?.headerHeight == 60)
+    }
+}
+
+// MARK: - 第五十轮 T3：主题/样式可传播框架（共享 parent 链 / 组合 profile / 热重载 / Schema 一致）
+
+func t13BubbleFrameworkTests() {
+    let check = LinuxCheck.check
+
+    // A. 共享 parent 链解析器 InputBubbleSpecChainResolver（纯值，直接喂 JSON 字节）
+    do {
+        do {
+            // 文案表：主题/样式两端逐字保留差异
+            let t = InputBubbleSpecChainTexts.bubbleTheme
+            let s = InputBubbleSpecChainTexts.bubbleStyle
+            check("t13: 文案表 invalidJSON 主题/样式差异",
+                  t.invalidJSON == "bubble-themes.json 不是合法 JSON，已忽略全部自定义主题"
+                  && s.invalidJSON == "bubble-styles.json 不是合法 JSON，已忽略全部自定义样式")
+            check("t13: 文案表 topLevelInvalid/badEntry/missingID 差异",
+                  t.topLevelInvalid.contains("顶层必须是数组或对象")
+                  && t.badEntry.contains("无法解析的条目，已跳过")
+                  && t.missingID == "用户主题缺少 id，已跳过"
+                  && s.missingID == "用户样式缺少 id，已跳过")
+            check("t13: 文案表 cycle/missingParent/unresolved/unsupportedVersion",
+                  t.cycle("a -> b", "a") == "用户主题 parent 成环（a -> b -> a），其 parent 回落 cream"
+                  && s.cycle("x", "y") == "用户样式 parent 成环（x -> y），其 parent 回落 standard"
+                  && t.missingParent("id", "ghost") == "用户主题 id 的 parent（ghost）不存在，回落 cream"
+                  && s.missingParent("id", "ghost") == "用户样式 id 的 parent（ghost）不存在，回落 standard"
+                  && t.unresolved("u") == "用户主题 u 解析中断（parent 链不可达），已跳过"
+                  && s.unresolved("u") == "用户样式 u 解析中断（parent 链不可达），已跳过"
+                  && t.unsupportedVersion("v", 2)
+                     == "用户主题 v 的 version（2）不受支持，按当前格式解析"
+                  && s.unsupportedVersion("v", 2)
+                     == "用户样式 v 的 version（2）不受支持，按当前格式解析")
+
+            // normalizedCandidates：去空、去重、保序
+            check("t13: normalizedCandidates 去空去重保序",
+                  InputBubbleSpecChainResolver.normalizedCandidates(
+                      primary: "a", extra: ["", "b", "a", "c", "b"])
+                  == ["a", "b", "c"]
+                  && InputBubbleSpecChainResolver.normalizedCandidates(primary: nil, extra: nil).isEmpty
+                  && InputBubbleSpecChainResolver.normalizedCandidates(primary: "", extra: ["", ""]).isEmpty
+                  && InputBubbleSpecChainResolver.normalizedCandidates(primary: "p", extra: ["p"])
+                  == ["p"])
+
+            // decode 辅助：合法字典 → 文档；非法值（buttonStyle 非字符串等）→ nil
+            let okDoc = InputBubbleSpecChainResolver.decode(
+                BubbleStyleDocument.self, from: ["id": "x", "panelWidth": 400.0])
+            let badDoc = InputBubbleSpecChainResolver.decode(
+                BubbleStyleDocument.self, from: ["id": "x", "version": "not-an-int"])
+            check("t13: decode 合法字典解出文档 / 类型不符返回 nil",
+                  okDoc?.id == "x" && okDoc?.panelWidth == 400.0 && badDoc == nil)
+
+            // 三形态 + 告警矩阵（与旧 parseUserThemes/parseUserStyles 逐字一致）
+            let arrayData = Data(##"[{"id":"a","parent":"cream","name":"A"},{"id":"b","parent":"a"}]"##.utf8)
+            let rArray = InputBubbleSpecChainResolver.parse(
+                data: arrayData,
+                builtinsByID: ["cream": "C"],
+                defaultSpec: "D",
+                config: InputBubbleSpecChainResolver.Config(
+                    texts: .bubbleTheme,
+                    topKey: "themes",
+                    decodeElement: { $0["id"] as? String },
+                    idOf: { $0 },
+                    parentCandidates: { [$0] },
+                    versionOf: { _ in nil },
+                    merge: { doc, parent, id, _ in doc }))
+            // 这里只是验证共享解析器骨架；真实语义走下面主题/样式两端
+
+            // 直接以主题目录的 Config 驱动（用真实 resolver）
+            func themeParse(_ data: Data) -> (themes: [String: InputBubbleThemeSpec], warnings: [String]) {
+                let config = InputBubbleSpecChainResolver.Config<BubbleThemeDocument, InputBubbleThemeSpec>(
+                    texts: .bubbleTheme,
+                    topKey: "themes",
+                    decodeElement: { InputBubbleSpecChainResolver.decode(BubbleThemeDocument.self, from: $0) },
+                    idOf: { $0.id ?? "" },
+                    parentCandidates: {
+                        InputBubbleSpecChainResolver.normalizedCandidates(primary: $0.parent, extra: $0.parents)
+                    },
+                    versionOf: { $0.version },
+                    merge: { doc, parent, id, warnings in
+                        InputBubbleThemeResolver.merge(document: doc, parent: parent, id: id, warnings: &warnings)
+                    })
+                let r = InputBubbleSpecChainResolver.parse(
+                    data: data, builtinsByID: InputBubbleThemeCatalog.builtinsByID,
+                    defaultSpec: InputBubbleThemeCatalog.builtinsByID["cream"]!, config: config)
+                return (r.specs, r.warnings)
+            }
+            check("t13: 共享解析器骨架数组形态解出 2 条", rArray.specs.count == 2)
+            let themeCream = InputBubbleThemeCatalog.builtinsByID["cream"]!
+            let objRes = themeParse(Data(#"{"themes":[{"id":"u1","parent":"sakura"}]}"#.utf8))
+            let singleRes = themeParse(Data(#"{"id":"u2","parent":"paper"}"#.utf8))
+            check("t13: 共享解析器三形态（数组/{themes}/单对象）",
+                  themeParse(arrayData).themes.count == 2
+                  && objRes.themes["u1"]?.background == InputBubbleThemeCatalog.builtinsByID["sakura"]!.background
+                  && singleRes.themes["u2"]?.background == InputBubbleThemeCatalog.builtinsByID["paper"]!.background)
+            let badJSON = themeParse(Data("{bad".utf8))
+            let topBad = themeParse(Data(#"{"themes":"not-array-object-bad"}"#.utf8))
+            check("t13: 共享解析器非法 JSON/顶层形态告警",
+                  badJSON.themes.isEmpty
+                  && badJSON.warnings == ["bubble-themes.json 不是合法 JSON，已忽略全部自定义主题"]
+                  && topBad.themes.isEmpty)
+            // 坏条目 / 缺 id / 重复 id / version
+            let noisy = themeParse(Data(#"[7,{"id":"dup","name":"前","parent":"cream"},{"id":"dup","name":"后","parent":"cream"},{"name":"noid"},{"id":"ver","parent":"cream","version":2}]"#.utf8))
+            check("t13: 共享解析器坏条目/缺 id/重复 id/version 告警",
+                  noisy.themes["dup"]?.name == "后"
+                  && noisy.warnings.contains("bubble-themes.json 中有一条无法解析的条目，已跳过")
+                  && noisy.warnings.contains("用户主题缺少 id，已跳过")
+                  && noisy.warnings.contains("用户主题 id 重复（dup），后一条生效")
+                  && noisy.warnings.contains("用户主题 ver 的 version（2）不受支持，按当前格式解析")
+                  && noisy.themes["ver"]?.baseID == "cream")
+            // 多 parent 回退链：parent 不存在 → parents[0] 命中；全不可用 → 主候选告警 + 回落默认
+            let multi = themeParse(Data(#"[{"id":"m1","parent":"ghost","parents":["sakura","paper"]}]"#.utf8))
+            let multiAllGhost = themeParse(Data(#"[{"id":"m2","parent":"ghost","parents":["ghost2"]}]"#.utf8))
+            let multiParentFirst = themeParse(Data(#"[{"id":"m3","parent":"paper","parents":["sakura"]}]"#.utf8))
+            check("t13: 多 parent 回退链首个可用命中且零告警",
+                  multi.warnings.isEmpty
+                  && multi.themes["m1"]?.background == InputBubbleThemeCatalog.builtinsByID["sakura"]!.background
+                  && multiParentFirst.warnings.isEmpty
+                  && multiParentFirst.themes["m3"]?.background == InputBubbleThemeCatalog.builtinsByID["paper"]!.background)
+            check("t13: 多 parent 全不可用 → 主候选告警并回落 cream",
+                  multiAllGhost.themes["m2"]?.background == themeCream.background
+                  && multiAllGhost.warnings == ["用户主题 m2 的 parent（ghost）不存在，回落 cream"])
+            // 成环路径：stack 从 [a] → [a,b] → 遇 a → 文案 a -> b -> a
+            let cyc = themeParse(Data(#"[{"id":"a","parent":"b"},{"id":"b","parent":"a"}]"#.utf8))
+            check("t13: 成环告警链文案完整且两套仍解析",
+                  cyc.themes.keys.sorted() == ["a", "b"]
+                  && cyc.warnings.contains { $0.contains("用户主题 parent 成环") && $0.contains("->") }
+                  && cyc.warnings.contains { $0.contains("不存在，回落 cream") }
+                  && cyc.themes["a"]?.background == themeCream.background)
+            // 多 parent 中成环：a→b→a 但 b.parents=[cream] 应在第二候选命中内置，不成环告警
+            let cycFallback = themeParse(Data(#"[{"id":"a","parent":"b"},{"id":"b","parent":"a","parents":["sakura"]}]"#.utf8))
+            check("t13: 多 parent 绕环回退（b 第二候选 sakura）",
+                  cycFallback.themes["a"]?.background == InputBubbleThemeCatalog.builtinsByID["sakura"]!.background
+                  && cycFallback.themes["b"]?.background == InputBubbleThemeCatalog.builtinsByID["sakura"]!.background)
+        }
+    }
+
+    // B. 组合 profile：主题携带 styleRef / styleParent / 内联 style，子主题继承 styleBinding
+    do {
+        let parse = { (json: String) in
+            InputBubbleSpecChainResolver.parse(
+                data: Data(json.utf8),
+                builtinsByID: InputBubbleThemeCatalog.builtinsByID,
+                defaultSpec: InputBubbleThemeCatalog.builtinsByID["cream"]!,
+                config: InputBubbleSpecChainResolver.Config<BubbleThemeDocument, InputBubbleThemeSpec>(
+                    texts: .bubbleTheme, topKey: "themes",
+                    decodeElement: { InputBubbleSpecChainResolver.decode(BubbleThemeDocument.self, from: $0) },
+                    idOf: { $0.id ?? "" },
+                    parentCandidates: {
+                        InputBubbleSpecChainResolver.normalizedCandidates(primary: $0.parent, extra: $0.parents)
+                    },
+                    versionOf: { $0.version },
+                    merge: { doc, parent, id, warnings in
+                        InputBubbleThemeResolver.merge(document: doc, parent: parent, id: id, warnings: &warnings)
+                    }))
+        }
+        let r = parse(#"""
+        {"themes":[
+          {"id":"refd","parent":"cream","styleRef":"compact"},
+          {"id":"blank","parent":"cream","styleRef":"  "},
+          {"id":"plain","parent":"cream"},
+          {"id":"child","parent":"refd"}
+        ]}
+        """#)
+        check("t13: styleRef → .ref 且空白 ref 视为缺省",
+              r.specs["refd"]?.styleBinding == .ref("compact")
+              && r.specs["blank"]?.styleBinding == InputBubbleThemeStyleBinding.none
+              && r.specs["plain"]?.styleBinding == InputBubbleThemeStyleBinding.none
+              && r.warnings.isEmpty)
+        // 内联 style 解码：BubbleStyleDocument 需真正的 JSON 对象——内层字符串会被宽容解码失败；
+        // 因此这里改用真实嵌套对象写法重新解析。
+        let r2 = parse(#"""
+        [{"id":"inline1","parent":"cream","style":{"panelWidth":500,"parent":"paper"}},
+         {"id":"inline2","parent":"cream","styleParent":"relaxed","style":{"panelWidth":500,"parent":"paper"}},
+         {"id":"inline3","parent":"cream","styleParent":"  ","style":{"panelWidth":500,"parent":"paper"}},
+         {"id":"childOfInline","parent":"inline1"}]
+        """#)
+        if case .inline(let doc, let parent) = r2.specs["inline1"]?.styleBinding {
+            check("t13: 内联 style 解码 + parent 取 inline.parent",
+                  doc.panelWidth == 500 && parent == "paper")
+        } else { check("t13: 内联 style 解码 + parent 取 inline.parent", false) }
+        if case .inline(_, let parent) = r2.specs["inline2"]?.styleBinding {
+            check("t13: styleParent 覆盖 inline.parent", parent == "relaxed")
+        } else { check("t13: styleParent 覆盖 inline.parent", false) }
+        if case .inline(_, let parent) = r2.specs["inline3"]?.styleBinding {
+            check("t13: 空白 styleParent 回落 inline.parent", parent == "paper")
+        } else { check("t13: 空白 styleParent 回落 inline.parent", false) }
+        check("t13: 子主题继承 parent 的 styleBinding",
+              r2.specs["childOfInline"]?.styleBinding == r2.specs["inline1"]?.styleBinding
+              && r.specs["child"]?.styleBinding == .ref("compact"))
+    }
+
+    // C. 目录层：effectiveStyle / effectiveStyleVersion（显式偏好 vs 主题绑定）
+    MainActor.assumeIsolated {
+        let home = tmpDir("t13-home")
+        defer {
+            try? FileManager.default.removeItem(atPath: home)
+            _ = InputBubbleThemeCatalog.reloadUserThemes(home: home)
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: home)
+            InputBubbleThemeFiles.homeOverride = nil
+            InputBubbleStyleFiles.homeOverride = nil
+        }
+        let vb = home + "/.vibefocus"
+        try? FileManager.default.createDirectory(atPath: vb, withIntermediateDirectories: true)
+        let styleFile = InputBubbleStyleFiles.stylesPath(home: home)
+        let themeFile = InputBubbleThemeFiles.themesPath(home: home)
+        let stylesJSON = #"""
+        [{"id":"mine","parent":"compact","contentInsetX":17,"showHint":false},
+         {"id":"mine2","parent":"relaxed","rowSpacing":9}]
+        """#
+        let themesJSON = #"""
+        [{"id":"refTheme","parent":"cream","styleRef":"mine"},
+         {"id":"ghostRef","parent":"cream","styleRef":"no-such-style"},
+         {"id":"inlineTheme","parent":"sakura","styleParent":"mine","style":{"contentInsetX":21,"showHint":true}},
+         {"id":"inlineGhostParent","parent":"paper","styleParent":"ghost","style":{"contentInsetX":25}},
+         {"id":"inlineNoParent","parent":"mono","style":{"lineHeightMultiple":1.5}},
+         {"id":"plainTheme","parent":"midnight"}]
+        """#
+        try? stylesJSON.write(toFile: styleFile, atomically: true, encoding: .utf8)
+        try? themesJSON.write(toFile: themeFile, atomically: true, encoding: .utf8)
+        InputBubbleThemeFiles.homeOverride = home
+        InputBubbleStyleFiles.homeOverride = home
+        let tw = InputBubbleThemeCatalog.reloadUserThemes(home: home)
+        let sw = InputBubbleStyleCatalog.reloadUserStyles(home: home)
+        check("t13: 组合 profile 用户文件加载零告警",
+              tw.isEmpty && sw.isEmpty
+              && InputBubbleThemeCatalog.userThemes.count == 6
+              && InputBubbleStyleCatalog.userStyles.count == 2)
+        let std = InputBubbleStyleCatalog.builtinsByID["standard"]!
+        let compact = InputBubbleStyleCatalog.builtinsByID["compact"]!
+        let mine = InputBubbleStyleCatalog.userStyles["mine"]!
+
+        // 显式非默认样式优先于主题绑定
+        let explicit = InputBubbleStyleCatalog.effectiveStyle(themeID: "refTheme", styleID: "mine2")
+        check("t13: 显式非默认样式优先于主题绑定",
+              explicit.id == "mine2" && explicit.baseID == "relaxed" && explicit.rowSpacing == 9)
+
+        // 默认样式 + 主题绑定：ref 命中用户样式 / ref 缺失回落 standard
+        let refHit = InputBubbleStyleCatalog.effectiveStyle(themeID: "refTheme", styleID: "standard")
+        let refGhost = InputBubbleStyleCatalog.effectiveStyle(themeID: "ghostRef", styleID: "standard")
+        let plain = InputBubbleStyleCatalog.effectiveStyle(themeID: "plainTheme", styleID: "standard")
+        check("t13: 主题 styleRef 命中用户样式（局部覆盖以主题绑定为准）",
+              refHit.id == "mine" && refHit.baseID == "compact"
+              && refHit.contentInsetX == 17 && refHit.showHint == false)
+        check("t13: 主题 styleRef 缺失回落 standard",
+              refGhost == std)
+        check("t13: 无绑定主题 → standard（显式主题无 styleBinding）",
+              plain == std)
+
+        // 内联 style：基底取 styleParent（命中用户样式 mine），局部字段覆盖生效
+        let inline = InputBubbleStyleCatalog.effectiveStyle(themeID: "inlineTheme", styleID: "standard")
+        check("t13: 内联 style 以 styleParent 为基底并局部覆盖",
+              inline.id == "inlineTheme#style" && inline.baseID == "mine"
+              && inline.contentInsetX == 21 && inline.showHint == true
+              && inline.baseID == "mine" && inline.rowSpacing == mine.rowSpacing)
+        // 未知 styleParent 回落 standard 基底
+        let inlineGhost = InputBubbleStyleCatalog.effectiveStyle(themeID: "inlineGhostParent", styleID: "standard")
+        let inlineNoParent = InputBubbleStyleCatalog.effectiveStyle(themeID: "inlineNoParent", styleID: "standard")
+        check("t13: 内联 styleParent 未知/缺省 → 基底 standard",
+              inlineGhost.id == "inlineGhostParent#style" && inlineGhost.baseID == "standard"
+              && inlineGhost.contentInsetX == 25
+              && inlineGhost.showHint == std.showHint
+              && inlineNoParent.id == "inlineNoParent#style" && inlineNoParent.baseID == "standard"
+              && inlineNoParent.lineHeightMultiple == 1.5)
+
+        // effectiveStyleVersion：稳定 + 内容变化驱动
+        let vRef1 = InputBubbleStyleCatalog.effectiveStyleVersion(themeID: "refTheme", styleID: "standard")
+        let vRef2 = InputBubbleStyleCatalog.effectiveStyleVersion(themeID: "refTheme", styleID: "standard")
+        let vInline = InputBubbleStyleCatalog.effectiveStyleVersion(themeID: "inlineTheme", styleID: "standard")
+        let vPlain = InputBubbleStyleCatalog.effectiveStyleVersion(themeID: "plainTheme", styleID: "standard")
+        let vInline2 = InputBubbleStyleCatalog.effectiveStyleVersion(themeID: "inlineGhostParent", styleID: "standard")
+        let vExplicit = InputBubbleStyleCatalog.effectiveStyleVersion(themeID: "refTheme", styleID: "mine2")
+        check("t13: effectiveStyleVersion 同内容恒定、不同绑定不同",
+              vRef1 == vRef2
+              && vRef1 != vInline && vRef1 != vPlain && vInline != vPlain
+              && vInline != vInline2
+              && vExplicit == InputBubbleStyleCatalog.userStyleContentVersion)
+        // 样式文件内容改变 → 版本改变
+        try? stylesJSON.replacingOccurrences(of: "\"contentInsetX\":17", with: "\"contentInsetX\":18")
+            .write(toFile: styleFile, atomically: true, encoding: .utf8)
+        _ = InputBubbleStyleCatalog.reloadUserStyles(home: home)
+        let vRefAfter = InputBubbleStyleCatalog.effectiveStyleVersion(themeID: "refTheme", styleID: "standard")
+        check("t13: 样式文件内容变化 → effectiveStyleVersion 变化",
+              vRefAfter != vRef1
+              && InputBubbleStyleCatalog.effectiveStyle(themeID: "refTheme", styleID: "standard").contentInsetX == 18)
+        // 主题内联 style 改写 → 版本改变
+        let themesChanged = themesJSON.replacingOccurrences(
+            of: "\"contentInsetX\":21", with: "\"contentInsetX\":22")
+        try? themesChanged.write(toFile: themeFile, atomically: true, encoding: .utf8)
+        _ = InputBubbleThemeCatalog.reloadUserThemes(home: home)
+        let vInlineAfter = InputBubbleStyleCatalog.effectiveStyleVersion(themeID: "inlineTheme", styleID: "standard")
+        check("t13: 内联 style 文档改写 → effectiveStyleVersion 变化",
+              vInlineAfter != vInline
+              && InputBubbleStyleCatalog.effectiveStyle(themeID: "inlineTheme", styleID: "standard").contentInsetX == 22)
+
+        // 目录 overlay 复位
+        _ = InputBubbleThemeCatalog.reloadUserThemes(home: home)
+        _ = InputBubbleStyleCatalog.reloadUserStyles(home: home)
+    }
+
+    // D. InputBubbleFileWatch：FNV-1a / 快照 / needsReload / 内容版本
+    do {
+        check("t13: fnv1a 已知向量与顺序敏感",
+              InputBubbleFileWatch.fnv1a(Data("hello".utf8)) == 0xa430d84680aabd0b
+              && InputBubbleFileWatch.fnv1a(Data(#"{"id":"x"}"#.utf8)) == 0x8e6c2741c2f899fe
+              && InputBubbleFileWatch.fnv1a(Data()) == 0xcbf29ce484222325
+              && InputBubbleFileWatch.fnv1a(Data("ab".utf8)) != InputBubbleFileWatch.fnv1a(Data("ba".utf8)))
+        check("t13: missing 快照零值",
+              InputBubbleFileSnapshot.missing == InputBubbleFileSnapshot(
+                  exists: false, mtime: 0, size: 0, contentHash: 0)
+              && !InputBubbleFileWatch.needsReload(previous: .missing, current: .missing))
+        let dir = tmpDir("t13-watch")
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let file = dir + "/f.json"
+        check("t13: 缺失文件快照 = .missing",
+              InputBubbleFileWatch.snapshot(of: file) == .missing)
+        try? "hello".write(toFile: file, atomically: true, encoding: .utf8)
+        let snap1 = InputBubbleFileWatch.snapshot(of: file)
+        let snap1b = InputBubbleFileWatch.snapshot(of: file)
+        check("t13: 已存在文件快照含 size/hash 且稳定",
+              snap1.exists && snap1.size == 5 && snap1.contentHash == 0xa430d84680aabd0b
+              && snap1.mtime > 0 && !InputBubbleFileWatch.needsReload(previous: snap1, current: snap1b))
+        try? "world!!".write(toFile: file, atomically: true, encoding: .utf8)
+        let snap2 = InputBubbleFileWatch.snapshot(of: file)
+        check("t13: 内容/大小变化 → needsReload true",
+              InputBubbleFileWatch.needsReload(previous: snap1, current: snap2)
+              && snap2.size == 7 && snap2.contentHash != snap1.contentHash)
+        // 删文件 → 回落 missing 且 needsReload
+        try? FileManager.default.removeItem(atPath: file)
+        let snap3 = InputBubbleFileWatch.snapshot(of: file)
+        check("t13: 文件删除 → 快照回落 .missing 且 needsReload",
+              snap3 == .missing
+              && InputBubbleFileWatch.needsReload(previous: snap2, current: snap3))
+    }
+
+    // E. 热重载：reload 快照比对 → 仅变化时广播；refreshIfChanged 零冗余解析
+    do {
+        final class ReloadProbe: NSObject { var count = 0 }
+        let probe = ReloadProbe()
+        let token = NotificationCenter.default.addObserver(
+            forName: .inputBubbleUserFilesDidReload, object: nil, queue: nil) { _ in
+            probe.count += 1
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        MainActor.assumeIsolated {
+            let home = tmpDir("t13-reload")
+            let home2 = tmpDir("t13-reload-2")
+            defer {
+                try? FileManager.default.removeItem(atPath: home)
+                try? FileManager.default.removeItem(atPath: home2)
+                _ = InputBubbleThemeCatalog.reloadUserThemes(home: home)
+                _ = InputBubbleStyleCatalog.reloadUserStyles(home: home)
+                InputBubbleThemeFiles.homeOverride = nil
+                InputBubbleStyleFiles.homeOverride = nil
+            }
+            let vb = home + "/.vibefocus"
+            try? FileManager.default.createDirectory(atPath: vb, withIntermediateDirectories: true)
+            let themeFile = InputBubbleThemeFiles.themesPath(home: home)
+            let styleFile = InputBubbleStyleFiles.stylesPath(home: home)
+            // 首次 reload：无 previous 快照，不广播
+            _ = InputBubbleThemeCatalog.reloadUserThemes(home: home)
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: home)
+            check("t13: 首次 reload 不广播（无 previous）且 refresh 未变化返回 false",
+                  probe.count == 0
+                  && InputBubbleThemeCatalog.refreshUserThemesIfChanged(home: home) == false
+                  && InputBubbleStyleCatalog.refreshUserStylesIfChanged(home: home) == false)
+            // 改写主题文件 → refresh 返回 true 并广播 1 次；重复 refresh 返回 false 不重复广播
+            try? #"[{"id":"r1","parent":"cream"}]"#
+                .write(toFile: themeFile, atomically: true, encoding: .utf8)
+            check("t13: 主题文件变化 → refreshUserThemesIfChanged true + 广播 1 次",
+                  InputBubbleThemeCatalog.refreshUserThemesIfChanged(home: home) == true
+                  && probe.count == 1
+                  && InputBubbleThemeCatalog.userThemes["r1"]?.baseID == "cream")
+            check("t13: 主题文件未变 → refresh false、不广播",
+                  InputBubbleThemeCatalog.refreshUserThemesIfChanged(home: home) == false
+                  && probe.count == 1)
+            // 样式文件变化同理
+            try? #"[{"id":"s1","parent":"relaxed","rowSpacing":7}]"#
+                .write(toFile: styleFile, atomically: true, encoding: .utf8)
+            check("t13: 样式文件变化 → refreshUserStylesIfChanged true + 广播累加",
+                  InputBubbleStyleCatalog.refreshUserStylesIfChanged(home: home) == true
+                  && probe.count == 2
+                  && InputBubbleStyleCatalog.userStyles["s1"]?.rowSpacing == 7)
+            check("t13: 样式文件未变 → refresh false、不广播",
+                  InputBubbleStyleCatalog.refreshUserStylesIfChanged(home: home) == false
+                  && probe.count == 2)
+            // 删除文件 → 内容变化同样触发广播（回落空集）
+            try? FileManager.default.removeItem(atPath: themeFile)
+            check("t13: 主题文件删除 → refresh true + 广播、缓存清空",
+                  InputBubbleThemeCatalog.refreshUserThemesIfChanged(home: home) == true
+                  && probe.count == 3
+                  && InputBubbleThemeCatalog.userThemes.isEmpty)
+            // 路径隔离：另一 home 的首次 refresh 返回 true（该路径尚未加载）、不广播
+            _ = InputBubbleThemeCatalog.refreshUserThemesIfChanged(home: home2)
+            check("t13: 不同路径快照隔离（home2 首刷不广播、home 不重复触发）",
+                  probe.count == 3
+                  && InputBubbleThemeCatalog.refreshUserThemesIfChanged(home: home2) == false)
+
+            // 内容版本：homeOverride 驱动 userThemeContentVersion / userStyleContentVersion
+            InputBubbleThemeFiles.homeOverride = home2
+            InputBubbleStyleFiles.homeOverride = home2
+            let v0 = InputBubbleThemeCatalog.userThemeContentVersion
+            let sv0 = InputBubbleStyleCatalog.userStyleContentVersion
+            let vb2 = home2 + "/.vibefocus"
+            try? FileManager.default.createDirectory(atPath: vb2, withIntermediateDirectories: true)
+            try? #"[{"id":"r2","parent":"sakura"}]"#
+                .write(toFile: InputBubbleThemeFiles.themesPath(home: home2), atomically: true, encoding: .utf8)
+            check("t13: userThemeContentVersion 随文件内容变化而变化",
+                  InputBubbleThemeCatalog.userThemeContentVersion != v0
+                  && InputBubbleThemeCatalog.userThemeContentVersion
+                     == InputBubbleFileWatch.fnv1a(Data(#"[{"id":"r2","parent":"sakura"}]"#.utf8)))
+            check("t13: userStyleContentVersion 缺失文件哈希稳定",
+                  InputBubbleStyleCatalog.userStyleContentVersion == sv0 && sv0 == 0)
+            try? #"[{"id":"s2","parent":"compact"}]"#
+                .write(toFile: InputBubbleStyleFiles.stylesPath(home: home2), atomically: true, encoding: .utf8)
+            check("t13: userStyleContentVersion 随文件内容变化而变化",
+                  InputBubbleStyleCatalog.userStyleContentVersion != sv0)
+        }
+    }
+
+    // F. 字段清单与 JSON Schema 一致性（47 主题 / 100 样式，字段集逐项相等）
+    do {
+        let themeFields = InputBubbleSpecFieldCatalog.themeFields
+        let styleFields = InputBubbleSpecFieldCatalog.styleFields
+        let themeSchema = InputBubbleSpecFieldCatalog.schemaProperties(name: "bubble-theme")
+        let styleSchema = InputBubbleSpecFieldCatalog.schemaProperties(name: "bubble-style")
+        check("t13: schema 文件可读（cwd=仓库根）",
+              themeSchema != nil && styleSchema != nil)
+        check("t13: theme schema properties 与文档字段逐项一致（47）",
+              themeFields.count == 47 && themeSchema == themeFields)
+        check("t13: style schema properties 与文档字段逐项一致（100）",
+              styleFields.count == 100 && styleSchema == styleFields)
+        check("t13: 新框架字段在两端字段清单中",
+              themeFields.contains("version") && themeFields.contains("parents")
+              && themeFields.contains("styleRef") && themeFields.contains("styleParent")
+              && themeFields.contains("style") && styleFields.contains("version")
+              && styleFields.contains("parents"))
     }
 }

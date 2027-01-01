@@ -16,14 +16,15 @@ extension InputBubbleController {
             built: panelBuiltFor, size: size,
             submitOnEnter: submitOnEnter, editorKind: editorKind,
             theme: Self.themeFingerprint(theme: InputBubbleThemeCatalog.activeTheme()),
-            styleID: InputBubblePreferences.styleID) {
+            styleID: InputBubbleStyleCatalog.effectiveStyle().id,
+            styleVersion: InputBubbleStyleCatalog.effectiveStyleVersion()) {
             return (panel, textView)
         }
         if let stale = panel { stale.orderOut(nil) }
 
         // B385：面板构建期快照当前版式样式（初建摆放/显隐/投影取它；
         // 开面板期间切样式由 bubbleStyleDidChange 重排不重建）
-        let style = InputBubbleStyleCatalog.activeStyle()
+        let style = InputBubbleStyleCatalog.effectiveStyle()
         let panel = InputBubblePanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -168,7 +169,8 @@ extension InputBubbleController {
         self.textView = textView
         self.panelBuiltFor = InputBubblePanelBuildPlan.Fingerprint(
             size: size, submitOnEnter: submitOnEnter, editorKind: editorKind,
-            theme: themeFingerprint, styleID: style.id
+            theme: themeFingerprint, styleID: style.id,
+            styleVersion: InputBubbleStyleCatalog.effectiveStyleVersion()
         )
         return (panel, textView)
     }
@@ -225,7 +227,8 @@ extension InputBubbleController {
             submitOnEnter: InputBubblePreferences.submitOnEnter,
             editorKind: InputBubblePreferences.editorKind,
             theme: Self.themeFingerprint(theme: InputBubbleThemeCatalog.activeTheme()),
-            styleID: InputBubblePreferences.styleID
+            styleID: InputBubbleStyleCatalog.effectiveStyle().id,
+            styleVersion: InputBubbleStyleCatalog.effectiveStyleVersion()
         )
     }
 
@@ -272,14 +275,18 @@ extension InputBubbleController {
     /// B384：主题指纹（影响面板构建的字段 = id + 外观策略；同 id 换外观不重建、
     /// 由热刷重绘处理）。
     static func themeFingerprint(theme: InputBubbleThemeSpec) -> InputBubbleThemeFingerprint {
-        InputBubbleThemeFingerprint(themeID: theme.id, appearance: InputBubblePreferences.appearanceOverride)
+        InputBubbleThemeFingerprint(
+            themeID: theme.id,
+            appearance: InputBubblePreferences.appearanceOverride,
+            contentVersion: InputBubbleThemeCatalog.userThemeContentVersion
+        )
     }
 
     /// B385：版式样式热切换——面板开着时重排内容/显隐控件/更新投影与文本度量。
     /// 不重建面板（文本/选区/位置全保留）；关闭中的气泡零动作（下次唤起经指纹生效）。
     func applyStyleToOpenPanel() {
         guard phase == .open, let panel, let card = panel.contentView as? BubbleCardView else { return }
-        let style = InputBubbleStyleCatalog.activeStyle()
+        let style = InputBubbleStyleCatalog.effectiveStyle()
         card.applyStyle(style)
         if let textView {
             textView.textContainerInset = NSSize(width: style.textInsetX, height: style.textInsetY)
@@ -295,7 +302,8 @@ extension InputBubbleController {
             submitOnEnter: InputBubblePreferences.submitOnEnter,
             editorKind: InputBubblePreferences.editorKind,
             theme: Self.themeFingerprint(theme: InputBubbleThemeCatalog.activeTheme()),
-            styleID: style.id
+            styleID: style.id,
+            styleVersion: InputBubbleStyleCatalog.effectiveStyleVersion()
         )
         log("[InputBubble] style applied live", fields: ["style": style.id])
     }
@@ -324,7 +332,8 @@ extension InputBubbleController {
             submitOnEnter: InputBubblePreferences.submitOnEnter,
             editorKind: InputBubblePreferences.editorKind,
             theme: Self.themeFingerprint(theme: theme),
-            styleID: InputBubblePreferences.styleID
+            styleID: InputBubbleStyleCatalog.effectiveStyle().id,
+            styleVersion: InputBubbleStyleCatalog.effectiveStyleVersion()
         )
         log("[InputBubble] theme applied live", fields: ["theme": theme.id])
     }

@@ -1,0 +1,37 @@
+# docs 索引
+
+本目录的长期文档按类别归档在子目录中，根目录只保留本索引（历史遗留的平铺文档暂不移动，
+新文档请一律放类别目录并在下方补一行）。
+
+## design/
+
+- [2027-01-01 输入框主题 / 版式样式可配置可传播框架（T3）](design/2027-01-01-bubble-theme-style-framework.md)
+  — 共享 parent 链解析器、组合 profile（styleRef/styleParent/内联 style）、热重载、
+  JSON Schema/字段清单与控制器/历史面板/设置页传播链路。
+
+## bug-patterns/
+
+- [restore-coordinate-validation](bug-patterns/restore-coordinate-validation.md)
+- [user-prompt-submit-restore](bug-patterns/user-prompt-submit-restore.md)
+- [tcc-permission-breakage](bug-patterns/tcc-permission-breakage.md)
+- [yabai-float-and-space](bug-patterns/yabai-float-and-space.md)
+
+## yabai-guide/
+
+- [QUICKSTART](yabai-guide/QUICKSTART.md)
+- [README](yabai-guide/README.md)
+
+## superpowers/
+
+（见目录内文件）
+
+## 历史遗留（docs/ 根平铺，待后续归档）
+
+- 质量/覆盖率：`coverage-guidance.md`、`coverage-ledger-2026-09-19.md`、`coverage-exemption-ledger.md`、
+  `quality-audit-2026-09-07.md`、`quality-plan-2026-09.md`、`code-quality-playbook.md`、
+  `2026-07-23-code-quality-improvement.md`、`2026-09-02-restore-thorough-fix-plan.md`、`release-readiness-audit.md`
+- 架构/设计：`architecture-baseline.md`、`design-agent-access.md`、`design-rectangle-integration.md`、
+  `window-restore-architecture.md`、`window-capability-matrix.md`、`robustness-roadmap.md`、
+  `space-switch-regression-guard.md`、`ui-testing-guidance.md`
+- 运维/排障：`performance-triage-runbook.md`、`troubleshooting-runbook.md`、
+  `tcc-accessibility-permission-persistence.md`、`log-audit-2026-09-29.md`

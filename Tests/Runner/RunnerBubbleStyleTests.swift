@@ -696,5 +696,190 @@ extension RunnerHarness {
                          "textInsetWidth 999.0 越界，夹到 80.0",
                          "panelOriginMargin 999.0 越界，夹到 40.0"])
         }
+
+        // ===== L. T3 可配置、可传播的主题样式框架（样式侧） =====
+        // 覆盖：共享解析器经 parseUserStyles 的多 parent 回退/成环/version、热重载广播与
+        // refreshUserStylesIfChanged、组合 profile 下 effectiveStyle/effectiveStyleVersion、
+        // styleVersion 指纹重建判定、控制器相位 open 时主题内联绑定与样式文件热重载的
+        // 实时刷新（不重启、不重建面板）。
+        do {
+            // ① 共享解析器（样式端）
+            let multiStyle = InputBubbleStyleCatalog.parseUserStyles(
+                data: Data(#"[{"id":"ms","parent":"ghost","parents":["relaxed","compact"]}]"#.utf8))
+            check("styleFramework: 多 parent 回退链命中首个可用且零告警",
+                  multiStyle.warnings.isEmpty
+                  && multiStyle.styles["ms"]?.baseID == "relaxed")
+            let cycleStyle = InputBubbleStyleCatalog.parseUserStyles(
+                data: Data(#"[{"id":"x","parent":"y"},{"id":"y","parent":"x"}]"#.utf8))
+            check("styleFramework: 成环告警且回落 standard",
+                  cycleStyle.styles.keys.sorted() == ["x", "y"]
+                  && cycleStyle.warnings.contains { $0.contains("parent 成环") }
+                  && cycleStyle.styles["x"]?.baseID == "standard")
+            let verStyle = InputBubbleStyleCatalog.parseUserStyles(
+                data: Data(#"[{"id":"vs","parent":"standard","version":2}]"#.utf8))
+            check("styleFramework: version 不受支持告警并按当前格式解析",
+                  verStyle.warnings.contains { $0.contains("version（2）不受支持") }
+                  && verStyle.styles["vs"]?.baseID == "standard")
+
+            // ② 热重载广播：reloadUserStyles + refreshUserStylesIfChanged
+            final class StyleReloadProbe: NSObject {
+                var count = 0
+                @objc func hit(_ note: Notification) { count += 1 }
+            }
+            let probe = StyleReloadProbe()
+            NotificationCenter.default.addObserver(
+                probe, selector: #selector(StyleReloadProbe.hit(_:)),
+                name: .inputBubbleUserFilesDidReload, object: nil)
+            defer { NotificationCenter.default.removeObserver(probe) }
+
+            let controller = InputBubbleController.shared
+            let savedPhase = controller.phase
+            let savedTheme = InputBubblePreferences.themeID
+            let savedStyle = InputBubblePreferences.styleID
+            let savedThemeHome = InputBubbleThemeFiles.homeOverride
+            let savedStyleHome = InputBubbleStyleFiles.homeOverride
+            let home = NSTemporaryDirectory() + "vf-style-framework-\(UUID().uuidString)"
+            let cleanHome = NSTemporaryDirectory() + "vf-style-framework-clean-\(UUID().uuidString)"
+            try? FileManager.default.createDirectory(
+                atPath: home + "/.vibefocus", withIntermediateDirectories: true)
+            defer {
+                controller.phase = savedPhase
+                controller.panel?.orderOut(nil)
+                controller.panel = nil
+                controller.textView = nil
+                controller.panelBuiltFor = nil
+                InputBubblePreferences.themeID = savedTheme
+                InputBubblePreferences.styleID = savedStyle
+                InputBubbleThemeFiles.homeOverride = savedThemeHome
+                InputBubbleStyleFiles.homeOverride = savedStyleHome
+                _ = InputBubbleThemeCatalog.reloadUserThemes(home: cleanHome)
+                _ = InputBubbleStyleCatalog.reloadUserStyles(home: cleanHome)
+                try? FileManager.default.removeItem(atPath: home)
+            }
+            let styleFile = InputBubbleStyleFiles.stylesPath(home: home)
+            let themeFile = InputBubbleThemeFiles.themesPath(home: home)
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: home)
+            check("styleFramework: 首次 reload 不广播，refresh 未变化返回 false",
+                  probe.count == 0
+                  && InputBubbleStyleCatalog.refreshUserStylesIfChanged(home: home) == false)
+            let stylesV1 = #"[{"id":"s-live","parent":"compact","textInsetX":7,"textInsetY":7,"lineFragmentPadding":7}]"#
+            try? stylesV1.write(toFile: styleFile, atomically: true, encoding: .utf8)
+            check("styleFramework: 文件变更 → refresh 返回 true 并广播 1 次",
+                  InputBubbleStyleCatalog.refreshUserStylesIfChanged(home: home) == true
+                  && probe.count == 1
+                  && InputBubbleStyleCatalog.userStyles["s-live"]?.textInsetX == 7)
+            check("styleFramework: 文件未变 → refresh false 不重复广播",
+                  InputBubbleStyleCatalog.refreshUserStylesIfChanged(home: home) == false
+                  && probe.count == 1)
+
+            // ③ 组合 profile：目录层 effectiveStyle / effectiveStyleVersion + 指纹重建判定
+            let themesJSON = #"""
+            [{"id":"comboInline","parent":"cream","style":{"showHint":false,"textInsetX":4,"textInsetY":4,"lineFragmentPadding":4,"lineHeightMultiple":1.3}},
+             {"id":"comboRef","parent":"sakura","styleRef":"s-live"}]
+            """#
+            try? themesJSON.write(toFile: themeFile, atomically: true, encoding: .utf8)
+            InputBubbleThemeFiles.homeOverride = home
+            InputBubbleStyleFiles.homeOverride = home
+            _ = InputBubbleThemeCatalog.reloadUserThemes(home: home)
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: home)
+            check("styleFramework: 组合 profile 用户文件加载零告警",
+                  InputBubbleThemeCatalog.userThemes.count == 2
+                  && InputBubbleStyleCatalog.userStyles.count == 1)
+            let inlineEff = InputBubbleStyleCatalog.effectiveStyle(
+                themeID: "comboInline", styleID: "standard")
+            check("styleFramework: 主题内联 style 绑定在默认样式下生效",
+                  inlineEff.id == "comboInline#style"
+                  && inlineEff.showHint == false && inlineEff.textInsetX == 4
+                  && inlineEff.lineHeightMultiple == 1.3)
+            let refEff = InputBubbleStyleCatalog.effectiveStyle(
+                themeID: "comboRef", styleID: "standard")
+            check("styleFramework: 主题 styleRef 命中用户样式",
+                  refEff.id == "s-live" && refEff.baseID == "compact"
+                  && refEff.textInsetX == 7)
+            let explicitEff = InputBubbleStyleCatalog.effectiveStyle(
+                themeID: "comboInline", styleID: "relaxed")
+            check("styleFramework: 显式非默认样式优先于主题绑定",
+                  explicitEff.id == "relaxed"
+                  && explicitEff.showHint == InputBubbleStyleCatalog.builtinsByID["relaxed"]!.showHint)
+            let vInline1 = InputBubbleStyleCatalog.effectiveStyleVersion(
+                themeID: "comboInline", styleID: "standard")
+            let vInline2 = InputBubbleStyleCatalog.effectiveStyleVersion(
+                themeID: "comboInline", styleID: "standard")
+            let vRef = InputBubbleStyleCatalog.effectiveStyleVersion(
+                themeID: "comboRef", styleID: "standard")
+            check("styleFramework: effectiveStyleVersion 同内容恒定且不同绑定不同",
+                  vInline1 == vInline2 && vInline1 != vRef
+                  && vInline1 != InputBubbleStyleCatalog.userStyleContentVersion)
+            let size = NSSize(width: 480, height: 150)
+            let fp = InputBubblePanelBuildPlan.Fingerprint(
+                size: size, submitOnEnter: false, editorKind: .plain,
+                theme: InputBubbleThemeFingerprint(themeID: "comboInline", appearance: .system),
+                styleID: inlineEff.id, styleVersion: vInline1)
+            check("styleFramework: 指纹 styleVersion 变化 → 下次唤起重建",
+                  InputBubblePanelBuildPlan.needsRebuild(
+                      built: fp, size: size, submitOnEnter: false,
+                      editorKind: .plain,
+                      theme: InputBubbleThemeFingerprint(themeID: "comboInline", appearance: .system),
+                      styleID: inlineEff.id, styleVersion: vInline1 + 1)
+                  && !InputBubblePanelBuildPlan.needsRebuild(
+                      built: fp, size: size, submitOnEnter: false,
+                      editorKind: .plain,
+                      theme: InputBubbleThemeFingerprint(themeID: "comboInline", appearance: .system),
+                      styleID: inlineEff.id, styleVersion: vInline1))
+
+            // ④ 控制器相位 open：主题内联绑定生效 + 主题文件热重载实时刷新（不重建面板）
+            controller.phase = savedPhase
+            InputBubblePreferences.themeID = "comboInline"
+            InputBubblePreferences.styleID = "standard"
+            controller.panelBuiltFor = nil
+            let (panel, textView) = controller.builtPanel()
+            controller.phase = .open
+            let card = panel.contentView as? BubbleCardView
+            check("styleFramework: 打开面板时卡片刻度取主题内联绑定（提示隐藏/内边距 4）",
+                  card?.styleSpec?.id == "comboInline#style"
+                  && card?.hintLabel?.isHidden == true
+                  && textView.textContainerInset == NSSize(width: 4, height: 4)
+                  && textView.textContainer?.lineFragmentPadding == 4)
+            let builtVersion = controller.panelBuiltFor?.styleVersion
+            let builtThemeVersion = controller.panelBuiltFor?.theme.contentVersion
+            check("styleFramework: 面板指纹记下组合 styleID 与内容版本",
+                  controller.panelBuiltFor?.styleID == "comboInline#style"
+                  && builtVersion == InputBubbleStyleCatalog.effectiveStyleVersion()
+                  && builtThemeVersion == InputBubbleThemeCatalog.userThemeContentVersion)
+            // 主题文件改写：内联 style 换成 6/6/6 + showHint true，reload 广播 → 控制器热刷
+            let themesV2 = #"""
+            [{"id":"comboInline","parent":"cream","style":{"showHint":true,"textInsetX":6,"textInsetY":6,"lineFragmentPadding":6,"lineHeightMultiple":1.5}},
+             {"id":"comboRef","parent":"sakura","styleRef":"s-live"}]
+            """#
+            try? themesV2.write(toFile: themeFile, atomically: true, encoding: .utf8)
+            _ = InputBubbleThemeCatalog.reloadUserThemes(home: home)
+            check("styleFramework: 主题文件热重载 → 控制器不重建面板即刷新刻度与文本度量",
+                  panel.contentView === card
+                  && card?.styleSpec?.id == "comboInline#style"
+                  && card?.hintLabel?.isHidden == false
+                  && textView.textContainerInset == NSSize(width: 6, height: 6)
+                  && textView.textContainer?.lineFragmentPadding == 6
+                  && controller.panelBuiltFor?.styleVersion != builtVersion
+                  && controller.panelBuiltFor?.theme.contentVersion
+                     == InputBubbleThemeCatalog.userThemeContentVersion)
+            // 样式文件改写（用户显式选择非默认样式 s-live → styleRef 主题下生效）：
+            let stylesV2 = #"[{"id":"s-live","parent":"compact","textInsetX":8,"textInsetY":8,"lineFragmentPadding":8}]"#
+            try? stylesV2.write(toFile: styleFile, atomically: true, encoding: .utf8)
+            InputBubblePreferences.themeID = "comboRef"
+            InputBubblePreferences.styleID = "s-live"
+            controller.applyStyleToOpenPanel()
+            let versionBeforeStyleReload = controller.panelBuiltFor?.styleVersion
+            check("styleFramework: 显式选择用户样式 → 卡片刻度与文本度量按 s-live",
+                  controller.panelBuiltFor?.styleID == "s-live"
+                  && card?.styleSpec?.id == "s-live"
+                  && textView.textContainerInset == NSSize(width: 7, height: 7))
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: home)
+            check("styleFramework: 样式文件热重载 → 控制器不重建面板即刷新（7→8）",
+                  card?.styleSpec?.id == "s-live"
+                  && textView.textContainerInset == NSSize(width: 8, height: 8)
+                  && controller.panelBuiltFor?.styleVersion != versionBeforeStyleReload
+                  && controller.panelBuiltFor?.styleVersion
+                     == InputBubbleStyleCatalog.userStyleContentVersion)
+        }
     }
 }

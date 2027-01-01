@@ -1,0 +1,509 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vibefocus.local/schema/bubble-style.schema.json",
+  "title": "VibeFocus 输入气泡版式样式（bubble-styles.json 单条文档）",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "唯一 id（必填）"
+    },
+    "name": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "parent": {
+      "type": "string",
+      "description": "继承基底：内置样式 id 或另一条用户样式 id；缺省 standard"
+    },
+    "version": {
+      "type": "integer",
+      "description": "文档版本，当前支持 1；缺省按 1 解析"
+    },
+    "parents": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "多 parent 回退链（parent 优先，parents 顺延）"
+    },
+    "contentInsetX": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "contentTopGap": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "barHeight": {
+      "type": "number",
+      "minimum": 18.0,
+      "maximum": 44.0
+    },
+    "barInsetX": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 30.0
+    },
+    "controlGap": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 20.0
+    },
+    "showHint": {
+      "type": "boolean"
+    },
+    "showHistoryButton": {
+      "type": "boolean"
+    },
+    "showResizeGrip": {
+      "type": "boolean"
+    },
+    "textInsetX": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 20.0
+    },
+    "textInsetY": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 20.0
+    },
+    "lineFragmentPadding": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 20.0
+    },
+    "lineHeightMultiple": {
+      "type": "number",
+      "minimum": 0.8,
+      "maximum": 2.0
+    },
+    "borderWidth": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 4.0
+    },
+    "hasShadow": {
+      "type": "boolean"
+    },
+    "gripSide": {
+      "type": "number",
+      "minimum": 6.0,
+      "maximum": 40.0
+    },
+    "gripTrailing": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "gripYOffset": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "buttonWidth": {
+      "type": "number",
+      "minimum": 24.0,
+      "maximum": 120.0
+    },
+    "buttonHeight": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 36.0
+    },
+    "buttonY": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "buttonGripGap": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "historyY": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "historyWidth": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 100.0
+    },
+    "historyHeight": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 40.0
+    },
+    "hintY": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "hintHeight": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 40.0
+    },
+    "hintRightGap": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "scrollMinHeight": {
+      "type": "number",
+      "minimum": 4.0,
+      "maximum": 60.0
+    },
+    "closeSide": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 40.0
+    },
+    "closeMargin": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "panelWidth": {
+      "type": "number",
+      "minimum": 240.0,
+      "maximum": 720.0
+    },
+    "panelHeightRatio": {
+      "type": "number",
+      "minimum": 0.6,
+      "maximum": 2.0
+    },
+    "panelHeightMin": {
+      "type": "number",
+      "minimum": 160.0,
+      "maximum": 500.0
+    },
+    "panelVerticalMargin": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 200.0
+    },
+    "scrollX": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 60.0
+    },
+    "scrollY": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "scrollBottomGap": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "headerHeight": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 120.0
+    },
+    "headerTitleX": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 60.0
+    },
+    "headerTitleWidth": {
+      "type": "number",
+      "minimum": 30.0,
+      "maximum": 240.0
+    },
+    "headerTitleHeight": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 40.0
+    },
+    "headerTitleYInset": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "toastX": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 60.0
+    },
+    "toastYInset": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "toastWidthInset": {
+      "type": "number",
+      "minimum": 80.0,
+      "maximum": 400.0
+    },
+    "toastHeight": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 40.0
+    },
+    "closeTrailing": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 160.0
+    },
+    "closeButtonWidth": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 100.0
+    },
+    "clearTrailing": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 160.0
+    },
+    "clearButtonWidth": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 100.0
+    },
+    "headerButtonHeight": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 40.0
+    },
+    "segmentedX": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 60.0
+    },
+    "segmentedYInset": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "segmentedWidth": {
+      "type": "number",
+      "minimum": 60.0,
+      "maximum": 300.0
+    },
+    "segmentedHeight": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 40.0
+    },
+    "countX": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 60.0
+    },
+    "countYInset": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "countWidth": {
+      "type": "number",
+      "minimum": 20.0,
+      "maximum": 160.0
+    },
+    "countHeight": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 40.0
+    },
+    "searchX": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 60.0
+    },
+    "searchTrailing": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 160.0
+    },
+    "searchHeight": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 40.0
+    },
+    "rowCollapsedHeight": {
+      "type": "number",
+      "minimum": 24.0,
+      "maximum": 120.0
+    },
+    "rowExpandedExtraHeight": {
+      "type": "number",
+      "minimum": 80.0,
+      "maximum": 400.0
+    },
+    "rowSpacing": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 20.0
+    },
+    "rowX": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 12.0
+    },
+    "rowYOffset": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 12.0
+    },
+    "rowWidthInset": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 12.0
+    },
+    "rowListPad": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 12.0
+    },
+    "rowHeaderTopInset": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 48.0
+    },
+    "rowLineHeight": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 40.0
+    },
+    "badgeX": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 60.0
+    },
+    "badgeYOffset": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "badgeHeight": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 40.0
+    },
+    "draftBadgeWidth": {
+      "type": "number",
+      "minimum": 16.0,
+      "maximum": 80.0
+    },
+    "submittedBadgeWidth": {
+      "type": "number",
+      "minimum": 16.0,
+      "maximum": 80.0
+    },
+    "timeGap": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "timeWidth": {
+      "type": "number",
+      "minimum": 30.0,
+      "maximum": 160.0
+    },
+    "timeHeight": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 40.0
+    },
+    "deleteTrailing": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 160.0
+    },
+    "smallButtonY": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "smallButtonSize": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 40.0
+    },
+    "rowActionWidth": {
+      "type": "number",
+      "minimum": 12.0,
+      "maximum": 80.0
+    },
+    "rowActionGap": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "titleGap": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "titleMargin": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "previewX": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 60.0
+    },
+    "previewY": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "previewHeight": {
+      "type": "number",
+      "minimum": 8.0,
+      "maximum": 40.0
+    },
+    "expandedX": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 60.0
+    },
+    "expandedY": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    },
+    "expandedBottomPad": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 80.0
+    },
+    "textInsetWidth": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 80.0
+    },
+    "panelOriginMargin": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 40.0
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "additionalProperties": true,
+  "x-framework": {
+    "file": "~/.vibefocus/bubble-styles.json",
+    "topLevelForms": [
+      "数组 [doc]",
+      "{\"styles\": [doc]}",
+      "单个 doc 对象"
+    ],
+    "inheritance": "parent 优先，parents 顺延回退，缺省/不可用回落内置 standard",
+    "localOverride": "未给字段继承 parent；数值越界夹取到 minimum..maximum 并记告警；布尔直接覆盖"
+  }
+}

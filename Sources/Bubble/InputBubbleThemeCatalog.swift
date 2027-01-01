@@ -240,6 +240,13 @@ enum InputBubbleThemeCatalog {
     /// 最近一次重读的告警（设置页与 Agent 通道回显；空 = 文件干净或不存在）
     static var userThemeWarnings: [String] { cachedUserWarnings }
 
+    /// 用户主题文件内容版本（FNV-1a 哈希；缺失 = 0 或 InputBubbleFileSnapshot.missing 哈希）。
+    /// 供面板构建指纹判定「同 id 主题内容变化 → 下次唤起重建」。
+    static var userThemeContentVersion: UInt64 {
+        let effectiveHome = InputBubbleThemeFiles.homeOverride ?? NSHomeDirectory()
+        return InputBubbleFileWatch.snapshot(of: InputBubbleThemeFiles.themesPath(home: effectiveHome)).contentHash
+    }
+
     // MARK: 字体家族可用性（Resolver 也调，做成目录级静态入口）
 
     /// 系统可用字体家族名单（首查缓存）。nonisolated(unsafe)：只被 nonisolated
@@ -273,21 +280,6 @@ enum InputBubbleThemeCatalog {
         }
         fontFamilyCache = families
         return families.contains(family)
-    }
-
-    /// JSON 数组元素 → 主题文档（坏条目跳过并告警，不弃整文件）。
-    static func decodeDocuments(
-        array: [Any], warnings: inout [String]
-    ) -> [BubbleThemeDocument] {
-        array.compactMap { element in
-            guard let dict = element as? [String: Any],
-                  let docData = try? JSONSerialization.data(withJSONObject: dict),
-                  let doc = try? JSONDecoder().decode(BubbleThemeDocument.self, from: docData) else {
-                warnings.append("bubble-themes.json 中有一条无法解析的条目，已跳过")
-                return nil
-            }
-            return doc
-        }
     }
 
     /// 生效主题 + 强制外观已记录时，主题自绘视图不再跟随系统外观（draw 里改解析槽）。
