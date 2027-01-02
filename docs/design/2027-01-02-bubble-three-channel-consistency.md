@@ -77,30 +77,27 @@ CLI `--remote` 把 9 个子命令对齐到同一组 8 个 bubble 端点（T4）�
 `grade` / `gradeLabel` 取 `grade(for: minCoreRatio)`（`minCoreRatio` 仅五件套面亮暗最小，
 不含 buttonLabel；`minRatio` 含 buttonLabel）。
 
-> 口径说明：T2 文档
-> [`2027-01-02-bubble-theme-contrast-audit.md`](2027-01-02-bubble-theme-contrast-audit.md)
-> §3 实测表的 `lowPairs` 列只列五件套面（cream 3 等），当时正文写「buttonLabel 不进入
-> lowPairs 告警集」，但 `Sources/Bubble/InputBubbleThemeContrast.swift` 实现已把
-> buttonLabel < 3.0 计入 `lowPairs`/`lowCount`（并在 `lowContrastWarnings` 中输出
-> buttonLabel 条目）。T5 以代码实际输出为准，钉死 `lowCount` 实测表；两者数字差异即
-> 来自 buttonLabel（如 cream 五件套 3 条 + 暗槽 buttonLabel 1 条 = 4）。
+> 口径说明：`Sources/Bubble/InputBubbleThemeContrast.swift` 实现把 buttonLabel < 3.0 计入
+> `lowPairs`/`lowCount`（并在 `lowContrastWarnings` 中输出 buttonLabel 条目）。T5 以代码
+> 实际输出为准；T1 低对比治理后 10 套内置主题 `lowCount` 全 0（治理前 cream 五件套 3 条 +
+> 暗槽 buttonLabel 1 条 = 4，其余见上表括号内旧值）。
 
 ### 3.1 内置主题 10 套 `lowCount` 实测（含 buttonLabel）
 
 | 主题 | lowCount | 低对比项（slot/name） |
 |---|---|---|
-| `cream` | 4 | light/dim=2.04，light/draftBadge=2.90，light/buttonLabel=2.19，dark/buttonLabel=1.79 |
-| `sakura` | 4 | light/dim=2.43，light/draftBadge=2.81，light/buttonLabel=2.65，dark/buttonLabel=1.67 |
-| `midnight` | 3 | light/dim=2.76，light/draftBadge=2.99，dark/buttonLabel=1.87 |
-| `terminal` | 2 | light/buttonLabel=2.44，dark/buttonLabel=1.34 |
-| `mono` | 2 | light/dim=2.73，dark/buttonLabel=1.87 |
+| `cream` | 0 | —（T1 治理前：light/dim 2.04，light/draftBadge 2.90，light/buttonLabel 2.19，dark/buttonLabel 1.79） |
+| `sakura` | 0 | —（T1 治理前：light/dim 2.43，light/draftBadge 2.81，light/buttonLabel 2.65，dark/buttonLabel 1.67） |
+| `midnight` | 0 | —（T1 治理前：light/dim 2.76，light/draftBadge 2.99，dark/buttonLabel 1.87） |
+| `terminal` | 0 | —（T1 治理前：light/buttonLabel 2.44，dark/buttonLabel 1.34） |
+| `mono` | 0 | —（T1 治理前：light/dim 2.73，dark/buttonLabel 1.87） |
 | `paper` | 0 | — |
 | `contrast` | 0 | — |
 | `sunwarm` | 0 | — |
 | `forest` | 0 | — |
 | `morandi` | 0 | — |
 
-- 10 套合计 `lowCount` = 15；`auditAll` 按 id 升序返回 10 套。
+- 10 套合计 `lowCount` = 0（T1 低对比治理后，治理前 15）；`auditAll` 按 id 升序返回 10 套。
 - 10 套亮/暗槽 `text` 对比度全部 ≥ 4.5（`minTextRatio >= 4.5`）。
 - `lowContrastWarnings(for:)` 条数 == `lowCount` 且每条前缀「对比度偏低：」；
   经 `InputBubbleSpecAuthoring.classify` 归 `warnings` 不归 `errors`（不阻止保存/校验，exitCode 0）。
@@ -112,7 +109,7 @@ CLI `--remote` 把 9 个子命令对齐到同一组 8 个 bubble 端点（T4）�
 - 样式模板（`InputBubbleStyleCatalog.exampleJSON()`，2 套）解析零 warnings，无 `contrast` 段。
 - 内置样式 6 套 `styleEntry` 各 100 字段且键集 == `styleFields`。
 - 经 `AgentBubbleApi.validate` 单条 cream record（`{"themes":[{"id":"cream"}]}`）：
-  `contrast[0].lowCount == 4`、`contrastWarnings.count == 4`，与 `audit(spec)` 一致。
+  `contrast[0].lowCount == 0`、`contrastWarnings.count == 0`，与 `audit(spec)` 一致。
 
 ## 4. 测试位置（五件套面）
 
@@ -121,18 +118,18 @@ CLI `--remote` 把 9 个子命令对齐到同一组 8 个 bubble 端点（T4）�
 | `Tests/Linux/ConsistencyMain.swift` + `scripts/linux_cli_harness.sh --consistency` | 43 checks：A1–A11 端点/MCP 表与 1:1、B1–B10 CLI 通道解析矩阵与可达集、C1–C5 schema/内置目录、D1–D10 全量审计、E1–E7 AgentBubbleApi 闭环；输出 `LinuxConsistency: 43 checks, 43 passed, 0 failed` 退 0（失败退 1） |
 | `scripts/linux_cli_harness_tests.sh` F 段（F1–F5） | 跑 `--consistency`：退 0、汇总行 0 failed、无 `FAIL` 行、覆盖三通道（AgentApiEndpoint / MCPProtocol.tools / CLI）、覆盖对比度审计；总计 105 checks |
 | `scripts/test_linux_cli_harness.py` | `ConsistencyMain.swift` 入 `STUB_FILES`；校验 `--consistency` / `ConsistencyMain.swift` / `linux_consistency` 与行为脚本 markers（`LinuxConsistency` / `三通道` / `对比度审计`） |
-| `Tests/Linux/PureLogicTests.swift` `t5TriChannelAuditTests()` | 纯逻辑 34 条：10 套 lowCount 实测表、audit 结构、minCoreRatio/minTextRatio、summary 合计 12、classify、模板三套零低、样式模板、fieldSchema 47/100 与 schema properties、themeEntry/storeEntry 键集、AgentBubbleApi list/validate/export 闭环、auditAll 合计 15；总 1355 checks |
+| `Tests/Linux/PureLogicTests.swift` `t5TriChannelAuditTests()` | 纯逻辑 34 条：10 套 lowCount 实测表、audit 结构、minCoreRatio/minTextRatio、summary 合计 12、classify、模板三套零低、样式模板、fieldSchema 47/100 与 schema properties、themeEntry/storeEntry 键集、AgentBubbleApi list/validate/export 闭环、auditAll 合计 0；总 1414 checks |
 | `Tests/Runner/RunnerBubbleAuthoringTests.swift` T5 块 | Runner 端（macOS 门禁）断言三通道 23/23 双向集合、bubble 8:8、CLI 可达 23、remote 9→8、本地直读 16 条 nil、usage markers、fieldSchema/schema、10 主题 lowCount 实测、模板三套零低、AgentBubbleApi 闭环；Linux 上 `swiftc -parse` 通过 |
 
 ## 5. 验收记录（Linux 本机实测，2027-01-02）
 
 ```
-$ python3 -m unittest discover -s scripts -p 'test_*.py'       # Ran 30 tests ... OK
+$ python3 -m unittest discover -s scripts -p 'test_*.py'       # Ran 37 tests ... OK
 $ python3 scripts/check_runner_registration.py --root .        # Runner domains: 390 defined, 430 call sites; All run*Tests definitions are registered.
-$ bash scripts/linux_pure_logic_tests.sh                       # LinuxPureLogic: 1355 checks, 1355 passed, 0 failed
-$ bash scripts/linux_cli_harness_tests.sh                      # linux_cli_harness_tests: 105 checks, 105 passed, 0 failed（含 F1–F5）
+$ bash scripts/linux_pure_logic_tests.sh                       # LinuxPureLogic: 1414 checks, 1414 passed, 0 failed（T1 治理后 1355 → 1402 → 1414）
+$ bash scripts/linux_cli_harness_tests.sh                      # linux_cli_harness_tests: 106 checks, 106 passed, 0 failed（含 F1–F6；T1 治理后 E8b 改 lowCount 0）
 $ bash scripts/linux_cli_api_e2e_tests.sh                      # linux_cli_api_e2e_tests: 57 checks, 57 passed, 0 failed
-$ bash scripts/linux_cli_harness.sh --consistency              # LinuxConsistency: 43 checks, 43 passed, 0 failed
+$ bash scripts/linux_cli_harness.sh --consistency              # LinuxConsistency: 52 checks, 52 passed, 0 failed
 ```
 
 - 全量 Swift `swift build` / `Tests/run_all_tests.sh` / macOS Runner 需 macOS 门禁（Linux 无 AppKit）。

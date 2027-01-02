@@ -217,8 +217,8 @@ RC=$(erun "$TH/e8ct.json" bubble theme export --id morandi)
 echeck "E8b theme export --id morandi 带 contrast 段且 lowCount==0" "$RC" "$TH/e8ct.json" \
   'd["ok"] is True and isinstance(d.get("contrast"),dict) and d["contrast"]["id"]=="morandi" and d["contrast"]["lowCount"]==0 and d["contrast"]["minTextRatio"]>=4.5 and isinstance(d["contrast"]["light"]["pairs"],dict) and isinstance(d["contrast"]["dark"]["pairs"],dict) and "buttonLabel" in d["contrast"]["light"]'
 RC=$(erun "$TH/e8cc.json" bubble theme export --id cream)
-echeck "E8b theme export --id cream 带 contrast 低对比 warnings（退 0 不阻止）" "$RC" "$TH/e8cc.json" \
-  'd["ok"] is True and d["exitCode"]==0 and d["contrast"]["lowCount"]>0 and any(w.startswith("对比度偏低：") for w in d["warnings"]) and d["errors"]==[]'
+echeck "E8b theme export --id cream → contrast 段 lowCount==0 / warnings 空（退 0）" "$RC" "$TH/e8cc.json" \
+  'd["ok"] is True and d["exitCode"]==0 and d["contrast"]["id"]=="cream" and d["contrast"]["lowCount"]==0 and d["warnings"]==[] and d["errors"]==[]'
 RC=$(erun "$TH/e8cs.json" bubble style export --id compact)
 echeck "E8b style export 不含 contrast 段" "$RC" "$TH/e8cs.json" \
   'd["ok"] is True and "contrast" not in d'
@@ -226,8 +226,8 @@ RC=$(erun "$TH/e8rp.json" bubble theme report --id morandi)
 echeck "E8b theme report --id morandi → report=true / contrast 段 / warnings 空" "$RC" "$TH/e8rp.json" \
   'd["ok"] is True and d["report"] is True and d["contrast"]["id"]=="morandi" and d["contrast"]["lowCount"]==0 and d["warnings"]==[] and d["errors"]==[]'
 RC=$(erun "$TH/e8rc.json" bubble theme report --id cream)
-echeck "E8b theme report --id cream → 低对比 warnings 含「对比度偏低」且退 0" "$RC" "$TH/e8rc.json" \
-  'd["ok"] is True and d["report"] is True and d["contrast"]["lowCount"]>0 and any("对比度偏低" in w for w in d["warnings"]) and d["errors"]==[]'
+echeck "E8b theme report --id cream → contrast 段 lowCount==0 / warnings 空（退 0）" "$RC" "$TH/e8rc.json" \
+  'd["ok"] is True and d["report"] is True and d["contrast"]["id"]=="cream" and d["contrast"]["lowCount"]==0 and d["warnings"]==[] and d["errors"]==[]'
 printf '%s' '{"id":"e2e-rptok","parent":"morandi"}' > "$TH/rpt-in.json"
 RC=$(erun "$TH/e8rt.json" bubble theme report --file "$TH/rpt-in.json")
 echeck "E8b theme report --file 单条 morandi 子主题 → contrast.id / 零低对比 / warnings 空" "$RC" "$TH/e8rt.json" \

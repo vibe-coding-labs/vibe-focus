@@ -29,10 +29,10 @@ WCAG 相对亮度计算，也没有任何结构化告警。本任务补上纯逻
   的亮/暗双槽对比度；这是「禁全绿」与低对比告警的判定集合。
 - **buttonLabel**：按 `buttonStyle` 取按钮文字对按钮底/描边的对比度
   （gradientPill 取 buttonText 对 accent 与 accentPeach 的较小值；solidRounded / square
-  取 buttonText 对 accent；outline 取 accent 对 background）。它计入 `minRatio` 与 `summary`，
-  但**不进入** `lowPairs` 告警集——旧主题 buttonLabel 多处 < 3.0，若告警会与「既有内置主题
-  零漂移」冲突。
-- **告警口径**：`lowPairs` 仅收集五件套面中 ratio < 3.0 的项；`lowContrastWarnings(for:)`
+  取 buttonText 对 accent；outline 取 accent 对 background）。它计入 `minRatio`、`summary`
+  与 `lowPairs` 告警集；T1 低对比治理后 10 套内置主题 `lowCount` 全 0，buttonLabel 亮暗槽
+  均 ≥ 3.42（最低 cream 亮 4.33 / sakura 亮 3.62，暗槽 ≥ 6.94）。
+- **告警口径**：`lowPairs` 收集五件套面与 buttonLabel 中 ratio < 3.0 的项；`lowContrastWarnings(for:)`
   生成 `对比度偏低：<id> <亮|暗>槽 <name> 对比度 X.XX 低于 3.0（分级偏低）`。经
   `InputBubbleSpecAuthoring.classify` 归入 warnings（而非 errors），不阻止写入、exitCode 0。
 
@@ -58,20 +58,20 @@ slot = {
 
 | 主题 | text | dim | hint | accent | draftBadge | lowPairs |
 |---|---|---|---|---|---|---|
-| `cream` | 10.48 / 14.03 | 2.04 / 4.11 | 3.65 / 5.64 | 3.46 / 6.94 | 2.90 / 8.63 | 3（亮 dim、hint、draftBadge） |
-| `sakura` | 10.87 / 13.25 | 2.43 / 3.62 | 3.83 / 5.13 | 4.02 / 7.51 | 2.81 / 9.40 | 3 |
-| `midnight` | 13.49 / 15.01 | 2.76 / 3.89 | 4.35 / 5.94 | 3.63 / 9.92 | 2.99 / 11.40 | 3 |
+| `cream` | 10.48 / 14.03 | 3.08 / 4.11 | 3.65 / 5.64 | 3.46 / 6.94 | 3.08 / 8.63 | 0 |
+| `sakura` | 10.87 / 13.25 | 3.06 / 3.62 | 3.83 / 5.13 | 4.02 / 7.51 | 3.10 / 9.40 | 0 |
+| `midnight` | 13.49 / 15.01 | 3.09 / 3.89 | 4.35 / 5.94 | 3.63 / 9.92 | 3.08 / 11.40 | 0 |
 | `terminal` | 14.45 / 16.19 | 3.11 / 4.75 | 3.89 / 5.86 | 7.62 / 15.03 | 8.55 / 17.59 | 0 |
 | `paper` | 17.46 / 16.57 | 4.10 / 5.60 | 5.10 / 6.59 | 18.06 / 18.10 | 8.08 / 13.71 | 0 |
-| `mono` | 12.17 / 13.00 | 2.73 / 4.64 | 3.42 / 6.11 | 6.78 / 8.62 | 3.00 / 7.31 | 2 |
+| `mono` | 12.17 / 13.00 | 3.07 / 4.64 | 3.42 / 6.11 | 6.78 / 8.62 | 3.09 / 7.31 | 0 |
 | `contrast` | 21.00 / 21.00 | 16.48 / 14.88 | 14.35 / 13.48 | 8.95 / 14.88 | 8.77 / 14.88 | 0 |
 | `sunwarm` | 12.36 / 14.79 | 6.27 / 8.20 | 5.37 / 9.41 | 4.51 / 10.67 | 5.68 / 10.67 | 0 |
 | `forest` | 12.70 / 15.13 | 6.02 / 8.14 | 6.17 / 9.56 | 4.78 / 9.39 | 5.95 / 10.61 | 0 |
 | `morandi` | 10.10 / 13.14 | 4.70 / 6.10 | 4.92 / 7.03 | 4.59 / 7.37 | 5.10 / 8.39 | 0 |
 
 - **全部 10 套内置主题亮/暗槽 text 对比度 ≥ 4.5**（最低 cream 亮 10.48）。
-- 旧 6 套中 cream / sakura / midnight / mono 在亮槽有 2~3 个五件套面 < 3.0，产生 warnings 但不
-  阻止；T1 新增的 contrast / sunwarm / forest / morandi 与 terminal / paper 全为 0。
+- T1 低对比治理后 10 套 `lowPairs` 全 0（治理前旧 5 套合计 15 条，含 buttonLabel 口径见
+  [`2027-01-02-bubble-theme-iteration.md`](2027-01-02-bubble-theme-iteration.md)）。
 - **模板三套覆写**：`sources/Bubble/InputBubbleThemeCatalog+UserFiles.swift` 的 `exampleJSON()`
   中，ocean 覆写 accent / accentPeach / background / dim / hint / draftBadge / buttonText，
   ink-frame（parent mono，styleRef dense-hint）覆写 dim / hint / draftBadge / buttonText，
@@ -96,9 +96,9 @@ slot = {
 - **纯逻辑**：`Tests/Linux/PureLogicTests.swift` 新增 `t2ThemeContrastTests()`（A 黑白=21/同色=1、
   relativeLuminance 0..1、linearize 端点；B `over` alpha=1/0/0.5 取整、越界夹取；C 分级边界
   7.0/4.5/3.0/2.99；D 10 套内置 text 亮暗 ≥4.5 与 audit 结构；E cream lowPairs / warnings 前缀 /
-  classify 归 warnings / morandi 0 / qualityRow 7 键；F `audit(themeEntry:)` 与 `audit(spec)` 一致、
+  classify 归 warnings / morandi 0 / qualityRow 7 键（低对比样例为自构造主题，内置 10 套全 0）；F `audit(themeEntry:)` 与 `audit(spec)` 一致、
   坏字典返 nil、exportPayload theme 带 contrast 而 style 不带；G 模板三套低对比为 0、auditAll 按
-  id 升序）。`linux_pure_logic_tests.sh` 1276 checks 全过。
+  id 升序）。`linux_pure_logic_tests.sh` 1276 checks 全过（T1 治理后 1414 checks 全过）。
 - **CLI harness**：`scripts/linux_cli_harness_tests.sh` D1 断言每行 `quality`，E8b 新增 export
   contrast / report --id / report --file / report 多条目退 6 / report --stdin 低对比 / validate
   contrast 数组等 11 条用例，E9 新增 report 非法组合退 2 等 3 条。87 checks 全过。

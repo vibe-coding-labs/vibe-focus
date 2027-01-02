@@ -28,7 +28,7 @@
 - [2027-01-02 三通道一致性回归与收尾文档（T5）](design/2027-01-02-bubble-three-channel-consistency.md)
   — 自动化断言把 `AgentApiEndpoint.all`（23）/ `MCPProtocol.tools`（23）/ CLI 可达集（23）三张表
   做双向集合比较；10 套内置主题、6 套内置样式、三套主题模板与两套样式模板的全量对比度审计回归
-  （含 buttonLabel 口径实测：cream/sakura 4、midnight 3、terminal/mono 2、其余 0，合计 15）；
+  （含 buttonLabel 口径实测：10 套内置主题 `lowCount` 合计 0，T1 低对比治理后；治理前 15）；
   `--consistency` 独立入口 + harness F 段 + 纯逻辑 + Runner 四层测试与口径说明。
 
 - [2027-01-02 气泡主题设计准则与内置资产全量审计（T6）](design/2027-01-02-bubble-theme-design-guidelines.md)

@@ -515,10 +515,11 @@ extension RunnerHarness {
                   && eMorObj["exitCode"] as? Int == 0)
             let (eCreamCode, eCreamObj) = runCapture(AgentCLICommand.bubbleThemeExport(id: "cream", file: nil, stdin: false))
             let eCreamContrast = eCreamObj["contrast"] as? [String: Any]
-            check("t2: theme export --id cream → contrast.lowCount>0 + warnings 含「对比度偏低：」且退 0 不阻止",
+            check("t2: theme export --id cream → contrast.lowCount==0 / warnings 空且退 0",
                   eCreamCode == AgentCLIExitCode.ok && eCreamObj["ok"] as? Bool == true
-                  && (eCreamContrast?["lowCount"] as? Int ?? 0) > 0
-                  && (eCreamObj["warnings"] as? [String])?.contains { $0.hasPrefix("对比度偏低：") } == true
+                  && eCreamContrast?["id"] as? String == "cream"
+                  && (eCreamContrast?["lowCount"] as? Int) == 0
+                  && (eCreamObj["warnings"] as? [String])?.isEmpty == true
                   && (eCreamObj["errors"] as? [String])?.isEmpty == true
                   && eCreamObj["exitCode"] as? Int == 0)
             let (se2Code, se2Obj) = runCapture(AgentCLICommand.bubbleStyleExport(id: "compact", file: nil, stdin: false))
@@ -532,10 +533,11 @@ extension RunnerHarness {
                   && (rpMorObj["warnings"] as? [String])?.isEmpty == true
                   && (rpMorObj["errors"] as? [String])?.isEmpty == true)
             let (rpCreamCode, rpCreamObj) = runCapture(AgentCLICommand.bubbleThemeReport(id: "cream", file: nil, stdin: false))
-            check("t2: theme report --id cream → report=true / lowCount>0 / warnings 含「对比度偏低」且退 0",
+            check("t2: theme report --id cream → report=true / lowCount==0 / warnings 空且退 0",
                   rpCreamCode == AgentCLIExitCode.ok && rpCreamObj["report"] as? Bool == true
-                  && ((rpCreamObj["contrast"] as? [String: Any])?["lowCount"] as? Int ?? 0) > 0
-                  && (rpCreamObj["warnings"] as? [String])?.contains { $0.contains("对比度偏低") } == true
+                  && (rpCreamObj["contrast"] as? [String: Any])?["id"] as? String == "cream"
+                  && (rpCreamObj["contrast"] as? [String: Any])?["lowCount"] as? Int == 0
+                  && (rpCreamObj["warnings"] as? [String])?.isEmpty == true
                   && (rpCreamObj["errors"] as? [String])?.isEmpty == true)
             let reportFile = isoHome + "/report-entry.json"
             writeFile(reportFile, ##"{"id":"r-report","parent":"morandi"}"##)
@@ -784,7 +786,7 @@ extension RunnerHarness {
 
             // D. 全量对比度审计：10 套内置主题 + 模板三套 + 样式 6 套
             let expectedLow: [String: Int] = [
-                "cream": 4, "sakura": 4, "midnight": 3, "terminal": 2, "mono": 2,
+                "cream": 0, "sakura": 0, "midnight": 0, "terminal": 0, "mono": 0,
                 "paper": 0, "contrast": 0, "sunwarm": 0, "forest": 0, "morandi": 0
             ]
             let builtins = InputBubbleThemeCatalog.builtins
@@ -831,7 +833,7 @@ extension RunnerHarness {
                 if a["grade"] as? String != expectedGrade.rawValue
                     || a["gradeLabel"] as? String != expectedGrade.label { gradeOK = false }
             }
-            check("t5: 10 套内置主题 lowCount 实测（含 buttonLabel）：cream/sakura 4、midnight 3、terminal/mono 2、其余 5 套 0",
+            check("t5: 10 套内置主题 lowCount 实测（含 buttonLabel）：10 套全 0",
                   lowOK)
             check("t5: 10 套内置主题亮/暗槽 text 对比度 >= 4.5、minCoreRatio == 五件套面最小值（±0.02）",
                   textOK && coreOK)
@@ -911,16 +913,16 @@ extension RunnerHarness {
                 let creamRow = (vCream["contrast"] as? [[String: Any]])?.first
                 let specLow = InputBubbleThemeCatalog.builtins.first { $0.id == "cream" }
                     .flatMap { Contrast.audit($0)["lowCount"] as? Int } ?? -1
-                check("t5: validate 单条 cream record 的 contrast.lowCount == audit(spec).lowCount（4）且 warnings 同数",
+                check("t5: validate 单条 cream record 的 contrast.lowCount == audit(spec).lowCount（0）且 warnings 同数",
                       (vCream["ok"] as? Bool) == true
                       && creamRow?["id"] as? String == "cream"
-                      && (creamRow?["lowCount"] as? Int) == specLow && specLow == 4
+                      && (creamRow?["lowCount"] as? Int) == specLow && specLow == 0
                       && (vCream["contrastWarnings"] as? [String])?.count == specLow)
                 let expTheme = AgentBubbleApi.export(kind: .theme, id: "cream", recordData: nil, report: true, home: home)
                 let expStyle = AgentBubbleApi.export(kind: .style, id: "compact", recordData: nil, report: true, home: home)
-                check("t5: export theme cream 带 contrast 段（lowCount 4）；export style compact 不含 contrast 段",
+                check("t5: export theme cream 带 contrast 段（lowCount 0）；export style compact 不含 contrast 段",
                       (expTheme["ok"] as? Bool) == true
-                      && ((expTheme["contrast"] as? [String: Any])?["lowCount"] as? Int) == 4
+                      && ((expTheme["contrast"] as? [String: Any])?["lowCount"] as? Int) == 0
                       && expStyle["contrast"] == nil)
             }
         }
@@ -934,16 +936,16 @@ extension RunnerHarness {
             let themeIDs = ["cream", "sakura", "midnight", "terminal", "paper", "mono",
                             "contrast", "sunwarm", "forest", "morandi"]
             let expectedLow: [String: Int] = [
-                "cream": 4, "sakura": 4, "midnight": 3, "terminal": 2, "mono": 2,
+                "cream": 0, "sakura": 0, "midnight": 0, "terminal": 0, "mono": 0,
                 "paper": 0, "contrast": 0, "sunwarm": 0, "forest": 0, "morandi": 0
             ]
             let expectedMinCore: [String: Double] = [
-                "cream": 2.04, "sakura": 2.43, "midnight": 2.76, "terminal": 3.11, "paper": 4.10,
-                "mono": 2.73, "contrast": 8.77, "sunwarm": 4.51, "forest": 4.78, "morandi": 4.59
+                "cream": 3.08, "sakura": 3.06, "midnight": 3.08, "terminal": 3.11, "paper": 4.10,
+                "mono": 3.07, "contrast": 8.77, "sunwarm": 4.51, "forest": 4.78, "morandi": 4.59
             ]
             let expectedMinRatio: [String: Double] = [
-                "cream": 1.79, "sakura": 1.67, "midnight": 1.87, "terminal": 1.34, "paper": 4.10,
-                "mono": 1.87, "contrast": 8.77, "sunwarm": 4.51, "forest": 4.78, "morandi": 4.59
+                "cream": 3.08, "sakura": 3.06, "midnight": 3.08, "terminal": 3.11, "paper": 4.10,
+                "mono": 3.07, "contrast": 8.77, "sunwarm": 4.51, "forest": 4.78, "morandi": 4.59
             ]
             let expectedMinText: [String: Double] = [
                 "cream": 10.48, "sakura": 10.87, "midnight": 13.49, "terminal": 14.45,
@@ -951,8 +953,8 @@ extension RunnerHarness {
                 "forest": 12.70, "morandi": 10.10
             ]
             let expectedGrade: [String: String] = [
-                "cream": "偏低", "sakura": "偏低", "midnight": "偏低", "terminal": "AA大字",
-                "paper": "AA大字", "mono": "偏低", "contrast": "AAA", "sunwarm": "AA",
+                "cream": "AA大字", "sakura": "AA大字", "midnight": "AA大字", "terminal": "AA大字",
+                "paper": "AA大字", "mono": "AA大字", "contrast": "AAA", "sunwarm": "AA",
                 "forest": "AA", "morandi": "AA"
             ]
             let expectedStyle: [String: String] = [
@@ -996,7 +998,7 @@ extension RunnerHarness {
                           - Contrast.relativeLuminance(s.background.dark)) > 0.1
                   } && themes.allSatisfy { $0.backgroundAlpha >= 0.9 && $0.backgroundAlpha <= 1.0 })
 
-            // G2/G3：对比度实测表 + 低对比口径（合计 15）
+            // G2/G3：对比度实测表 + 低对比口径（T1 治理后合计 0）
             var textOK = true
             var minBad: [String] = []
             var lowBad: [String] = []
@@ -1038,16 +1040,15 @@ extension RunnerHarness {
             })
             check("t6: G2 10 套 text 亮暗 >= 4.5、minTextRatio/minCoreRatio/minRatio 实测表吻合（偏差=\(minBad)）",
                   textOK && minBad.isEmpty)
-            check("t6: G3 lowCount 实测表 + 五件套面齐全 + lowPairs<3 且条数一致 + 低项只含 dim/draftBadge/buttonLabel",
-                  lowBad.isEmpty && pairsOK && totalLow == 15
-                  && lowNames == Set(["dim", "draftBadge", "buttonLabel"]))
-            check("t6: G3 overall grade 实测：偏低 4 / AA大字 2 / AA 3 / AAA 1（偏差=\(gradeBad)）",
+            check("t6: G3 lowCount 实测表 + 五件套面齐全 + lowPairs<3 且条数一致 + 低项为空集",
+                  lowBad.isEmpty && pairsOK && totalLow == 0
+                  && lowNames.isEmpty)
+            check("t6: G3 overall grade 实测：偏低 0 / AA大字 6 / AA 3 / AAA 1（偏差=\(gradeBad)）",
                   gradeBad.isEmpty && themes.count == 10)
             let paperWarn = Contrast.lowContrastWarnings(for: Contrast.audit(themes.first { $0.id == "paper" }!))
             let creamWarn = Contrast.lowContrastWarnings(for: Contrast.audit(themes.first { $0.id == "cream" }!))
-            check("t6: G3 warnings：paper 空、cream 4 条且前缀「对比度偏低：」",
-                  paperWarn.isEmpty && creamWarn.count == 4
-                  && creamWarn.allSatisfy { $0.hasPrefix("对比度偏低：") })
+            check("t6: G3 warnings：paper 与 cream 均空",
+                  paperWarn.isEmpty && creamWarn.isEmpty)
 
             // G4/G5/G6：按钮形并集、字体家族与角色解析、标题刻度
             let styleBad = themes.filter { expectedStyle[$0.id] != $0.buttonStyle.rawValue }.map(\.id)

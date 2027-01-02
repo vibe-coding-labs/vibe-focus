@@ -640,16 +640,18 @@ extension RunnerHarness {
             defer { InputBubbleThemeCatalog.injectedFontFamilies = savedFamilies }
             let creamSpec = InputBubbleThemeCatalog.builtinsByID["cream"]!
             // 1) cream 新字段默认值 = 旧硬编码渲染值（颜色/描边/透明度/几何逐项）
-            check("themeToken: cream buttonText 纯白两槽 → buttonTextColor 亮暗均纯白",
-                  creamSpec.buttonText.light == ThemeHexColor(red: 255, green: 255, blue: 255)
-                  && creamSpec.buttonText.dark == ThemeHexColor(red: 255, green: 255, blue: 255))
+            check("themeToken: cream buttonText 深暖墨色 #211C18 两槽 → buttonTextColor 亮暗均 #211C18",
+                  creamSpec.buttonText.light == ThemeHexColor(red: 0x21, green: 0x1C, blue: 0x18)
+                  && creamSpec.buttonText.dark == ThemeHexColor(red: 0x21, green: 0x1C, blue: 0x18))
             var btr: CGFloat = 0, btg: CGFloat = 0, btb: CGFloat = 0, bta: CGFloat = 0
             creamSpec.buttonTextColor(dark: false).getRed(&btr, green: &btg, blue: &btb, alpha: &bta)
             var btdr: CGFloat = 0, btdg: CGFloat = 0, btdb: CGFloat = 0, btda: CGFloat = 0
             creamSpec.buttonTextColor(dark: true).getRed(&btdr, green: &btdg, blue: &btdb, alpha: &btda)
-            check("themeToken: cream buttonTextColor AppKit 取值纯白",
-                  abs(btr - 1) < 0.01 && abs(btg - 1) < 0.01 && abs(btb - 1) < 0.01
-                  && abs(btdr - 1) < 0.01 && abs(btdg - 1) < 0.01 && abs(btdb - 1) < 0.01)
+            check("themeToken: cream buttonTextColor AppKit 取值 #211C18",
+                  abs(btr - 0x21 / 255.0) < 0.01 && abs(btg - 0x1C / 255.0) < 0.01
+                  && abs(btb - 0x18 / 255.0) < 0.01 && abs(bta - 1) < 0.01
+                  && abs(btdr - 0x21 / 255.0) < 0.01 && abs(btdg - 0x1C / 255.0) < 0.01
+                  && abs(btdb - 0x18 / 255.0) < 0.01 && abs(btda - 1) < 0.01)
             check("themeToken: cream 描边宽度/圆角/关闭钮/握把默认值",
                   creamSpec.outlineStrokeWidth == 1.2 && creamSpec.buttonCornerRadius == 7
                   && creamSpec.squareCornerRadius == 2 && creamSpec.closeStrokeWidth == 1.4
@@ -678,8 +680,7 @@ extension RunnerHarness {
             let legacyThemeIDs: Set<String> = ["cream", "sakura", "midnight", "terminal", "paper", "mono"]
             check("themeToken: 6 套旧内置主题新字段默认一致（观感零漂移契约）",
                   InputBubbleThemeCatalog.builtins.filter { legacyThemeIDs.contains($0.id) }.allSatisfy {
-                      $0.buttonText == creamSpec.buttonText
-                      && $0.outlineStrokeWidth == 1.2 && $0.buttonCornerRadius == 7
+                      $0.outlineStrokeWidth == 1.2 && $0.buttonCornerRadius == 7
                       && $0.squareCornerRadius == 2 && $0.closeStrokeWidth == 1.4
                       && $0.closeAlpha == 0.9 && $0.closeInset == 4.5
                       && $0.gripStrokeWidth == 1.2 && $0.gripAlpha == 0.8
@@ -690,6 +691,20 @@ extension RunnerHarness {
                       && $0.codeFontFamily == "Menlo"
                       && $0.headingFontSizes == [1: 20, 2: 17, 3: 15, 4: 14, 5: 13, 6: 12]
                       && $0.headingBoldMinLevel == 5 && $0.headingAccentMaxLevel == 3
+                  })
+            // T1 低对比治理：旧 5 套 buttonText 显式成对（paper 保持默认纯白两槽）
+            let legacyButtonText: [String: [ThemeHexColor]] = [
+                "cream": [ThemeHexColor(red: 0x21, green: 0x1C, blue: 0x18), ThemeHexColor(red: 0x21, green: 0x1C, blue: 0x18)],
+                "sakura": [ThemeHexColor(red: 0x2A, green: 0x1D, blue: 0x20), ThemeHexColor(red: 0x2A, green: 0x1D, blue: 0x20)],
+                "midnight": [ThemeHexColor(red: 0xFF, green: 0xFF, blue: 0xFF), ThemeHexColor(red: 0x0E, green: 0x14, blue: 0x1B)],
+                "terminal": [ThemeHexColor(red: 0x10, green: 0x14, blue: 0x10), ThemeHexColor(red: 0x05, green: 0x08, blue: 0x05)],
+                "paper": [ThemeHexColor(red: 255, green: 255, blue: 255), ThemeHexColor(red: 255, green: 255, blue: 255)],
+                "mono": [ThemeHexColor(red: 0xFF, green: 0xFF, blue: 0xFF), ThemeHexColor(red: 0x1F, green: 0x21, blue: 0x24)],
+            ]
+            check("themeToken: 旧 6 套 buttonText 逐套表（cream/sakura 双槽深墨、midnight/terminal/mono 亮槽白字暗槽深底、paper 默认纯白）",
+                  legacyThemeIDs.allSatisfy { id in
+                      guard let t = InputBubbleThemeCatalog.builtinsByID[id], let exp = legacyButtonText[id] else { return false }
+                      return t.buttonText.light == exp[0] && t.buttonText.dark == exp[1]
                   })
             check("themeCatalog: 新增 4 套（contrast/sunwarm/forest/morandi）亮暗双槽齐全且覆盖 4 种按钮形",
                   ["contrast", "sunwarm", "forest", "morandi"].allSatisfy { id in

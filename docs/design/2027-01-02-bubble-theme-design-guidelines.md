@@ -28,10 +28,13 @@ T1 把内置主题扩到 10 套、内置样式扩到 6 套，T2 建立了 WCAG �
 
 - **G1 的例外是刻意的**：`terminal` 的 `background.light/dark` 都是近黑底（`#101410/#050805`，hex 仍不同，
   只是同属低亮度区间），整套主题是「黑夜终端」单槽语义；亮暗背景相对亮度差 > 0.1 的断言对 terminal 豁免。
-- **G2 之外的低对比是已知缺口**：`cream/sakura/midnight/terminal/mono` 5 套旧主题的
-  `dim`/`draftBadge`/`buttonLabel` 在亮槽或暗槽低于 3.0，T5 已记录为待优化项（合计 15 条
-  `lowPairs`；`mono` 的 `draftBadge` 亮槽 3.00 恰好等于阈值 `< 3.0` 不计入），不在本轮改色
-  （避免旧主题观感漂移）。
+- **G2 之外的低对比已治理（T1）**：`cream/sakura/midnight/terminal/mono` 5 套旧主题原先
+  `dim` 亮槽 2.04~2.76、`draftBadge` 亮槽 2.81~2.99、`buttonLabel` 亮暗槽 1.34~2.65 低于
+  3.0（合计 15 条 `lowPairs`）。T1 只微调这 3 类色值（`background/text/accent/accentPeach/hint`
+  不动，旧主题主色/背景观感零漂移），收紧 `dim.light` 到 3.06~3.09、`draftBadge.light` 到
+  3.08~3.10，并给旧 5 套显式成对 `buttonText`（cream/sakura 双槽深墨、midnight/terminal/mono
+  亮槽白字暗槽深底），10 套内置主题 `lowCount` 合计归 0（见
+  [`2027-01-02-bubble-theme-iteration.md`](2027-01-02-bubble-theme-iteration.md)）。
 - **G3 的口径**：`minRatio` 含 `buttonLabel`（五件套 + 按钮文案），`minCoreRatio` 仅五件套，
   `minTextRatio` 仅正文；T2 文档曾写 buttonLabel 不进 lowPairs，实现以 T5 为准已计入。
 
@@ -65,12 +68,12 @@ T1 把内置主题扩到 10 套、内置样式扩到 6 套，T2 建立了 WCAG �
 
 | id | text 亮/暗 | dim 亮/暗 | hint 亮/暗 | accent 亮/暗 | draftBadge 亮/暗 | buttonLabel 亮/暗 | minCore | minRatio | lowCount |
 |---|---|---|---|---|---|---|---|---|---|
-| cream | 10.48 / 14.03 | 2.04 / 4.11 | 3.65 / 5.64 | 3.46 / 6.94 | 2.90 / 8.63 | 2.19 / 1.79 | 2.04 | 1.79 | 4 |
-| sakura | 10.87 / 13.25 | 2.43 / 3.62 | 3.83 / 5.13 | 4.02 / 7.51 | 2.81 / 9.40 | 2.65 / 1.67 | 2.43 | 1.67 | 4 |
-| midnight | 13.49 / 15.01 | 2.76 / 3.89 | 4.35 / 5.94 | 3.63 / 9.92 | 2.99 / 11.40 | 3.96 / 1.87 | 2.76 | 1.87 | 3 |
-| terminal | 14.45 / 16.19 | 3.11 / 4.75 | 3.89 / 5.86 | 7.62 / 15.03 | 8.55 / 17.59 | 2.44 / 1.34 | 3.11 | 1.34 | 2 |
+| cream | 10.48 / 14.03 | 3.08 / 4.11 | 3.65 / 5.64 | 3.46 / 6.94 | 3.08 / 8.63 | 4.33 / 6.94 | 3.08 | 3.08 | 0 |
+| sakura | 10.87 / 13.25 | 3.06 / 3.62 | 3.83 / 5.13 | 4.02 / 7.51 | 3.10 / 9.40 | 3.62 / 7.51 | 3.06 | 3.06 | 0 |
+| midnight | 13.49 / 15.01 | 3.09 / 3.89 | 4.35 / 5.94 | 3.63 / 9.92 | 3.08 / 11.40 | 3.96 / 9.92 | 3.08 | 3.08 | 0 |
+| terminal | 14.45 / 16.19 | 3.11 / 4.75 | 3.89 / 5.86 | 7.62 / 15.03 | 8.55 / 17.59 | 7.62 / 15.03 | 3.11 | 3.11 | 0 |
 | paper | 17.46 / 16.57 | 4.10 / 5.60 | 5.10 / 6.59 | 18.06 / 18.10 | 8.08 / 13.71 | 18.06 / 18.10 | 4.10 | 4.10 | 0 |
-| mono | 12.17 / 13.00 | 2.73 / 4.64 | 3.42 / 6.11 | 6.78 / 8.62 | 3.00 / 7.31 | 7.60 / 1.87 | 2.73 | 1.87 | 2 |
+| mono | 12.17 / 13.00 | 3.07 / 4.64 | 3.42 / 6.11 | 6.78 / 8.62 | 3.09 / 7.31 | 7.60 / 8.62 | 3.07 | 3.07 | 0 |
 | contrast | 21.00 / 21.00 | 16.48 / 14.88 | 14.35 / 13.48 | 8.95 / 14.88 | 8.77 / 14.88 | 8.95 / 14.88 | 8.77 | 8.77 | 0 |
 | sunwarm | 12.36 / 14.79 | 6.27 / 8.20 | 5.37 / 9.41 | 4.51 / 10.67 | 5.68 / 10.67 | 5.02 / 8.29 | 4.51 | 4.51 | 0 |
 | forest | 12.70 / 15.13 | 6.02 / 8.14 | 6.17 / 9.56 | 4.78 / 9.39 | 5.95 / 10.61 | 5.35 / 9.39 | 4.78 | 4.78 | 0 |
@@ -78,9 +81,14 @@ T1 把内置主题扩到 10 套、内置样式扩到 6 套，T2 建立了 WCAG �
 
 - **G2 全部通过**：10 套 `text` 亮暗双槽最低 10.10（morandi 亮），远高于 4.5；`minTextRatio`
   最低 10.10。
-- **低对比合计 15 条**（cream 4 + sakura 4 + midnight 3 + terminal 2 + mono 2），全部来自旧
-  5 套的 `dim`/`draftBadge`/`buttonLabel`；4 套新主题 + paper + contrast 为 0。
-- 按钮文案亮/暗低对比是旧 5 套（cream/sakura/midnight/terminal/mono）的共性：`buttonText` 两槽纯白撞上浅色 accent（如 cream 亮槽 2.19、terminal 暗槽 1.34）。这是 T1 为「旧 6 套零漂移」刻意保留的（paper 的 outline 规则改用 accent/background，18.06 不低），新 4 套（sunwarm 暗底用 `#1C1710`、contrast 反色、forest 暗底 `#0F1A12`、morandi 暗底 `#211F1E`）已修正。
+- **低对比合计 0 条（T1 治理后）**：10 套 `lowCount` 全 0，`grade` 分布为偏低 0 / AA大字 6
+  （cream/sakura/midnight/terminal/paper/mono）/ AA 3（sunwarm/forest/morandi）/ AAA 1（contrast）。
+  治理前旧 5 套的 15 条（cream 4 + sakura 4 + midnight 3 + terminal 2 + mono 2）已通过
+  `dim.light` / `draftBadge.light` 微调和 `buttonText` 成对配置消除（`background/text/accent` 不改）。
+- 按钮文案：旧 5 套原先 `buttonText` 两槽纯白撞上浅色 accent（cream 亮槽 2.19、terminal 暗槽
+  1.34），T1 给 cream/sakura 配双槽深墨 `#211C18` / `#2A1D20`，给 midnight/terminal/mono 配
+  `dark 深底 + light 白字`（`#0E141B/#FFFFFF`、`#050805/#101410`、`#1F2124/#FFFFFF`）；paper
+  outline 规则沿用 accent/background（18.06 不低），paper 保持默认纯白两槽。
 
 ## 4. 内置样式全量审计（6 套）
 
@@ -123,9 +131,9 @@ T1 把内置主题扩到 10 套、内置样式扩到 6 套，T2 建立了 WCAG �
 
 ## 5. 待优化项（不阻塞本轮）
 
-1. **旧 5 套低对比 15 条**：`cream/sakura/midnight/terminal/mono` 的 `dim` 亮槽（2.04~2.76）、
-   `draftBadge` 亮槽（2.81~2.99）、`buttonLabel` 亮暗槽（1.34~2.65）。若后续允许旧主题观感微调，
-   优先把 `dim` 亮槽提到 3.0 以上、`buttonText` 改成与 accent 成对（亮槽深色字 / 暗槽深底字）。
+1. ~~**旧 5 套低对比 15 条**~~（**T1 已完成**）：`dim.light` 提到 3.06~3.09、`draftBadge.light`
+   提到 3.08~3.10、`buttonText` 与 accent 成对；10 套 `lowCount` 合计 0，前后实测对比见
+   [`2027-01-02-bubble-theme-iteration.md`](2027-01-02-bubble-theme-iteration.md)。
 2. **`compact`/`relaxed` 面板几何未分化**：T1 文档记录 compact 面板 420/1.1/260、relaxed
    560/1.25/360，实测二者仍为 460/1.15/300（wide/dense 已是完整版式）。若要让 6 套真正各自
    成体系，后续可补这两套的面板/行高字段（会改旧样式观感，需单独立项）。
@@ -139,5 +147,5 @@ T1 把内置主题扩到 10 套、内置样式扩到 6 套，T2 建立了 WCAG �
 - Runner：`Tests/Runner/RunnerBubbleAuthoringTests.swift` 的 `runBubbleAuthoringTests` 末尾追加
   `// MARK: T6` 审计块（22 条断言，仅加块不新增函数，登记面不变）。
 - 文档：本文件 + `docs/README.md` design/ 索引行。
-- 实跑：`bash scripts/linux_pure_logic_tests.sh` → `LinuxPureLogic: 1402 checks, 1402 passed, 0 failed`
-  （t6 新增 47 条断言，1355 → 1402）；五件套门禁全绿。
+- 实跑：`bash scripts/linux_pure_logic_tests.sh` → `LinuxPureLogic: 1414 checks, 1414 passed, 0 failed`
+  （t6 新增 47 条断言，1355 → 1402；T1 治理后 1414）；五件套门禁全绿。

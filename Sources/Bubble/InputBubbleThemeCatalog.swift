@@ -105,15 +105,16 @@ enum InputBubbleThemeCatalog {
             accent: pair(dark: 0xFF8266, light: 0xE64A33),
             accentPeach: pair(dark: 0xFFB07A, light: 0xF49A4A),
             text: pair(dark: 0xF1E9DE, light: 0x40362B),
-            dim: pair(dark: 0x8A7B68, light: 0xB9A98E),
+            dim: pair(dark: 0x8A7B68, light: 0x968872),
             hint: pair(dark: 0xA29380, light: 0x8A7B68),
             codeBackground: pair(dark: 0x342B23, light: 0xEFE7D8),
-            draftBadge: pair(dark: 0xE8B04A, light: 0xC77E17),
+            draftBadge: pair(dark: 0xE8B04A, light: 0xC17A16),
             rowFill: translucentRowFill,
             rowBorder: whiteRowBorderDark,
             cornerRadius: 14,
             buttonStyle: .gradientPill,
-            font: .system()
+            font: .system(),
+            buttonText: pair(dark: 0x211C18, light: 0x211C18)
         ),
         // 樱花淡粉
         InputBubbleThemeSpec(
@@ -125,15 +126,16 @@ enum InputBubbleThemeCatalog {
             accent: pair(dark: 0xFF8FA6, light: 0xD9366B),
             accentPeach: pair(dark: 0xFFB7A6, light: 0xF07A93),
             text: pair(dark: 0xF6E4E6, light: 0x4A2E35),
-            dim: pair(dark: 0x8C7076, light: 0xB8949A),
+            dim: pair(dark: 0x8C7076, light: 0xA38387),
             hint: pair(dark: 0xA8898F, light: 0x9A6F77),
             codeBackground: pair(dark: 0x3A282C, light: 0xF7E4E6),
-            draftBadge: pair(dark: 0xE8C06A, light: 0xC7832B),
+            draftBadge: pair(dark: 0xE8C06A, light: 0xBD7C29),
             rowFill: ThemeColorPair(light: hex(0xFFFFFF).withAlpha(0x8C), dark: hex(0xFFFFFF).withAlpha(0x0D)),
             rowBorder: pair(dark: 0x5A4147, light: 0xF0D7DB),
             cornerRadius: 16,
             buttonStyle: .gradientPill,
-            font: .system(weight: 400)
+            font: .system(weight: 400),
+            buttonText: pair(dark: 0x2A1D20, light: 0x2A1D20)
         ),
         // 深夜蓝调
         InputBubbleThemeSpec(
@@ -145,15 +147,16 @@ enum InputBubbleThemeCatalog {
             accent: pair(dark: 0x4FD1C5, light: 0x0E8F87),
             accentPeach: pair(dark: 0x63B3ED, light: 0x2F79C4),
             text: pair(dark: 0xE2E8F0, light: 0x1F2933),
-            dim: pair(dark: 0x64748B, light: 0x8896A6),
+            dim: pair(dark: 0x64748B, light: 0x818D9C),
             hint: pair(dark: 0x8194A8, light: 0x64748B),
             codeBackground: pair(dark: 0x1A2330, light: 0xE3EAF2),
-            draftBadge: pair(dark: 0xF6C453, light: 0xC77E17),
+            draftBadge: pair(dark: 0xF6C453, light: 0xC47C17),
             rowFill: ThemeColorPair(light: hex(0xFFFFFF).withAlpha(0x8C), dark: hex(0xFFFFFF).withAlpha(0x0D)),
             rowBorder: pair(dark: 0x243040, light: 0xD3DCE8),
             cornerRadius: 10,
             buttonStyle: .solidRounded,
-            font: ThemeFontSpec(family: nil, size: 13, weight: 450)
+            font: ThemeFontSpec(family: nil, size: 13, weight: 450),
+            buttonText: pair(dark: 0x0E141B, light: 0xFFFFFF)
         ),
         // 终端绿字（复古终端感）
         InputBubbleThemeSpec(
@@ -176,7 +179,8 @@ enum InputBubbleThemeCatalog {
             rowBorder: pair(dark: 0x1E3D22, light: 0x1E3D22),
             cornerRadius: 4,
             buttonStyle: .square,
-            font: ThemeFontSpec(family: "Menlo", size: 12.5, weight: 400)
+            font: ThemeFontSpec(family: "Menlo", size: 12.5, weight: 400),
+            buttonText: pair(dark: 0x050805, light: 0x101410)
         ),
         // 纸墨黑白
         InputBubbleThemeSpec(
@@ -211,15 +215,16 @@ enum InputBubbleThemeCatalog {
             accent: pair(dark: 0xB8BEC6, light: 0x4A5561),
             accentPeach: pair(dark: 0xD2D7DC, light: 0x6C7783),
             text: pair(dark: 0xE4E7EA, light: 0x2B2E32),
-            dim: pair(dark: 0x858A90, light: 0x8E949A),
+            dim: pair(dark: 0x858A90, light: 0x868B90),
             hint: pair(dark: 0x9AA0A6, light: 0x7D8389),
             codeBackground: pair(dark: 0x2A2D31, light: 0xE7E9EC),
-            draftBadge: pair(dark: 0xD9A64F, light: 0xB5832C),
+            draftBadge: pair(dark: 0xD9A64F, light: 0xB2812B),
             rowFill: ThemeColorPair(light: hex(0xFFFFFF).withAlpha(0x80), dark: hex(0xFFFFFF).withAlpha(0x0C)),
             rowBorder: pair(dark: 0x36393D, light: 0xDCDEE0),
             cornerRadius: 9,
             buttonStyle: .solidRounded,
-            font: .system(weight: 400)
+            font: .system(weight: 400),
+            buttonText: pair(dark: 0x1F2124, light: 0xFFFFFF)
         ),
         // 高对比无障碍：纯黑白极值 + 2px 描边 + 方角按钮，亮暗双槽 WCAG 全过
         InputBubbleThemeSpec(

@@ -6627,13 +6627,13 @@ func t11BubbleThemeStyleTests() {
               && cream.accentPeach.dark == ThemeHexColor(red: 0xFF, green: 0xB0, blue: 0x7A)
               && cream.text.light == ThemeHexColor(red: 0x40, green: 0x36, blue: 0x2B)
               && cream.text.dark == ThemeHexColor(red: 0xF1, green: 0xE9, blue: 0xDE)
-              && cream.dim.light == ThemeHexColor(red: 0xB9, green: 0xA9, blue: 0x8E)
+              && cream.dim.light == ThemeHexColor(red: 0x96, green: 0x88, blue: 0x72)
               && cream.dim.dark == ThemeHexColor(red: 0x8A, green: 0x7B, blue: 0x68)
               && cream.hint.light == ThemeHexColor(red: 0x8A, green: 0x7B, blue: 0x68)
               && cream.hint.dark == ThemeHexColor(red: 0xA2, green: 0x93, blue: 0x80)
               && cream.codeBackground.light == ThemeHexColor(red: 0xEF, green: 0xE7, blue: 0xD8)
               && cream.codeBackground.dark == ThemeHexColor(red: 0x34, green: 0x2B, blue: 0x23)
-              && cream.draftBadge.light == ThemeHexColor(red: 0xC7, green: 0x7E, blue: 0x17)
+              && cream.draftBadge.light == ThemeHexColor(red: 0xC1, green: 0x7A, blue: 0x16)
               && cream.draftBadge.dark == ThemeHexColor(red: 0xE8, green: 0xB0, blue: 0x4A)
               && cream.border.light == ThemeHexColor(red: 0xE8, green: 0xDD, blue: 0xCB)
               && cream.border.dark == ThemeHexColor(red: 255, green: 255, blue: 255, alpha: 30)
@@ -7243,9 +7243,9 @@ func t12BubbleTokenizationTests() {
 
     // A. cream 主题新字段默认值 = 旧硬编码渲染值
     do {
-        check("t12: cream buttonText 纯白两槽",
-              cream.buttonText.light == ThemeHexColor(red: 255, green: 255, blue: 255)
-              && cream.buttonText.dark == ThemeHexColor(red: 255, green: 255, blue: 255))
+        check("t12: cream buttonText 深暖墨色 #211C18 两槽",
+              cream.buttonText.light == ThemeHexColor(red: 0x21, green: 0x1C, blue: 0x18)
+              && cream.buttonText.dark == ThemeHexColor(red: 0x21, green: 0x1C, blue: 0x18))
         check("t12: cream 控件描边宽度/透明度默认值",
               cream.outlineStrokeWidth == 1.2 && cream.buttonCornerRadius == 7
               && cream.squareCornerRadius == 2 && cream.closeStrokeWidth == 1.4
@@ -7265,12 +7265,26 @@ func t12BubbleTokenizationTests() {
               && cream.roleFonts.isEmpty)
         // 旧 6 套内置主题继承同一组默认值
         let legacyThemeIDs: Set<String> = ["cream", "sakura", "midnight", "terminal", "paper", "mono"]
-        check("t12: 6 套旧内置主题默认新字段一致",
+        check("t12: 6 套旧内置主题默认新字段一致（buttonText 归 T1 治理逐套表）",
               InputBubbleThemeCatalog.builtins.filter { legacyThemeIDs.contains($0.id) }.allSatisfy {
-                  $0.buttonText == cream.buttonText && $0.outlineStrokeWidth == 1.2
+                  $0.outlineStrokeWidth == 1.2
                   && $0.gripOffsets == [2, 6, 10] && $0.panelBackgroundAlpha == 0.98
                   && $0.codeFontFamily == "Menlo" && $0.headingBoldMinLevel == 5
                   && $0.headingAccentMaxLevel == 3
+              })
+        // T1 低对比治理：旧 5 套 buttonText 显式成对（paper 保持默认纯白两槽）
+        let legacyButtonText: [String: [ThemeHexColor]] = [
+            "cream": [ThemeHexColor(red: 0x21, green: 0x1C, blue: 0x18), ThemeHexColor(red: 0x21, green: 0x1C, blue: 0x18)],
+            "sakura": [ThemeHexColor(red: 0x2A, green: 0x1D, blue: 0x20), ThemeHexColor(red: 0x2A, green: 0x1D, blue: 0x20)],
+            "midnight": [ThemeHexColor(red: 0xFF, green: 0xFF, blue: 0xFF), ThemeHexColor(red: 0x0E, green: 0x14, blue: 0x1B)],
+            "terminal": [ThemeHexColor(red: 0x10, green: 0x14, blue: 0x10), ThemeHexColor(red: 0x05, green: 0x08, blue: 0x05)],
+            "paper": [ThemeHexColor(red: 255, green: 255, blue: 255), ThemeHexColor(red: 255, green: 255, blue: 255)],
+            "mono": [ThemeHexColor(red: 0xFF, green: 0xFF, blue: 0xFF), ThemeHexColor(red: 0x1F, green: 0x21, blue: 0x24)],
+        ]
+        check("t12: 旧 6 套 buttonText 逐套表（cream/sakura 双槽深墨、midnight/terminal/mono 亮槽白字暗槽深底、paper 默认纯白）",
+              legacyThemeIDs.allSatisfy { id in
+                  guard let t = InputBubbleThemeCatalog.builtinsByID[id], let exp = legacyButtonText[id] else { return false }
+                  return t.buttonText.light == exp[0] && t.buttonText.dark == exp[1]
               })
         // T1 新增 4 套：亮暗双槽齐全、4 种按钮形各占其一、roleFonts/headingFontSizes/字体细节各异
         let newThemeIDs = ["contrast", "sunwarm", "forest", "morandi"]
@@ -9126,17 +9140,27 @@ func t2ThemeContrastTests() {
         check("t2c: 内置主题 id 集含 10 套", Set(ids).count == 10)
     }
     do {
-        // E. 低对比主题样例：cream 亮槽 dim/draftBadge < 3.0 → lowPairs 命中 + 结构化 warnings
+        // E. 低对比主题样例：T1 治理后内置 10 套全 0，用自构造低对比样例（id 沿用 cream 以复用文案断言）
         let cream = InputBubbleThemeCatalog.builtinsByID["cream"]!
-        let a = Contrast.audit(cream)
+        let lowSample = Contrast.audit(
+            id: "cream", name: "奶油暖底", parent: "cream",
+            background: cream.background, accent: cream.accent, accentPeach: cream.accentPeach,
+            text: cream.text,
+            dim: ThemeColorPair.both(ThemeHexColor(red: 0xB9, green: 0xA9, blue: 0x8E)),
+            hint: cream.hint,
+            draftBadge: ThemeColorPair.both(ThemeHexColor(red: 0xC7, green: 0x7E, blue: 0x17)),
+            buttonText: ThemeColorPair.both(ThemeHexColor(red: 255, green: 255, blue: 255)),
+            buttonStyle: .gradientPill)
+        let a = lowSample
         let lows = (a["lowPairs"] as? [[String: Any]]) ?? []
         let lowKeys = Set(lows.compactMap { item -> String? in
             guard let slot = item["slot"] as? String, let name = item["name"] as? String else { return nil }
             return "\(slot):\(name)"
         })
-        check("t2c: cream 亮槽 dim/draftBadge 低对比被列入 lowPairs",
-              lowKeys.contains("light:dim") && lowKeys.contains("light:draftBadge"))
-        check("t2c: cream lowCount == lowPairs.count 且 grade == 偏低",
+        check("t2c: 自构造低对比样例亮槽 dim/draftBadge 低对比被列入 lowPairs（内置 cream 实测 lowCount == 0）",
+              lowKeys.contains("light:dim") && lowKeys.contains("light:draftBadge")
+              && (Contrast.audit(cream)["lowCount"] as? Int) == 0)
+        check("t2c: 低对比样例 lowCount == lowPairs.count 且 grade == 偏低",
               (a["lowCount"] as? Int) == lows.count
               && a["grade"] as? String == "偏低"
               && (a["minCoreRatio"] as? Double ?? 99) < 3.0)
@@ -9149,9 +9173,10 @@ func t2ThemeContrastTests() {
         check("t2c: 低对比 warnings 经 classify 归 warnings 不归 errors（exitCode 不受阻）",
               split.errors.isEmpty && split.warnings.count == warns.count)
         let morandi = InputBubbleThemeCatalog.builtinsByID["morandi"]!
-        check("t2c: morandi 五件套面零低对比（lowCount == 0）",
+        check("t2c: morandi 十套内置零低对比（lowCount == 0 且 warnings 空）",
               (Contrast.audit(morandi)["lowCount"] as? Int) == 0
-              && Contrast.lowContrastWarnings(for: Contrast.audit(morandi)).isEmpty)
+              && Contrast.lowContrastWarnings(for: Contrast.audit(morandi)).isEmpty
+              && Contrast.auditAll(InputBubbleThemeCatalog.builtins).reduce(0) { $0 + (($1["lowCount"] as? Int) ?? 0) } == 0)
         let q = Contrast.qualityRow(for: cream)
         check("t2c: qualityRow 含 id/minTextRatio/minCoreRatio/minRatio/grade/gradeLabel/lowCount",
               q["id"] as? String == "cream" && q["minTextRatio"] is Double
@@ -9571,7 +9596,7 @@ func t5TriChannelAuditTests() {
     do {
         // A. 全部内置 10 套主题：audit 结构 + 低对比实测（lowCount 含 buttonLabel 口径）
         let expectedLow: [String: Int] = [
-            "cream": 4, "sakura": 4, "midnight": 3, "terminal": 2, "mono": 2,
+            "cream": 0, "sakura": 0, "midnight": 0, "terminal": 0, "mono": 0,
             "paper": 0, "contrast": 0, "sunwarm": 0, "forest": 0, "morandi": 0
         ]
         let builtins = InputBubbleThemeCatalog.builtins
@@ -9647,7 +9672,7 @@ func t5TriChannelAuditTests() {
             } else { classifyOK = false }
             if summary.values.reduce(0, +) != 12 { summaryOK = false }
         }
-        check("t5: 10 套内置主题 lowCount 实测（含 buttonLabel）：cream 4 / sakura 4 / midnight 3 / terminal 2 / mono 2 / 其余 5 套 0，实际偏差=\(mismatches)", lowOK)
+        check("t5: 10 套内置主题 lowCount 实测（含 buttonLabel）：10 套全 0，实际偏差=\(mismatches)", lowOK)
         check("t5: 10 套 audit 结构齐全（light/dark pairs 五件套 + buttonLabel + summary 四档）", structureOK)
         check("t5: 10 套亮/暗槽 text 对比度 >= 4.5（minTextRatio >= 4.5）", textOK)
         check("t5: minCoreRatio == 五件套面亮/暗槽最小对比度（±0.02，不含 buttonLabel）", minCoreExactOK)
@@ -9774,13 +9799,13 @@ func t5TriChannelAuditTests() {
                   && cRow?["id"] as? String == "cream"
                   && (cRow?["lowCount"] as? Int) == specLow
                   && (vCream["contrastWarnings"] as? [String])?.count == specLow
-                  && specLow == 4)
+                  && specLow == 0)
             // export theme 带 contrast 段（与 audit 一致）；export style 不带
             let expT = Api.export(kind: .theme, id: "cream", recordData: nil, report: true, home: home)
             let expContrast = expT["contrast"] as? [String: Any]
-            check("t5: export theme cream 带 contrast 段且 lowCount == 4、report=true",
+            check("t5: export theme cream 带 contrast 段且 lowCount == 0、report=true",
                   (expT["ok"] as? Bool) == true
-                  && (expContrast?["lowCount"] as? Int) == 4
+                  && (expContrast?["lowCount"] as? Int) == 0
                   && (expT["report"] as? Bool) == true)
             let expS = Api.export(kind: .style, id: "compact", recordData: nil, report: true, home: home)
             check("t5: export style compact 不含 contrast 段", expS["contrast"] == nil)
@@ -9791,8 +9816,8 @@ func t5TriChannelAuditTests() {
         let sorted = Contrast.auditAll(Array(InputBubbleThemeCatalog.builtinsByID.values))
         let ids = sorted.compactMap { $0["id"] as? String }
         let totalLow = sorted.reduce(0) { $0 + (($1["lowCount"] as? Int) ?? 0) }
-        check("t5: auditAll 按 id 升序 10 套且 lowCount 合计 == 15",
-              sorted.count == 10 && ids == ids.sorted() && totalLow == 15)
+        check("t5: auditAll 按 id 升序 10 套且 lowCount 合计 == 0",
+              sorted.count == 10 && ids == ids.sorted() && totalLow == 0)
     }
 }
 
@@ -9812,7 +9837,7 @@ func t6DesignAuditTests() {
     let themeIDs = ["cream", "sakura", "midnight", "terminal", "paper", "mono",
                     "contrast", "sunwarm", "forest", "morandi"]
     let expectedLow: [String: Int] = [
-        "cream": 4, "sakura": 4, "midnight": 3, "terminal": 2, "mono": 2,
+        "cream": 0, "sakura": 0, "midnight": 0, "terminal": 0, "mono": 0,
         "paper": 0, "contrast": 0, "sunwarm": 0, "forest": 0, "morandi": 0
     ]
     let expectedStyleIDs = ["standard", "compact", "relaxed", "minimal", "wide", "dense"]
@@ -9879,34 +9904,34 @@ func t6DesignAuditTests() {
     do {
         // C. §3.2 对比度实测表：五件套面 10 套 × 亮暗 × 5 = 100 个 ratio 与 buttonLabel 20 个 ratio
         let core: [String: [String: [Double]]] = [
-            "cream": ["text": [10.48, 14.03], "dim": [2.04, 4.11], "hint": [3.65, 5.64], "accent": [3.46, 6.94], "draftBadge": [2.90, 8.63]],
-            "sakura": ["text": [10.87, 13.25], "dim": [2.43, 3.62], "hint": [3.83, 5.13], "accent": [4.02, 7.51], "draftBadge": [2.81, 9.40]],
-            "midnight": ["text": [13.49, 15.01], "dim": [2.76, 3.89], "hint": [4.35, 5.94], "accent": [3.63, 9.92], "draftBadge": [2.99, 11.40]],
+            "cream": ["text": [10.48, 14.03], "dim": [3.08, 4.11], "hint": [3.65, 5.64], "accent": [3.46, 6.94], "draftBadge": [3.08, 8.63]],
+            "sakura": ["text": [10.87, 13.25], "dim": [3.06, 3.62], "hint": [3.83, 5.13], "accent": [4.02, 7.51], "draftBadge": [3.10, 9.40]],
+            "midnight": ["text": [13.49, 15.01], "dim": [3.09, 3.89], "hint": [4.35, 5.94], "accent": [3.63, 9.92], "draftBadge": [3.08, 11.40]],
             "terminal": ["text": [14.45, 16.19], "dim": [3.11, 4.75], "hint": [3.89, 5.86], "accent": [7.62, 15.03], "draftBadge": [8.55, 17.59]],
             "paper": ["text": [17.46, 16.57], "dim": [4.10, 5.60], "hint": [5.10, 6.59], "accent": [18.06, 18.10], "draftBadge": [8.08, 13.71]],
-            "mono": ["text": [12.17, 13.00], "dim": [2.73, 4.64], "hint": [3.42, 6.11], "accent": [6.78, 8.62], "draftBadge": [3.00, 7.31]],
+            "mono": ["text": [12.17, 13.00], "dim": [3.07, 4.64], "hint": [3.42, 6.11], "accent": [6.78, 8.62], "draftBadge": [3.09, 7.31]],
             "contrast": ["text": [21.00, 21.00], "dim": [16.48, 14.88], "hint": [14.35, 13.48], "accent": [8.95, 14.88], "draftBadge": [8.77, 14.88]],
             "sunwarm": ["text": [12.36, 14.79], "dim": [6.27, 8.20], "hint": [5.37, 9.41], "accent": [4.51, 10.67], "draftBadge": [5.68, 10.67]],
             "forest": ["text": [12.70, 15.13], "dim": [6.02, 8.14], "hint": [6.17, 9.56], "accent": [4.78, 9.39], "draftBadge": [5.95, 10.61]],
             "morandi": ["text": [10.10, 13.14], "dim": [4.70, 6.10], "hint": [4.92, 7.03], "accent": [4.59, 7.37], "draftBadge": [5.10, 8.39]]
         ]
         let buttonLabel: [String: [Double]] = [
-            "cream": [2.19, 1.79], "sakura": [2.65, 1.67], "midnight": [3.96, 1.87],
-            "terminal": [2.44, 1.34], "paper": [18.06, 18.10], "mono": [7.60, 1.87],
+            "cream": [4.33, 6.94], "sakura": [3.62, 7.51], "midnight": [3.96, 9.92],
+            "terminal": [7.62, 15.03], "paper": [18.06, 18.10], "mono": [7.60, 8.62],
             "contrast": [8.95, 14.88], "sunwarm": [5.02, 8.29], "forest": [5.35, 9.39],
             "morandi": [4.59, 7.37]
         ]
         let expectedMinCore: [String: Double] = [
-            "cream": 2.04, "sakura": 2.43, "midnight": 2.76, "terminal": 3.11, "paper": 4.10,
-            "mono": 2.73, "contrast": 8.77, "sunwarm": 4.51, "forest": 4.78, "morandi": 4.59
+            "cream": 3.08, "sakura": 3.06, "midnight": 3.08, "terminal": 3.11, "paper": 4.10,
+            "mono": 3.07, "contrast": 8.77, "sunwarm": 4.51, "forest": 4.78, "morandi": 4.59
         ]
         let expectedMinRatio: [String: Double] = [
-            "cream": 1.79, "sakura": 1.67, "midnight": 1.87, "terminal": 1.34, "paper": 4.10,
-            "mono": 1.87, "contrast": 8.77, "sunwarm": 4.51, "forest": 4.78, "morandi": 4.59
+            "cream": 3.08, "sakura": 3.06, "midnight": 3.08, "terminal": 3.11, "paper": 4.10,
+            "mono": 3.07, "contrast": 8.77, "sunwarm": 4.51, "forest": 4.78, "morandi": 4.59
         ]
         let expectedGrade: [String: String] = [
-            "cream": "偏低", "sakura": "偏低", "midnight": "偏低", "terminal": "AA大字",
-            "paper": "AA大字", "mono": "偏低", "contrast": "AAA", "sunwarm": "AA",
+            "cream": "AA大字", "sakura": "AA大字", "midnight": "AA大字", "terminal": "AA大字",
+            "paper": "AA大字", "mono": "AA大字", "contrast": "AAA", "sunwarm": "AA",
             "forest": "AA", "morandi": "AA"
         ]
         var ratioBad: [String] = []
@@ -9951,11 +9976,11 @@ func t6DesignAuditTests() {
         }
         check("t6: §3.2 实测表 五件套 100 个 ratio + buttonLabel 20 个 ratio 全部吻合（偏差=\(ratioBad)）", ratioBad.isEmpty)
         check("t6: minCoreRatio 与 minRatio 实测表 10 套吻合（偏差=\(minBad)）", minBad.isEmpty)
-        check("t6: G3 整体 grade 实测：偏低 4（cream/sakura/midnight/mono）/ AA大字 2（terminal/paper）/ AA 3（sunwarm/forest/morandi）/ AAA 1（contrast）（偏差=\(gradeBad)）", gradeBad.isEmpty)
+        check("t6: G3 整体 grade 实测：偏低 0（无）/ AA大字 6（cream/sakura/midnight/terminal/paper/mono）/ AA 3（sunwarm/forest/morandi）/ AAA 1（contrast）（偏差=\(gradeBad)）", gradeBad.isEmpty)
         check("t6: G4 buttonLabel rule 按 buttonStyle 分流（gradientPill 双端取最小 / solidRounded·square 用 buttonText/ accent / outline 用 accent/background）（偏差=\(ruleBad)）", ruleBad.isEmpty)
     }
     do {
-        // D. G3 低对比口径：lowCount 实测合计 15 与 lowPairs 逐条
+        // D. G3 低对比口径：lowCount 实测合计 0（T1 治理后）与 lowPairs 逐条
         var lowOK = true
         var pairsOK = true
         var detailBad: [String] = []
@@ -9972,19 +9997,19 @@ func t6DesignAuditTests() {
             }
         }
         let totalLow = themes.reduce(0) { $0 + ((Contrast.audit($1)["lowCount"] as? Int) ?? 0) }
-        check("t6: G3 10 套 lowCount 实测表吻合且合计 == 15（偏差=\(detailBad)）", lowOK && totalLow == 15)
+        check("t6: G3 10 套 lowCount 实测表吻合且合计 == 0（偏差=\(detailBad)）", lowOK && totalLow == 0)
         check("t6: G3 lowPairs 条数 == lowCount 且每条 ratio < 3.0、slot/name 齐全", pairsOK)
         let lowNames: Set<String> = Set(themes.flatMap { s in
             ((Contrast.audit(s)["lowPairs"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }
         })
-        check("t6: G3 低对比项只出现在 dim / draftBadge / buttonLabel（不含 text/hint/accent）",
-              lowNames == Set(["dim", "draftBadge", "buttonLabel"]))
+        check("t6: G3 低对比项为空集（T1 治理后无 dim / draftBadge / buttonLabel 低对比）",
+              lowNames.isEmpty)
         let newZero = ["contrast", "sunwarm", "forest", "morandi"].allSatisfy {
             expectedLow[$0] == 0
         } && ["paper"].allSatisfy { expectedLow[$0] == 0 }
         check("t6: G3 新 4 套 + paper/contrast 零低对比（lowCount 0）", newZero)
         let lowSums = ["cream", "sakura", "midnight", "terminal", "mono"].reduce(0) { $0 + (expectedLow[$1] ?? 0) }
-        check("t6: G3 旧 5 套承担全部 15 条低对比（cream+sakura+midnight+terminal+mono）", lowSums == 15)
+        check("t6: G3 旧 5 套 + 新 5 套合计 0 条低对比（10 套合计 0）", lowSums == 0)
     }
     do {
         // E. G4/G5 按钮形并集覆盖 4 种 + 字体家族 + 圆角谱系
@@ -10137,9 +10162,8 @@ func t6DesignAuditTests() {
         check("t6: 10 套 themeEntry 47 字段可经 audit(themeEntry:) 回读且 lowCount 与 audit(spec) 一致", entryOK)
         let lowHeader = Contrast.lowContrastWarnings(for: Contrast.audit(themes.first { $0.id == "paper" }!))
         let lowCream = Contrast.lowContrastWarnings(for: Contrast.audit(themes.first { $0.id == "cream" }!))
-        check("t6: G3 warnings 实测：paper 空、cream 4 条且前缀「对比度偏低：」",
-              lowHeader.isEmpty && lowCream.count == 4
-              && lowCream.allSatisfy { $0.hasPrefix("对比度偏低：") })
+        check("t6: G3 warnings 实测：paper 与 cream 均空",
+              lowHeader.isEmpty && lowCream.isEmpty)
     }
     do {
         // H. G7/G8 内置样式 6 套：核心字段实测表

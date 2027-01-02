@@ -273,7 +273,7 @@ private func auditContrast() {
     // lowCount / lowPairs 同时计入五件套面与 buttonLabel（亮/暗），实测口径见
     // docs/design/2027-01-02-bubble-three-channel-consistency.md。
     let expectedLow: [String: Int] = [
-        "cream": 4, "sakura": 4, "midnight": 3, "terminal": 2, "mono": 2,
+        "cream": 0, "sakura": 0, "midnight": 0, "terminal": 0, "mono": 0,
         "paper": 0, "contrast": 0, "sunwarm": 0, "forest": 0, "morandi": 0
     ]
     var lowOK = true
@@ -317,7 +317,7 @@ private func auditContrast() {
                            count == 10)
     ConsistencyCheck.check("D2 内置主题亮/暗槽 text 对比度全部 >= 4.5（minTextRatio >= 4.5）",
                            textOK)
-    ConsistencyCheck.check("D3 低对比预期（含 buttonLabel）：cream/sakura 4、midnight 3、terminal/mono 2、其余 5 套 0",
+    ConsistencyCheck.check("D3 低对比预期（含 buttonLabel）：10 套内置主题 lowCount 全 0",
                            lowOK)
     ConsistencyCheck.check("D4 每套 audit summary 四档（AAA/AA/AA大字/偏低）齐全",
                            summaryOK)
@@ -440,12 +440,12 @@ private func auditSharedApi() {
         let creamContrast = (creamPayload["contrast"] as? [[String: Any]])?.first
         let creamSpec = InputBubbleThemeCatalog.builtins.first { $0.id == "cream" }
         let creamBaseLow = creamSpec.flatMap { InputBubbleThemeContrast.audit($0)["lowCount"] as? Int } ?? -1
-        ConsistencyCheck.check("E5 validate 单条内置主题 record（cream）的 contrast 与 audit(spec) 一致且 warnings 条数 == lowCount（实测 4）",
+        ConsistencyCheck.check("E5 validate 单条内置主题 record（cream）的 contrast 与 audit(spec) 一致且 warnings 条数 == lowCount（实测 0）",
                                creamPayload["ok"] as? Bool == true
                                && (creamPayload["errors"] as? [String])?.isEmpty == true
                                && creamContrast?["id"] as? String == "cream"
                                && (creamContrast?["lowCount"] as? Int) == creamBaseLow
-                               && creamBaseLow == 4
+                               && creamBaseLow == 0
                                && (creamPayload["contrastWarnings"] as? [String])?.count == creamBaseLow)
     }
     ConsistencyCheck.check("E6 内置主题 qualityRow 10 套齐全且含 id/minTextRatio/minCoreRatio/minRatio/grade/gradeLabel/lowCount",
