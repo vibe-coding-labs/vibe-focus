@@ -1140,10 +1140,10 @@ extension RunnerHarness {
                          panelW: 460, ratio: 1.15, panelMin: 300, header: 56, collapsed: 56, extra: 230, spacing: 6),
                 StyleRow(id: "compact", inset: 8, topGap: 10, bar: 22, barInset: 8, gap: 4,
                          hint: false, history: true, grip: true, tx: 3, pad: 3, lhm: 1.0, border: 1.0, shadow: true,
-                         panelW: 460, ratio: 1.15, panelMin: 300, header: 56, collapsed: 56, extra: 230, spacing: 6),
+                         panelW: 440, ratio: 1.12, panelMin: 280, header: 52, collapsed: 50, extra: 215, spacing: 4),
                 StyleRow(id: "relaxed", inset: 16, topGap: 18, bar: 30, barInset: 12, gap: 6,
                          hint: true, history: true, grip: true, tx: 6, pad: 6, lhm: 1.2, border: 1.0, shadow: true,
-                         panelW: 460, ratio: 1.15, panelMin: 300, header: 56, collapsed: 56, extra: 230, spacing: 6),
+                         panelW: 500, ratio: 1.2, panelMin: 330, header: 60, collapsed: 62, extra: 245, spacing: 8),
                 StyleRow(id: "minimal", inset: 10, topGap: 12, bar: 24, barInset: 10, gap: 5,
                          hint: false, history: false, grip: false, tx: 4, pad: 4, lhm: 1.0, border: 0, shadow: false,
                          panelW: 460, ratio: 1.15, panelMin: 300, header: 56, collapsed: 56, extra: 230, spacing: 6),
@@ -1190,8 +1190,8 @@ extension RunnerHarness {
             }
             check("t6: G7 6 套样式关键字段全落对应 clamp 域（留白/底栏/行距/描边/面板/行高/握把/关闭钮/按钮宽）", clampOK)
             let panelSpan = Set(styles.map { "\($0.panelWidth)/\($0.panelHeightRatio)/\($0.panelHeightMin)" })
-            check("t6: G7 面板几何 3 档实测 460/1.15/300、560/1.25/360、420/1.1/260（compact/relaxed 沿用默认）",
-                  panelSpan == Set(["460.0/1.15/300.0", "560.0/1.25/360.0", "420.0/1.1/260.0"]))
+            check("t6: G7 面板几何 5 档实测 420/1.1/260、440/1.12/280、460/1.15/300、500/1.2/330、560/1.25/360",
+                  panelSpan == Set(["420.0/1.1/260.0", "440.0/1.12/280.0", "460.0/1.15/300.0", "500.0/1.2/330.0", "560.0/1.25/360.0"]))
             let headerOK = styles.allSatisfy { s in
                 s.searchX + s.searchTrailing < s.panelWidth
                     && s.segmentedX + s.segmentedWidth <= s.searchX - 4
@@ -1221,6 +1221,29 @@ extension RunnerHarness {
             let byID = InputBubbleStyleCatalog.builtinsByID
             let sStd = byID["standard"]!, cCmp = byID["compact"]!, rRel = byID["relaxed"]!
             let wWide = byID["wide"]!, dDns = byID["dense"]!
+            let chain7 = dDns.panelWidth < cCmp.panelWidth && cCmp.panelWidth < sStd.panelWidth
+                && sStd.panelWidth < rRel.panelWidth && rRel.panelWidth < wWide.panelWidth
+                && dDns.panelHeightRatio < cCmp.panelHeightRatio && cCmp.panelHeightRatio < sStd.panelHeightRatio
+                && sStd.panelHeightRatio < rRel.panelHeightRatio && rRel.panelHeightRatio < wWide.panelHeightRatio
+                && dDns.panelHeightMin < cCmp.panelHeightMin && cCmp.panelHeightMin < sStd.panelHeightMin
+                && sStd.panelHeightMin < rRel.panelHeightMin && rRel.panelHeightMin < wWide.panelHeightMin
+                && dDns.headerHeight < cCmp.headerHeight && cCmp.headerHeight < sStd.headerHeight
+                && sStd.headerHeight < rRel.headerHeight && rRel.headerHeight < wWide.headerHeight
+                && dDns.rowCollapsedHeight < cCmp.rowCollapsedHeight && cCmp.rowCollapsedHeight < sStd.rowCollapsedHeight
+                && sStd.rowCollapsedHeight < rRel.rowCollapsedHeight && rRel.rowCollapsedHeight < wWide.rowCollapsedHeight
+                && dDns.rowExpandedExtraHeight < cCmp.rowExpandedExtraHeight && cCmp.rowExpandedExtraHeight < sStd.rowExpandedExtraHeight
+                && sStd.rowExpandedExtraHeight < rRel.rowExpandedExtraHeight && rRel.rowExpandedExtraHeight < wWide.rowExpandedExtraHeight
+                && dDns.rowSpacing < cCmp.rowSpacing && cCmp.rowSpacing < sStd.rowSpacing
+                && sStd.rowSpacing < rRel.rowSpacing && rRel.rowSpacing < wWide.rowSpacing
+            check("t6: G8 7 维链 dense < compact < standard < relaxed < wide 严格成立（panelWidth/ratio/min/header/collapsed/extra/spacing）", chain7)
+            let diffStd = [cCmp, rRel].allSatisfy { x in
+                x.panelWidth != sStd.panelWidth && x.panelHeightRatio != sStd.panelHeightRatio
+                    && x.panelHeightMin != sStd.panelHeightMin && x.headerHeight != sStd.headerHeight
+                    && x.rowCollapsedHeight != sStd.rowCollapsedHeight
+                    && x.rowExpandedExtraHeight != sStd.rowExpandedExtraHeight
+                    && x.rowSpacing != sStd.rowSpacing
+            }
+            check("t6: G8 compact 与 relaxed 7 维面板/行几何均不再等于 standard（已分化）", diffStd)
             check("t6: G8 wide > relaxed 且 dense < compact（留白/顶距/底栏/行距/面板宽/行高 6 维严格）",
                   wWide.contentInsetX > rRel.contentInsetX && wWide.contentTopGap > rRel.contentTopGap
                   && wWide.barHeight > rRel.barHeight && wWide.lineHeightMultiple > rRel.lineHeightMultiple

@@ -677,6 +677,72 @@ extension RunnerHarness {
                   && denseStyle.lineHeightMultiple < compact.lineHeightMultiple
                   && denseStyle.barHeight < compact.barHeight
                   && denseStyle.panelWidth < compact.panelWidth)
+            check("styleBuiltin: 紧凑/宽松已分化出各自面板与行几何（不再等于 standard）",
+                  compact.panelWidth == 440 && compact.panelHeightRatio == 1.12
+                  && compact.panelHeightMin == 280 && compact.headerHeight == 52
+                  && compact.rowCollapsedHeight == 50 && compact.rowExpandedExtraHeight == 215
+                  && compact.rowSpacing == 4 && compact.panelVerticalMargin == 34
+                  && compact.searchX == 232 && compact.closeTrailing == 30 && compact.closeButtonWidth == 19
+                  && compact.scrollY == 26 && compact.expandedY == 26 && compact.expandedBottomPad == 12
+                  && compact.panelWidth != standard.panelWidth
+                  && compact.panelHeightRatio != standard.panelHeightRatio
+                  && compact.panelHeightMin != standard.panelHeightMin
+                  && compact.headerHeight != standard.headerHeight
+                  && compact.rowCollapsedHeight != standard.rowCollapsedHeight
+                  && compact.rowExpandedExtraHeight != standard.rowExpandedExtraHeight
+                  && compact.rowSpacing != standard.rowSpacing
+                  && relaxed.panelWidth == 500 && relaxed.panelHeightRatio == 1.2
+                  && relaxed.panelHeightMin == 330 && relaxed.headerHeight == 60
+                  && relaxed.rowCollapsedHeight == 62 && relaxed.rowExpandedExtraHeight == 245
+                  && relaxed.rowSpacing == 8 && relaxed.panelVerticalMargin == 40
+                  && relaxed.searchX == 262 && relaxed.closeTrailing == 34 && relaxed.closeButtonWidth == 21
+                  && relaxed.scrollY == 32 && relaxed.expandedY == 30 && relaxed.expandedBottomPad == 16
+                  && relaxed.panelWidth != standard.panelWidth
+                  && relaxed.panelHeightRatio != standard.panelHeightRatio
+                  && relaxed.panelHeightMin != standard.panelHeightMin
+                  && relaxed.headerHeight != standard.headerHeight
+                  && relaxed.rowCollapsedHeight != standard.rowCollapsedHeight
+                  && relaxed.rowExpandedExtraHeight != standard.rowExpandedExtraHeight
+                  && relaxed.rowSpacing != standard.rowSpacing)
+            check("styleBuiltin: 7 维链 dense < compact < standard < relaxed < wide 严格成立",
+                  denseStyle.panelWidth < compact.panelWidth && compact.panelWidth < standard.panelWidth
+                  && standard.panelWidth < relaxed.panelWidth && relaxed.panelWidth < wideStyle.panelWidth
+                  && denseStyle.panelHeightRatio < compact.panelHeightRatio
+                  && compact.panelHeightRatio < standard.panelHeightRatio
+                  && standard.panelHeightRatio < relaxed.panelHeightRatio
+                  && relaxed.panelHeightRatio < wideStyle.panelHeightRatio
+                  && denseStyle.panelHeightMin < compact.panelHeightMin
+                  && compact.panelHeightMin < standard.panelHeightMin
+                  && standard.panelHeightMin < relaxed.panelHeightMin
+                  && relaxed.panelHeightMin < wideStyle.panelHeightMin
+                  && denseStyle.headerHeight < compact.headerHeight
+                  && compact.headerHeight < standard.headerHeight
+                  && standard.headerHeight < relaxed.headerHeight
+                  && relaxed.headerHeight < wideStyle.headerHeight
+                  && denseStyle.rowCollapsedHeight < compact.rowCollapsedHeight
+                  && compact.rowCollapsedHeight < standard.rowCollapsedHeight
+                  && standard.rowCollapsedHeight < relaxed.rowCollapsedHeight
+                  && relaxed.rowCollapsedHeight < wideStyle.rowCollapsedHeight
+                  && denseStyle.rowExpandedExtraHeight < compact.rowExpandedExtraHeight
+                  && compact.rowExpandedExtraHeight < standard.rowExpandedExtraHeight
+                  && standard.rowExpandedExtraHeight < relaxed.rowExpandedExtraHeight
+                  && relaxed.rowExpandedExtraHeight < wideStyle.rowExpandedExtraHeight
+                  && denseStyle.rowSpacing < compact.rowSpacing && compact.rowSpacing < standard.rowSpacing
+                  && standard.rowSpacing < relaxed.rowSpacing && relaxed.rowSpacing < wideStyle.rowSpacing)
+            check("styleBuiltin: 六套样式 header 控件不越界且全几何可解析（含 compact/relaxed）",
+                  InputBubbleStyleCatalog.builtins.allSatisfy { s in
+                      s.searchX + s.searchTrailing < s.panelWidth
+                      && s.segmentedX + s.segmentedWidth <= s.searchX - 4
+                      && s.countX + s.countWidth <= s.searchX
+                      && s.closeTrailing >= s.closeButtonWidth
+                      && s.clearTrailing >= s.clearButtonWidth
+                      && s.segmentedYInset + s.segmentedHeight <= s.panelHeightMin
+                      && s.countYInset + s.countHeight <= s.panelHeightMin
+                      && s.scrollY + s.headerHeight + s.scrollBottomGap < s.panelHeightMin
+                      && s.expandedBottomPad < s.rowExpandedExtraHeight
+                      && s.expandedY < s.rowExpandedExtraHeight - s.expandedBottomPad
+                      && InputBubbleStyleCatalog.activeStyle(id: s.id).id == s.id
+                  })
             check("styleBuiltin: 新样式 contentFrames 在 320×100 至极端正无负宽（wide/dense）",
                   stride(from: 320, through: 720, by: 40).allSatisfy { w in
                       stride(from: 100, through: 300, by: 20).allSatisfy { h in

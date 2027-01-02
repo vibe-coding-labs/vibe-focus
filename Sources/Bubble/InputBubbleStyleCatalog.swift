@@ -55,25 +55,57 @@ enum InputBubbleStyleCatalog {
     static let builtins: [InputBubbleStyleSpec] = [
         // 标准版式：B175 起沿用的全部边距数值（默认观感零漂移）
         InputBubbleStyleSpec.standard,
-        // 紧凑：缩底栏、缩留白、关提示（小屏/多窗并排时多显示几行）
+        // 紧凑：缩底栏、缩留白、关提示 + 440px/1.12/280 历史面板与 52/50/215/4 行几何（小屏/多窗并排时多显示几行）
         InputBubbleStyleSpec(
-            id: "compact", name: "紧凑", summary: "窄留白 + 细底栏，只留历史/提交/握把，多放几行文字",
+            id: "compact", name: "紧凑", summary: "窄留白 + 细底栏 + 440px 历史面板，只留历史/提交/握把，多放几行文字",
             baseID: "compact", isBuiltin: true,
             contentInsetX: 8, contentTopGap: 10, barHeight: 22,
             barInsetX: 8, controlGap: 4,
             showHint: false, showHistoryButton: true, showResizeGrip: true,
             textInsetX: 3, textInsetY: 3, lineFragmentPadding: 3,
-            lineHeightMultiple: 1.0, borderWidth: 1.0, hasShadow: true
+            lineHeightMultiple: 1.0, borderWidth: 1.0, hasShadow: true,
+            panelWidth: 440, panelHeightRatio: 1.12, panelHeightMin: 280, panelVerticalMargin: 34,
+            scrollX: 7, scrollY: 26, scrollBottomGap: 5,
+            headerHeight: 52, headerTitleX: 13, headerTitleWidth: 86, headerTitleHeight: 17,
+            headerTitleYInset: 24, toastX: 104, toastYInset: 22, toastWidthInset: 180, toastHeight: 13,
+            closeTrailing: 30, closeButtonWidth: 19, clearTrailing: 92, clearButtonWidth: 57,
+            headerButtonHeight: 17, segmentedX: 13, segmentedYInset: 47, segmentedWidth: 124,
+            segmentedHeight: 21, countX: 145, countYInset: 43, countWidth: 79, countHeight: 13,
+            searchX: 232, searchTrailing: 13, searchHeight: 21,
+            rowCollapsedHeight: 50, rowExpandedExtraHeight: 215, rowSpacing: 4,
+            rowX: 2, rowYOffset: 2, rowWidthInset: 3, rowListPad: 3, rowHeaderTopInset: 20,
+            rowLineHeight: 13, badgeX: 9, badgeHeight: 13, draftBadgeWidth: 31,
+            submittedBadgeWidth: 43, timeGap: 7, timeWidth: 68, timeHeight: 13,
+            deleteTrailing: 24, smallButtonSize: 15, rowActionWidth: 30, rowActionGap: 4,
+            titleGap: 5, titleMargin: 10, previewX: 9, previewY: 7, previewHeight: 14,
+            expandedX: 9, expandedY: 26, expandedBottomPad: 12,
+            textInsetWidth: 22, panelOriginMargin: 7
         ),
-        // 宽松：加大留白与行距，适合长文阅读与高 DPI 屏
+        // 宽松：加大留白与行距 + 500px/1.2/330 历史面板与 60/62/245/8 行几何，适合长文阅读与高 DPI 屏
         InputBubbleStyleSpec(
-            id: "relaxed", name: "宽松", summary: "16px 留白 + 1.2 行距 + 30px 底栏，长文更透气",
+            id: "relaxed", name: "宽松", summary: "16px 留白 + 1.2 行距 + 30px 底栏 + 500px 历史面板，长文更透气",
             baseID: "relaxed", isBuiltin: true,
             contentInsetX: 16, contentTopGap: 18, barHeight: 30,
             barInsetX: 12, controlGap: 6,
             showHint: true, showHistoryButton: true, showResizeGrip: true,
             textInsetX: 6, textInsetY: 6, lineFragmentPadding: 6,
-            lineHeightMultiple: 1.2, borderWidth: 1.0, hasShadow: true
+            lineHeightMultiple: 1.2, borderWidth: 1.0, hasShadow: true,
+            panelWidth: 500, panelHeightRatio: 1.2, panelHeightMin: 330, panelVerticalMargin: 40,
+            scrollX: 8, scrollY: 32, scrollBottomGap: 7,
+            headerHeight: 60, headerTitleX: 15, headerTitleWidth: 95, headerTitleHeight: 19,
+            headerTitleYInset: 30, toastX: 112, toastYInset: 28, toastWidthInset: 204, toastHeight: 15,
+            closeTrailing: 34, closeButtonWidth: 21, clearTrailing: 102, clearButtonWidth: 64,
+            headerButtonHeight: 19, segmentedX: 15, segmentedYInset: 58, segmentedWidth: 140,
+            segmentedHeight: 23, countX: 164, countYInset: 54, countWidth: 90, countHeight: 15,
+            searchX: 262, searchTrailing: 15, searchHeight: 23,
+            rowCollapsedHeight: 62, rowExpandedExtraHeight: 245, rowSpacing: 8,
+            rowX: 2, rowYOffset: 3, rowWidthInset: 4, rowListPad: 4, rowHeaderTopInset: 24,
+            rowLineHeight: 15, badgeX: 11, badgeHeight: 15, draftBadgeWidth: 38,
+            submittedBadgeWidth: 50, timeGap: 8, timeWidth: 80, timeHeight: 15,
+            deleteTrailing: 28, smallButtonSize: 17, rowActionWidth: 34, rowActionGap: 5,
+            titleGap: 7, titleMargin: 14, previewX: 11, previewY: 9, previewHeight: 16,
+            expandedX: 11, expandedY: 30, expandedBottomPad: 16,
+            textInsetWidth: 26, panelOriginMargin: 9
         ),
         // 极简：无提示、无描边、无阴影，只留输入区与提交钮
         InputBubbleStyleSpec(

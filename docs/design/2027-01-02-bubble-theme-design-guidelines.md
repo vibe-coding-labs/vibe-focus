@@ -102,13 +102,16 @@ T1 把内置主题扩到 10 套、内置样式扩到 6 套，T2 建立了 WCAG �
 | textInsetX/Y · lineFragmentPadding | 5/5/5 | 3/3/3 | 6/6/6 | 4/4/4 | 7/7/7 | 2/2/2 |
 | lineHeightMultiple | 1.0 | 1.0 | 1.2 | 1.0 | 1.3 | 0.95 |
 | borderWidth / hasShadow | 1.0 / true | 1.0 / true | 1.0 / true | 0 / false | 1.0 / true | 1.0 / false |
-| panelWidth / panelHeightRatio / panelHeightMin | 460 / 1.15 / 300 | 460 / 1.15 / 300 | 460 / 1.15 / 300 | 460 / 1.15 / 300 | 560 / 1.25 / 360 | 420 / 1.1 / 260 |
-| headerHeight | 56 | 56 | 56 | 56 | 64 | 48 |
-| rowCollapsed / rowExpandedExtra / rowSpacing | 56 / 230 / 6 | 56 / 230 / 6 | 56 / 230 / 6 | 56 / 230 / 6 | 68 / 260 / 10 | 44 / 200 / 2 |
+| panelWidth / panelHeightRatio / panelHeightMin | 460 / 1.15 / 300 | 440 / 1.12 / 280 | 500 / 1.2 / 330 | 460 / 1.15 / 300 | 560 / 1.25 / 360 | 420 / 1.1 / 260 |
+| headerHeight | 56 | 52 | 60 | 56 | 64 | 48 |
+| rowCollapsed / rowExpandedExtra / rowSpacing | 56 / 230 / 6 | 50 / 215 / 4 | 62 / 245 / 8 | 56 / 230 / 6 | 68 / 260 / 10 | 44 / 200 / 2 |
 
-> 注：`compact` 与 `relaxed` 在当前实现里只覆盖了内容区（留白/底栏/行距/显隐），面板几何与
-> 行几何沿用默认值（与 standard 相同）；`wide`/`dense` 才是连面板/行高一起改的完整版式。
-> 这与 T1 文档 §2 所记（compact 写 420 面板）以实测为准：实测 compact 面板 = 460。
+> 注：T2 起 `compact`/`relaxed` 已补齐面板/头/行几何，6 套各自成体系：compact 440/1.12/280 +
+> header 52 + 行 50/215/4，relaxed 500/1.2/330 + header 60 + 行 62/245/8；7 维（panelWidth /
+> panelHeightRatio / panelHeightMin / headerHeight / rowCollapsedHeight / rowExpandedExtraHeight /
+> rowSpacing）严格链 `dense < compact < standard < relaxed < wide`。T1 文档 §2 曾记 compact 面板
+> 420/1.1/260、relaxed 560/1.25/360，T2 实测以本表为准（前后对比见
+> [`2027-01-02-bubble-theme-iteration.md`](2027-01-02-bubble-theme-iteration.md)）。
 
 ### 4.2 准则核验（逐条）
 
@@ -117,9 +120,9 @@ T1 把内置主题扩到 10 套、内置样式扩到 6 套，T2 建立了 WCAG �
 | G5 字体家族 | 通过 | 10 套 `family` 为 nil 或系统名单内；`terminal` Menlo、`forest` Helvetica Neue 均可用；`roleFonts` 仅 contrast/sunwarm/forest/morandi 4 套；`systemWeight` 分档 `<350 regular / <550 medium / <650 semibold / <750 bold / 其余 heavy`（400→medium、600→semibold、700→bold） |
 | G6 标题刻度 | 通过 | 默认 20/17/15/14/13/12（递减）；sunwarm 22/18/16/14.5/13.5/12.5（递减）；全部落 10...40 |
 | G7 clamp 域 | 通过（6 套 21 项关键 clamp 全命中） | `contentInsetX` 6~20∈0...40、`barHeight` 20~32∈18...44、`lineHeightMultiple` 0.95~1.3∈0.8...2.0、`panelWidth` 420~560∈240...720、`headerHeight` 48~64∈0...120 … |
-| G7 header 不越界 | 通过 | `searchX+searchTrailing < panelWidth`、`segmentedX+segmentedWidth <= searchX-4`、`countX+countWidth <= searchX`、`scrollY+headerHeight+scrollBottomGap < panelHeightMin`（6 套全真） |
+| G7 header 不越界 | 通过 | `searchX+searchTrailing < panelWidth`、`segmentedX+segmentedWidth <= searchX-4`、`countX+countWidth <= searchX`、`scrollY+headerHeight+scrollBottomGap < panelHeightMin`（6 套全真；compact 232+13<440、relaxed 262+15<500） |
 | G7 底栏/滚动区不变量 | 通过 | 320~720 面板宽 stride 40 全扫：`hintW >= 0`、`scrollW > 0`、`gripMinX >= buttonMinX`（6 套全真） |
-| G8 单调序 | 通过 | 留白/顶距/底栏链 `dense 6 < compact 8 < standard 12 < relaxed 16 < wide 20` 全严格；行距链 `dense 0.95 < compact 1.0 == standard 1.0 == minimal 1.0 < relaxed 1.2 < wide 1.3`（compact/standard/minimal 均为 1.0，按 `<=` 链断言）；`wide > relaxed` 与 `dense < compact` 在留白/顶距/底栏/行距/面板宽/行高 6 维全严格 |
+| G8 单调序 | 通过 | 7 维严格链 `dense < compact < standard < relaxed < wide`：panelWidth 420<440<460<500<560、panelHeightRatio 1.1<1.12<1.15<1.2<1.25、panelHeightMin 260<280<300<330<360、headerHeight 48<52<56<60<64、rowCollapsedHeight 44<50<56<62<68、rowExpandedExtraHeight 200<215<230<245<260、rowSpacing 2<4<6<8<10；留白/顶距/底栏链 `dense 6 < compact 8 < standard 12 < relaxed 16 < wide 20` 全严格；行距链 `dense 0.95 < compact 1.0 == standard 1.0 == minimal 1.0 < relaxed 1.2 < wide 1.3`（compact/standard/minimal 均为 1.0，按 `<=` 链断言）；compact/relaxed 7 维均不再等于 standard |
 
 ### 4.3 显隐三开关的设计意图
 
@@ -134,9 +137,11 @@ T1 把内置主题扩到 10 套、内置样式扩到 6 套，T2 建立了 WCAG �
 1. ~~**旧 5 套低对比 15 条**~~（**T1 已完成**）：`dim.light` 提到 3.06~3.09、`draftBadge.light`
    提到 3.08~3.10、`buttonText` 与 accent 成对；10 套 `lowCount` 合计 0，前后实测对比见
    [`2027-01-02-bubble-theme-iteration.md`](2027-01-02-bubble-theme-iteration.md)。
-2. **`compact`/`relaxed` 面板几何未分化**：T1 文档记录 compact 面板 420/1.1/260、relaxed
-   560/1.25/360，实测二者仍为 460/1.15/300（wide/dense 已是完整版式）。若要让 6 套真正各自
-   成体系，后续可补这两套的面板/行高字段（会改旧样式观感，需单独立项）。
+2. ~~**`compact`/`relaxed` 面板几何未分化**~~（**T2 已完成**）：两套已补齐 7 维面板/头/行几何——
+   compact = 440/1.12/280 + header 52 + 行 50/215/4，relaxed = 500/1.2/330 + header 60 + 行 62/245/8，
+   不再等于 standard（460/1.15/300 + 56 + 56/230/6）；7 维严格链 `dense < compact < standard < relaxed < wide`
+   由 `t6` 与 `RunnerBubbleStyleTests` 双重锁定，前后对比见
+   [`2027-01-02-bubble-theme-iteration.md`](2027-01-02-bubble-theme-iteration.md)。
 3. **roleFonts 覆盖不均**：仅 contrast/sunwarm/forest/morandi 4 套有角色覆盖；其余 6 套的
    hint/meta 字号走 `ThemeFontRole.defaultSize` 默认值。建议新主题至少覆盖 title + hint。
 
@@ -147,5 +152,5 @@ T1 把内置主题扩到 10 套、内置样式扩到 6 套，T2 建立了 WCAG �
 - Runner：`Tests/Runner/RunnerBubbleAuthoringTests.swift` 的 `runBubbleAuthoringTests` 末尾追加
   `// MARK: T6` 审计块（22 条断言，仅加块不新增函数，登记面不变）。
 - 文档：本文件 + `docs/README.md` design/ 索引行。
-- 实跑：`bash scripts/linux_pure_logic_tests.sh` → `LinuxPureLogic: 1414 checks, 1414 passed, 0 failed`
-  （t6 新增 47 条断言，1355 → 1402；T1 治理后 1414）；五件套门禁全绿。
+- 实跑：`bash scripts/linux_pure_logic_tests.sh` → `LinuxPureLogic: 1416 checks, 1416 passed, 0 failed`
+  （t6 49 条断言；T6 初版 47 条，T2 新增 7 维严格链 + 不再等于 standard 2 条）；五件套门禁全绿。

@@ -10189,10 +10189,10 @@ func t6DesignAuditTests() {
                 panelW: 460, ratio: 1.15, panelMin: 300, header: 56, collapsed: 56, extra: 230, spacing: 6),
             Row(id: "compact", inset: 8, topGap: 10, bar: 22, barInset: 8, gap: 4,
                 hint: false, history: true, grip: true, tx: 3, pad: 3, lhm: 1.0, border: 1.0, shadow: true,
-                panelW: 460, ratio: 1.15, panelMin: 300, header: 56, collapsed: 56, extra: 230, spacing: 6),
+                panelW: 440, ratio: 1.12, panelMin: 280, header: 52, collapsed: 50, extra: 215, spacing: 4),
             Row(id: "relaxed", inset: 16, topGap: 18, bar: 30, barInset: 12, gap: 6,
                 hint: true, history: true, grip: true, tx: 6, pad: 6, lhm: 1.2, border: 1.0, shadow: true,
-                panelW: 460, ratio: 1.15, panelMin: 300, header: 56, collapsed: 56, extra: 230, spacing: 6),
+                panelW: 500, ratio: 1.2, panelMin: 330, header: 60, collapsed: 62, extra: 245, spacing: 8),
             Row(id: "minimal", inset: 10, topGap: 12, bar: 24, barInset: 10, gap: 5,
                 hint: false, history: false, grip: false, tx: 4, pad: 4, lhm: 1.0, border: 0, shadow: false,
                 panelW: 460, ratio: 1.15, panelMin: 300, header: 56, collapsed: 56, extra: 230, spacing: 6),
@@ -10258,8 +10258,8 @@ func t6DesignAuditTests() {
         }
         check("t6: G7 6 套样式全 20 项关键字段落在对应 clamp 域（留白/底栏/行距/描边/面板/行高/握把/关闭钮/按钮宽）", clampOK)
         let panelSpan = Set(styles.map { "\($0.panelWidth)/\($0.panelHeightRatio)/\($0.panelHeightMin)" })
-        check("t6: G7 面板几何 3 档实测 460/1.15/300（standard·compact·relaxed·minimal）、560/1.25/360（wide）、420/1.1/260（dense）",
-              panelSpan == Set(["460.0/1.15/300.0", "560.0/1.25/360.0", "420.0/1.1/260.0"]))
+        check("t6: G7 面板几何 5 档实测 420/1.1/260（dense）、440/1.12/280（compact）、460/1.15/300（standard·minimal）、500/1.2/330（relaxed）、560/1.25/360（wide）",
+              panelSpan == Set(["420.0/1.1/260.0", "440.0/1.12/280.0", "460.0/1.15/300.0", "500.0/1.2/330.0", "560.0/1.25/360.0"]))
     }
     do {
         // J. G7 header 不越界 + 底栏/滚动区算术不变量（6 套 × 320~720 面板宽）
@@ -10296,10 +10296,33 @@ func t6DesignAuditTests() {
         check("t6: G7 wide（最大留白 20 + 最大控件）在 320 最窄面板宽仍满足底栏不变量", wide320)
     }
     do {
-        // K. G8 单调序：wide > relaxed，dense < compact，dense < compact < standard < relaxed < wide（6 维链）
+        // K. G8 单调序：wide > relaxed，dense < compact，dense < compact < standard < relaxed < wide（7 维严格链）
         let byID = InputBubbleStyleCatalog.builtinsByID
         let s = byID["standard"]!, c = byID["compact"]!, r = byID["relaxed"]!
         let m = byID["minimal"]!, w = byID["wide"]!, d = byID["dense"]!
+        let chain7 = d.panelWidth < c.panelWidth && c.panelWidth < s.panelWidth
+            && s.panelWidth < r.panelWidth && r.panelWidth < w.panelWidth
+            && d.panelHeightRatio < c.panelHeightRatio && c.panelHeightRatio < s.panelHeightRatio
+            && s.panelHeightRatio < r.panelHeightRatio && r.panelHeightRatio < w.panelHeightRatio
+            && d.panelHeightMin < c.panelHeightMin && c.panelHeightMin < s.panelHeightMin
+            && s.panelHeightMin < r.panelHeightMin && r.panelHeightMin < w.panelHeightMin
+            && d.headerHeight < c.headerHeight && c.headerHeight < s.headerHeight
+            && s.headerHeight < r.headerHeight && r.headerHeight < w.headerHeight
+            && d.rowCollapsedHeight < c.rowCollapsedHeight && c.rowCollapsedHeight < s.rowCollapsedHeight
+            && s.rowCollapsedHeight < r.rowCollapsedHeight && r.rowCollapsedHeight < w.rowCollapsedHeight
+            && d.rowExpandedExtraHeight < c.rowExpandedExtraHeight && c.rowExpandedExtraHeight < s.rowExpandedExtraHeight
+            && s.rowExpandedExtraHeight < r.rowExpandedExtraHeight && r.rowExpandedExtraHeight < w.rowExpandedExtraHeight
+            && d.rowSpacing < c.rowSpacing && c.rowSpacing < s.rowSpacing
+            && s.rowSpacing < r.rowSpacing && r.rowSpacing < w.rowSpacing
+        check("t6: G8 7 维链 dense < compact < standard < relaxed < wide 严格成立（panelWidth 420<440<460<500<560、ratio 1.1<1.12<1.15<1.2<1.25、min 260<280<300<330<360、header 48<52<56<60<64、collapsed 44<50<56<62<68、extra 200<215<230<245<260、spacing 2<4<6<8<10）", chain7)
+        let diffFromStandard = [c, r].allSatisfy { x in
+            x.panelWidth != s.panelWidth && x.panelHeightRatio != s.panelHeightRatio
+                && x.panelHeightMin != s.panelHeightMin && x.headerHeight != s.headerHeight
+                && x.rowCollapsedHeight != s.rowCollapsedHeight
+                && x.rowExpandedExtraHeight != s.rowExpandedExtraHeight
+                && x.rowSpacing != s.rowSpacing
+        }
+        check("t6: G8 compact 与 relaxed 7 维面板/行几何均不再等于 standard（已分化）", diffFromStandard)
         check("t6: G8 wide 在留白/顶距/底栏/行距/面板宽/行高 6 维严格 > relaxed",
               w.contentInsetX > r.contentInsetX && w.contentTopGap > r.contentTopGap
               && w.barHeight > r.barHeight && w.lineHeightMultiple > r.lineHeightMultiple

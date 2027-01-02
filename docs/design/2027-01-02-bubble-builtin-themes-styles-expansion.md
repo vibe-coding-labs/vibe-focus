@@ -57,6 +57,14 @@ T3/T4 把主题/样式做成了可配置、可传播的框架，但内置目录�
 clamp，由控件不越界算术断言守护：`header 控件在 420~560 面板内`、`底栏 hint 宽度 ≥ 0 且
 滚动区宽度恒正（320~720 面板宽）`）。
 
+> 表注（T2 校准）：本表 `compact`/`relaxed` 两列是 T1 增补 wide/dense 时写下的**规划值**，
+> 当时源码里这两套只覆盖了内容区（compact 留白 8/10、底栏 22/8/4、行距 1.0、面板/行几何
+> 沿用 standard 460/1.15/300 + 56 + 56/230/6；relaxed 留白 16/18、底栏 30/12/6、行距 1.2）。
+> T2 起两套已补齐面板/头/行几何，现行实测以
+> [`2027-01-02-bubble-theme-design-guidelines.md`](2027-01-02-bubble-theme-design-guidelines.md) §4.1
+> 为准（compact 440/1.12/280 + header 52 + 行 50/215/4；relaxed 500/1.2/330 + header 60 + 行
+> 62/245/8），前后对比见 [`2027-01-02-bubble-theme-iteration.md`](2027-01-02-bubble-theme-iteration.md)。
+
 ## 测试与同步点
 
 - Linux 纯逻辑：`Tests/Linux/PureLogicTests.swift` J 段 knownThemeIDs 10 项、L 段

@@ -34,8 +34,9 @@
 - [2027-01-02 气泡主题设计准则与内置资产全量审计（T6）](design/2027-01-02-bubble-theme-design-guidelines.md)
   — 八条设计准则 G1~G8（亮暗双槽 / 正文对比度 ≥4.5 / 五件套面分级透明 / 按钮形四选一 /
   字体家族克制 / 标题 1~6 级刻度 / 几何 token 落域与算术不变量 / 版式家族单调序）；
-  10 套主题 × 47 字段与 6 套样式 × 100 字段实测表（含 T1 文档与源码差异校准：compact/relaxed
-  面板沿用 460/1.15/300）；`t6DesignAuditTests`（47 条断言）+ Runner T6 块。
+  10 套主题 × 47 字段与 6 套样式 × 100 字段实测表（T2 已补齐 compact/relaxed 面板几何：
+  440/1.12/280 与 500/1.2/330，7 维严格链 dense < compact < standard < relaxed < wide）；
+  `t6DesignAuditTests`（49 条断言）+ Runner T6 块。
 
 - [2027-01-02 能力覆盖矩阵：主题/样式/配置项 × CLI/HTTP API/MCP（T7）](design/2027-01-02-capability-coverage-matrix.md)
   — 主题 7 类 + 样式 7 类 + 可写配置项 32 项 + 只读配置项 26 项的三通道覆盖矩阵（每行标注
