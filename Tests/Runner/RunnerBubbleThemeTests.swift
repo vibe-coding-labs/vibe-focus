@@ -163,11 +163,12 @@ extension RunnerHarness {
 
         // ===== C. 内置主题目录 =====
         do {
-            check("themeCatalog: 内置 6 套且 id 稳定",
-                  InputBubbleThemeCatalog.builtins.count == 6
-                  && InputBubbleThemeCatalog.knownThemeIDs == ["cream", "sakura", "midnight", "terminal", "paper", "mono"])
+            check("themeCatalog: 内置 10 套且 id 稳定",
+                  InputBubbleThemeCatalog.builtins.count == 10
+                  && InputBubbleThemeCatalog.knownThemeIDs == ["cream", "sakura", "midnight", "terminal", "paper", "mono",
+                                                               "contrast", "sunwarm", "forest", "morandi"])
             check("themeCatalog: builtinsByID 与清单一致",
-                  InputBubbleThemeCatalog.builtinsByID.count == 6)
+                  InputBubbleThemeCatalog.builtinsByID.count == 10)
             check("themeCatalog: 每套 name/summary 非空且 isBuiltin",
                   InputBubbleThemeCatalog.builtins.allSatisfy {
                       $0.isBuiltin && !$0.name.isEmpty && !$0.summary.isEmpty
@@ -312,8 +313,8 @@ extension RunnerHarness {
             let warnings = InputBubbleThemeCatalog.reloadUserThemes(home: home)
             check("themeIO: 自定义主题读入缓存且零告警",
                   InputBubbleThemeCatalog.userThemes["reef"] != nil && warnings.isEmpty)
-            check("themeIO: allThemes = 内置 6 + 自定义 1",
-                  InputBubbleThemeCatalog.allThemes.count == 7)
+            check("themeIO: allThemes = 内置 10 + 自定义 1",
+                  InputBubbleThemeCatalog.allThemes.count == 11)
             check("themeIO: activeTheme 命中自定义",
                   InputBubbleThemeCatalog.activeTheme(id: "reef").name == "珊瑚礁")
             check("themeIO: activeTheme 未知 id 回落 cream",
@@ -674,8 +675,9 @@ extension RunnerHarness {
                   && creamSpec.roleFonts.isEmpty
                   && !creamSpec.headingIsSemibold(level: 4) && creamSpec.headingIsSemibold(level: 5)
                   && creamSpec.headingUsesAccent(level: 3) && !creamSpec.headingUsesAccent(level: 4))
-            check("themeToken: 6 套内置主题新字段默认一致（观感零漂移契约）",
-                  InputBubbleThemeCatalog.builtins.allSatisfy {
+            let legacyThemeIDs: Set<String> = ["cream", "sakura", "midnight", "terminal", "paper", "mono"]
+            check("themeToken: 6 套旧内置主题新字段默认一致（观感零漂移契约）",
+                  InputBubbleThemeCatalog.builtins.filter { legacyThemeIDs.contains($0.id) }.allSatisfy {
                       $0.buttonText == creamSpec.buttonText
                       && $0.outlineStrokeWidth == 1.2 && $0.buttonCornerRadius == 7
                       && $0.squareCornerRadius == 2 && $0.closeStrokeWidth == 1.4
@@ -689,6 +691,44 @@ extension RunnerHarness {
                       && $0.headingFontSizes == [1: 20, 2: 17, 3: 15, 4: 14, 5: 13, 6: 12]
                       && $0.headingBoldMinLevel == 5 && $0.headingAccentMaxLevel == 3
                   })
+            check("themeCatalog: 新增 4 套（contrast/sunwarm/forest/morandi）亮暗双槽齐全且覆盖 4 种按钮形",
+                  ["contrast", "sunwarm", "forest", "morandi"].allSatisfy { id in
+                      guard let t = InputBubbleThemeCatalog.builtinsByID[id] else { return false }
+                      return [t.background, t.border, t.accent, t.accentPeach, t.text, t.dim,
+                              t.hint, t.codeBackground, t.draftBadge, t.rowFill, t.rowBorder,
+                              t.buttonText].allSatisfy { $0.light != $0.dark && $0.light.alpha != 0 && $0.dark.alpha != 0 }
+                  }
+                  && Set(["contrast", "sunwarm", "forest", "morandi"].compactMap {
+                      InputBubbleThemeCatalog.builtinsByID[$0]?.buttonStyle
+                  }) == Set(BubbleButtonStyle.allCases))
+            let contrastSpec = InputBubbleThemeCatalog.builtinsByID["contrast"]
+            check("themeCatalog: contrast 高对比无障碍纯黑白 + 方角 + 粗体 15pt",
+                  contrastSpec.map {
+                      $0.buttonStyle == .square && $0.cornerRadius == 0 && $0.font.size == 15 && $0.font.weight == 600
+                      && $0.outlineStrokeWidth == 2.0 && $0.panelBorderWidth == 2 && $0.rowBorderWidth == 2
+                      && $0.headingBoldMinLevel == 4 && $0.headingAccentMaxLevel == 2
+                      && $0.roleFonts["button"] == ThemeFontSpec(family: nil, size: 12, weight: 700)
+                      && $0.roleFonts["hint"] == ThemeFontSpec(family: nil, size: 11, weight: 500)
+                  } ?? false)
+            let sunwarmSpec = InputBubbleThemeCatalog.builtinsByID["sunwarm"]
+            check("themeCatalog: sunwarm 护眼暖阳渐变胶囊 + 标题字号放大 + 三角色字体",
+                  sunwarmSpec.map {
+                      $0.buttonStyle == .gradientPill && $0.cornerRadius == 14
+                      && $0.headingFontSizes == [1: 22, 2: 18, 3: 16, 4: 14.5, 5: 13.5, 6: 12.5]
+                      && $0.roleFonts.count == 3 && $0.roleFonts["title"]?.weight == 600
+                  } ?? false)
+            let forestSpec = InputBubbleThemeCatalog.builtinsByID["forest"]
+            let morandiSpec = InputBubbleThemeCatalog.builtinsByID["morandi"]
+            check("themeCatalog: forest 森系实心圆角 + Helvetica Neue 家族；morandi 描边按钮 + 低饱和",
+                  forestSpec.map {
+                      $0.buttonStyle == .solidRounded && $0.cornerRadius == 12
+                      && $0.font.family == "Helvetica Neue"
+                      && $0.roleFonts["body"] == ThemeFontSpec(family: "Helvetica Neue", size: 13, weight: 400)
+                  } ?? false
+                  && (morandiSpec.map {
+                      $0.buttonStyle == .outline && $0.cornerRadius == 10 && $0.roleFonts.count == 2
+                      && $0.headingAccentMaxLevel == 2
+                  } ?? false))
             // 2) 新字段文档解析/夹取/覆盖（真实字体环境，不注入名单）
             var doc = BubbleThemeDocument()
             doc.id = "tok-runner"; doc.parent = "cream"

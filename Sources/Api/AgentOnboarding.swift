@@ -142,7 +142,7 @@ enum AgentOnboarding {
         1. `VibeFocusHotkeys bubble style template` 打印可照抄的模板（含 dense-hint / wide-relaxed
            两套示例，覆盖 version / parents）；`bubble style list` 与 `bubble style export` 给出
            全部 100 个字段的规范（fields）与当前解析结果（spec / effective）。
-           内置样式 id：standard / compact / relaxed / minimal。
+           内置样式 id：standard / compact / relaxed / minimal / wide / dense。
         2. 命令行快速创建：`VibeFocusHotkeys bubble style create --id my-dense --from compact
            --set barHeight=24 --set rowSpacing=4`（或 `--file <路径>` / `--stdin` 喂完整条目 JSON），
            写入 `~/.vibefocus/bubble-styles.json`（原子写、0600、保留未知键与其它条目）；

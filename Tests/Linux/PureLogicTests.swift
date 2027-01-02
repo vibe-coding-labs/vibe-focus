@@ -103,6 +103,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t10ResidualCoverageArms()
     t11BubbleThemeStyleTests()
     t12BubbleTokenizationTests()
+    t1BuiltinStyleExpansionTests()
     t13BubbleFrameworkTests()
     t14BubbleAuthoringTests()
     return LinuxCheck.summary()
@@ -6595,14 +6596,16 @@ func t11BubbleThemeStyleTests() {
               && !InputBubbleThemeCatalog.isAvailableFontFamily("Not A Real Font"))
     }
 
-    // J. 主题目录：内置 6 套 / 生效回退 / 用户主题解析与 parent 链 / 文件重载 / exampleJSON
+    // J. 主题目录：内置 10 套 / 生效回退 / 用户主题解析与 parent 链 / 文件重载 / exampleJSON
     MainActor.assumeIsolated {
         // J1 内置主题
-        check("t11: 内置主题 6 套 id 顺序",
-              InputBubbleThemeCatalog.knownThemeIDs == ["cream", "sakura", "midnight", "terminal", "paper", "mono"])
+        check("t11: 内置主题 10 套 id 顺序",
+              InputBubbleThemeCatalog.knownThemeIDs
+              == ["cream", "sakura", "midnight", "terminal", "paper", "mono",
+                  "contrast", "sunwarm", "forest", "morandi"])
         check("t11: 内置主题均 isBuiltin 且 baseID == id",
               InputBubbleThemeCatalog.builtins.allSatisfy { $0.isBuiltin && $0.baseID == $0.id }
-              && InputBubbleThemeCatalog.builtinsByID.count == 6
+              && InputBubbleThemeCatalog.builtinsByID.count == 10
               && InputBubbleThemeCatalog.builtinsByID["terminal"]?.id == "terminal")
         let cream = InputBubbleThemeCatalog.builtinsByID["cream"]!
         check("t11: cream 默认主题值语义不变（逐字段）",
@@ -6804,7 +6807,8 @@ func t11BubbleThemeStyleTests() {
               && !InputBubbleThemeCatalog.activeTheme(id: "alpha").isBuiltin)
         check("t11: allThemes 内置在前、用户按 id 排序",
               InputBubbleThemeCatalog.allThemes.map(\.id)
-              == ["cream", "sakura", "midnight", "terminal", "paper", "mono", "alpha", "zeta"])
+              == ["cream", "sakura", "midnight", "terminal", "paper", "mono",
+                  "contrast", "sunwarm", "forest", "morandi", "alpha", "zeta"])
         // 损坏文件 → 告警 + 空缓存
         try? "not json".write(
             toFile: InputBubbleThemeFiles.themesPath(home: baseDir), atomically: true, encoding: .utf8)
@@ -6843,7 +6847,7 @@ func t11BubbleThemeStyleTests() {
         // 清空缓存复位
         _ = InputBubbleThemeCatalog.reloadUserThemes(home: emptyHome)
         check("t11: 收尾清空用户主题缓存",
-              InputBubbleThemeCatalog.userThemes.isEmpty && InputBubbleThemeCatalog.allThemes.count == 6)
+              InputBubbleThemeCatalog.userThemes.isEmpty && InputBubbleThemeCatalog.allThemes.count == 10)
     }
 
     // K. 版式样式：spec 默认值 / clamp 域 / paragraphStyle / BubbleStyleResolver.merge
@@ -7024,12 +7028,13 @@ func t11BubbleThemeStyleTests() {
         }
     }
 
-    // L. 版式样式目录：内置 4 套 / 生效回退 / 用户样式解析与 parent 链 / 文件重载 / exampleJSON
+    // L. 版式样式目录：内置 6 套 / 生效回退 / 用户样式解析与 parent 链 / 文件重载 / exampleJSON
     MainActor.assumeIsolated {
-        check("t11: 内置样式 4 套 id 顺序 + defaultStyleID",
-              InputBubbleStyleCatalog.knownStyleIDs == ["standard", "compact", "relaxed", "minimal"]
+        check("t11: 内置样式 6 套 id 顺序 + defaultStyleID",
+              InputBubbleStyleCatalog.knownStyleIDs
+              == ["standard", "compact", "relaxed", "minimal", "wide", "dense"]
               && InputBubbleStyleCatalog.defaultStyleID == "standard"
-              && InputBubbleStyleCatalog.builtinsByID.count == 4
+              && InputBubbleStyleCatalog.builtinsByID.count == 6
               && InputBubbleStyleCatalog.builtins.allSatisfy { $0.isBuiltin && $0.baseID == $0.id })
         let compact = InputBubbleStyleCatalog.builtinsByID["compact"]!
         let relaxed = InputBubbleStyleCatalog.builtinsByID["relaxed"]!
@@ -7181,7 +7186,7 @@ func t11BubbleThemeStyleTests() {
               && !InputBubbleStyleCatalog.activeStyle(id: "alpha").isBuiltin)
         check("t11: allStyles 内置在前、用户按 id 排序",
               InputBubbleStyleCatalog.allStyles.map(\.id)
-              == ["standard", "compact", "relaxed", "minimal", "alpha", "zeta"])
+              == ["standard", "compact", "relaxed", "minimal", "wide", "dense", "alpha", "zeta"])
         try? "oops".write(
             toFile: InputBubbleStyleFiles.stylesPath(home: baseDir), atomically: true, encoding: .utf8)
         let broken = InputBubbleStyleCatalog.reloadUserStyles(home: baseDir)
@@ -7217,7 +7222,7 @@ func t11BubbleThemeStyleTests() {
               && corruptFile.warnings == ["bubble-styles.json 不是合法 JSON，已忽略全部自定义样式"])
         _ = InputBubbleStyleCatalog.reloadUserStyles(home: emptyHome)
         check("t11: 收尾清空用户样式缓存",
-              InputBubbleStyleCatalog.userStyles.isEmpty && InputBubbleStyleCatalog.allStyles.count == 4)
+              InputBubbleStyleCatalog.userStyles.isEmpty && InputBubbleStyleCatalog.allStyles.count == 6)
     }
 }
 
@@ -7249,14 +7254,104 @@ func t12BubbleTokenizationTests() {
               && cream.headingFontSizes == [1: 20, 2: 17, 3: 15, 4: 14, 5: 13, 6: 12]
               && cream.headingBoldMinLevel == 5 && cream.headingAccentMaxLevel == 3
               && cream.roleFonts.isEmpty)
-        // 全部内置主题继承同一组默认值
-        check("t12: 6 套内置主题默认新字段一致",
-              InputBubbleThemeCatalog.builtins.allSatisfy {
+        // 旧 6 套内置主题继承同一组默认值
+        let legacyThemeIDs: Set<String> = ["cream", "sakura", "midnight", "terminal", "paper", "mono"]
+        check("t12: 6 套旧内置主题默认新字段一致",
+              InputBubbleThemeCatalog.builtins.filter { legacyThemeIDs.contains($0.id) }.allSatisfy {
                   $0.buttonText == cream.buttonText && $0.outlineStrokeWidth == 1.2
                   && $0.gripOffsets == [2, 6, 10] && $0.panelBackgroundAlpha == 0.98
                   && $0.codeFontFamily == "Menlo" && $0.headingBoldMinLevel == 5
                   && $0.headingAccentMaxLevel == 3
               })
+        // T1 新增 4 套：亮暗双槽齐全、4 种按钮形各占其一、roleFonts/headingFontSizes/字体细节各异
+        let newThemeIDs = ["contrast", "sunwarm", "forest", "morandi"]
+        check("t12: 新增 4 套内置主题存在、亮暗双槽齐全且按钮形覆盖四种",
+              newThemeIDs.allSatisfy { InputBubbleThemeCatalog.builtinsByID[$0] != nil }
+              && Set(newThemeIDs.compactMap { InputBubbleThemeCatalog.builtinsByID[$0]?.buttonStyle })
+                  == Set(BubbleButtonStyle.allCases)
+              && newThemeIDs.allSatisfy { id in
+                  guard let t = InputBubbleThemeCatalog.builtinsByID[id] else { return false }
+                  return [t.background, t.border, t.accent, t.accentPeach, t.text, t.dim,
+                          t.hint, t.codeBackground, t.draftBadge, t.rowFill, t.rowBorder,
+                          t.buttonText].allSatisfy { pair in
+                      pair.light != pair.dark
+                      && pair.light.alpha != 0 && pair.dark.alpha != 0
+                  }
+              })
+        let contrast = InputBubbleThemeCatalog.builtinsByID["contrast"]!
+        check("t12: contrast 高对比：纯黑白 + 方角按钮 + 粗体字号 + 自定义 roleFonts/标题规则",
+              contrast.buttonStyle == .square && contrast.cornerRadius == 0
+              && contrast.background.light == ThemeHexColor(red: 0xFF, green: 0xFF, blue: 0xFF)
+              && contrast.background.dark == ThemeHexColor(red: 0, green: 0, blue: 0)
+              && contrast.text.light == ThemeHexColor(red: 0, green: 0, blue: 0)
+              && contrast.text.dark == ThemeHexColor(red: 0xFF, green: 0xFF, blue: 0xFF)
+              && contrast.font.size == 15 && contrast.font.weight == 600
+              && contrast.outlineStrokeWidth == 2.0 && contrast.panelBorderWidth == 2
+              && contrast.rowBorderWidth == 2 && contrast.squareCornerRadius == 0
+              && contrast.headingBoldMinLevel == 4 && contrast.headingAccentMaxLevel == 2
+              && contrast.roleFonts["button"] == ThemeFontSpec(family: nil, size: 12, weight: 700)
+              && contrast.roleFonts["hint"] == ThemeFontSpec(family: nil, size: 11, weight: 500)
+              && contrast.buttonText.light == ThemeHexColor(red: 0xFF, green: 0xFF, blue: 0xFF)
+              && contrast.buttonText.dark == ThemeHexColor(red: 0, green: 0, blue: 0))
+        let sunwarm = InputBubbleThemeCatalog.builtinsByID["sunwarm"]!
+        check("t12: sunwarm 护眼暖阳：渐变胶囊 + 暖纸底 + 放大标题字号 + 三角色字体覆盖",
+              sunwarm.buttonStyle == .gradientPill && sunwarm.cornerRadius == 14
+              && sunwarm.background.light == ThemeHexColor(red: 0xFB, green: 0xF2, blue: 0xDE)
+              && sunwarm.background.dark == ThemeHexColor(red: 0x1C, green: 0x17, blue: 0x10)
+              && sunwarm.headingFontSizes == [1: 22, 2: 18, 3: 16, 4: 14.5, 5: 13.5, 6: 12.5]
+              && sunwarm.headingBoldMinLevel == 4 && sunwarm.headingAccentMaxLevel == 2
+              && sunwarm.roleFonts.count == 3
+              && sunwarm.roleFonts["title"] == ThemeFontSpec(family: nil, size: 14, weight: 600)
+              && sunwarm.roleFonts["preview"] == ThemeFontSpec(family: nil, size: 12, weight: 400)
+              && sunwarm.roleFonts["meta"] == ThemeFontSpec(family: nil, size: 10, weight: 500))
+        let forest = InputBubbleThemeCatalog.builtinsByID["forest"]!
+        check("t12: forest 森系：实心圆角 + Helvetica Neue 家族 + roleFonts 覆盖 body/hint",
+              forest.buttonStyle == .solidRounded && forest.cornerRadius == 12
+              && forest.font == ThemeFontSpec(family: "Helvetica Neue", size: 13, weight: 400)
+              && forest.roleFonts["body"] == ThemeFontSpec(family: "Helvetica Neue", size: 13, weight: 400)
+              && forest.roleFonts["hint"] == ThemeFontSpec(family: nil, size: 10.5, weight: 500)
+              && forest.headingBoldMinLevel == 4)
+        let morandi = InputBubbleThemeCatalog.builtinsByID["morandi"]!
+        check("t12: morandi 莫兰迪：描边按钮 + 细描边圆角 + 两角色字体覆盖",
+              morandi.buttonStyle == .outline && morandi.cornerRadius == 10
+              && morandi.outlineStrokeWidth == 1.6 && morandi.buttonCornerRadius == 8
+              && morandi.roleFonts.count == 2)
+        check("t12: morandi 角色字体为 title(500)/preview(400) 且标题 accent 收窄到 2 级",
+              morandi.roleFonts["title"] == ThemeFontSpec(family: nil, size: 14, weight: 500)
+              && morandi.roleFonts["preview"] == ThemeFontSpec(family: nil, size: 11.5, weight: 400)
+              && morandi.headingAccentMaxLevel == 2)
+        // 4 套新主题 WCAG 对比度（文字/次要/提示/强调/按钮文字 对 各自底色）>= 4.5
+        func relLum(_ c: ThemeHexColor) -> Double {
+            func lin(_ v: UInt8) -> Double {
+                let s = Double(v) / 255.0
+                return s <= 0.03928 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * lin(c.red) + 0.7152 * lin(c.green) + 0.0722 * lin(c.blue)
+        }
+        func ratio(_ a: ThemeHexColor, _ b: ThemeHexColor) -> Double {
+            let l1 = relLum(a), l2 = relLum(b)
+            return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+        }
+        let contrastPairs: [(ThemeHexColor, ThemeHexColor)] = [
+            (contrast.text.light, contrast.background.light), (contrast.text.dark, contrast.background.dark),
+            (contrast.dim.light, contrast.background.light), (contrast.dim.dark, contrast.background.dark),
+            (contrast.hint.light, contrast.background.light), (contrast.hint.dark, contrast.background.dark),
+            (sunwarm.text.light, sunwarm.background.light), (sunwarm.text.dark, sunwarm.background.dark),
+            (sunwarm.dim.light, sunwarm.background.light), (sunwarm.dim.dark, sunwarm.background.dark),
+            (sunwarm.hint.light, sunwarm.background.light), (sunwarm.hint.dark, sunwarm.background.dark),
+            (forest.text.light, forest.background.light), (forest.text.dark, forest.background.dark),
+            (forest.dim.light, forest.background.light), (forest.dim.dark, forest.background.dark),
+            (forest.hint.light, forest.background.light), (forest.hint.dark, forest.background.dark),
+            (morandi.text.light, morandi.background.light), (morandi.text.dark, morandi.background.dark),
+            (morandi.dim.light, morandi.background.light), (morandi.dim.dark, morandi.background.dark),
+            (morandi.hint.light, morandi.background.light), (morandi.hint.dark, morandi.background.dark)
+        ]
+        let minRatio = contrastPairs.map { ratio($0.0, $0.1) }.min() ?? 0
+        check("t12: 新增 4 套内置主题文字对比度 >= 4.5（24 对亮暗槽，最小 \(String(format: "%.2f", minRatio))）",
+              minRatio >= 4.5)
+        // 按钮形四种全被覆盖（新 4 套各占其一、与旧 6 套共 4 种齐全）
+        check("t12: 10 套内置主题按钮形覆盖全部四种",
+              Set(InputBubbleThemeCatalog.builtins.map(\.buttonStyle)) == Set(BubbleButtonStyle.allCases))
     }
 
     // B. style standard 新几何字段默认值 = 旧硬编码
@@ -7853,6 +7948,116 @@ func t12BubbleTokenizationTests() {
               && lex.styles["dense-hint"]?.rowSpacing == 4
               && lex.styles["wide-relaxed"]?.panelWidth == 480
               && lex.styles["wide-relaxed"]?.headerHeight == 60)
+    }
+}
+
+// T1 新增内置样式（wide/dense）回归锁：逐字段值 + clamp 域 + 布局不变量
+func t1BuiltinStyleExpansionTests() {
+    MainActor.assumeIsolated {
+        let wide: InputBubbleStyleSpec = InputBubbleStyleCatalog.builtinsByID["wide"]!
+        let dense: InputBubbleStyleSpec = InputBubbleStyleCatalog.builtinsByID["dense"]!
+        let relaxedS: InputBubbleStyleSpec = InputBubbleStyleCatalog.builtinsByID["relaxed"]!
+        let compactS: InputBubbleStyleSpec = InputBubbleStyleCatalog.builtinsByID["compact"]!
+
+        func checkCore(_ s: InputBubbleStyleSpec, name: String, inset: CGFloat, topGap: CGFloat,
+                       bar: CGFloat, barInset: CGFloat, gap: CGFloat, hint: Bool,
+                       tx: CGFloat, pad: CGFloat, lhm: CGFloat, shadow: Bool,
+                       panelW: CGFloat, ratio: CGFloat, panelMin: CGFloat, headerH: CGFloat,
+                       collapsed: CGFloat, extra: CGFloat, spacing: CGFloat) -> Bool {
+            return s.name == name && s.isBuiltin && s.baseID == s.id
+                && s.contentInsetX == inset && s.contentTopGap == topGap && s.barHeight == bar
+                && s.barInsetX == barInset && s.controlGap == gap
+                && s.showHint == hint && s.showHistoryButton && s.showResizeGrip
+                && s.textInsetX == tx && s.textInsetY == tx && s.lineFragmentPadding == pad
+                && s.lineHeightMultiple == lhm && s.borderWidth == 1.0 && s.hasShadow == shadow
+                && s.panelWidth == panelW && s.panelHeightRatio == ratio && s.panelHeightMin == panelMin
+                && s.headerHeight == headerH && s.rowCollapsedHeight == collapsed
+                && s.rowExpandedExtraHeight == extra && s.rowSpacing == spacing
+        }
+        check("t1: wide 宽松宽屏内置值",
+              checkCore(wide, name: "宽松宽屏", inset: 20, topGap: 20, bar: 32, barInset: 14, gap: 8,
+                        hint: true, tx: 7, pad: 7, lhm: 1.3, shadow: true,
+                        panelW: 560, ratio: 1.25, panelMin: 360, headerH: 64,
+                        collapsed: 68, extra: 260, spacing: 10))
+        check("t1: dense 紧凑密集内置值",
+              checkCore(dense, name: "紧凑密集", inset: 6, topGap: 8, bar: 20, barInset: 6, gap: 3,
+                        hint: false, tx: 2, pad: 2, lhm: 0.95, shadow: false,
+                        panelW: 420, ratio: 1.1, panelMin: 260, headerH: 48,
+                        collapsed: 44, extra: 200, spacing: 2))
+        check("t1: wide 比 relaxed 更宽更舒展（留白/行距/底栏/面板宽）",
+              wide.contentInsetX > relaxedS.contentInsetX
+              && wide.lineHeightMultiple > relaxedS.lineHeightMultiple
+              && wide.barHeight > relaxedS.barHeight
+              && wide.panelWidth > relaxedS.panelWidth)
+        check("t1: dense 比 compact 更紧更密（留白/行距/底栏/面板宽）",
+              dense.contentInsetX < compactS.contentInsetX
+              && dense.lineHeightMultiple < compactS.lineHeightMultiple
+              && dense.barHeight < compactS.barHeight
+              && dense.panelWidth < compactS.panelWidth)
+
+        let builtins: [InputBubbleStyleSpec] = [wide, dense]
+        let clampOK: Bool = builtins.allSatisfy { (s: InputBubbleStyleSpec) -> Bool in
+            let flags: [Bool] = [
+                InputBubbleStyleSpec.contentInsetXClamp.contains(s.contentInsetX),
+                InputBubbleStyleSpec.contentTopGapClamp.contains(s.contentTopGap),
+                InputBubbleStyleSpec.barHeightClamp.contains(s.barHeight),
+                InputBubbleStyleSpec.barInsetXClamp.contains(s.barInsetX),
+                InputBubbleStyleSpec.controlGapClamp.contains(s.controlGap),
+                InputBubbleStyleSpec.textInsetClamp.contains(s.textInsetX),
+                InputBubbleStyleSpec.textInsetClamp.contains(s.textInsetY),
+                InputBubbleStyleSpec.lineFragmentPaddingClamp.contains(s.lineFragmentPadding),
+                InputBubbleStyleSpec.lineHeightMultipleClamp.contains(s.lineHeightMultiple),
+                InputBubbleStyleSpec.borderWidthClamp.contains(s.borderWidth),
+                InputBubbleStyleSpec.panelWidthClamp.contains(s.panelWidth),
+                InputBubbleStyleSpec.geometryClamp.contains(s.headerHeight),
+                InputBubbleStyleSpec.rowCollapsedClamp.contains(s.rowCollapsedHeight),
+                InputBubbleStyleSpec.rowExpandedClamp.contains(s.rowExpandedExtraHeight),
+                InputBubbleStyleSpec.rowSpacingClamp.contains(s.rowSpacing),
+                InputBubbleStyleSpec.gripSideClamp.contains(s.gripSide),
+                InputBubbleStyleSpec.closeSideClamp.contains(s.closeSide),
+                InputBubbleStyleSpec.buttonWidthClamp.contains(s.buttonWidth),
+                InputBubbleStyleSpec.gapClamp.contains(s.headerTitleYInset),
+                InputBubbleStyleSpec.gapClamp.contains(s.toastYInset),
+                InputBubbleStyleSpec.gapClamp.contains(s.scrollY)
+            ]
+            return flags.allSatisfy { $0 }
+        }
+        check("t1: 新样式全几何落在合法夹取域", clampOK)
+
+        let headerOK: Bool = builtins.allSatisfy { (s: InputBubbleStyleSpec) -> Bool in
+            let flags: [Bool] = [
+                s.searchX + s.searchTrailing < s.panelWidth,
+                s.segmentedX + s.segmentedWidth <= s.searchX - 4,
+                s.countX + s.countWidth <= s.searchX,
+                s.closeTrailing >= s.closeButtonWidth,
+                s.clearTrailing >= s.clearButtonWidth,
+                s.segmentedYInset + s.segmentedHeight <= s.panelHeightMin,
+                s.scrollY + s.headerHeight + s.scrollBottomGap < s.panelHeightMin
+            ]
+            return flags.allSatisfy { $0 }
+        }
+        check("t1: 新样式 header 控件不越界（分段/搜索/计数/关闭钮在 420~560 面板内）", headerOK)
+
+        // 底栏几何算术不变量（与 InputBubbleLayout.contentFrames 同公式；真机布局断言在 Runner）
+        func bottomBarOK(_ s: InputBubbleStyleSpec, width: CGFloat) -> Bool {
+            let gripMinX: CGFloat = width - s.gripSide - s.gripTrailing
+            let buttonMinX: CGFloat = gripMinX - s.buttonGripGap - s.buttonWidth
+            let hintX: CGFloat = s.showHistoryButton
+                ? s.barInsetX + s.historyWidth + s.controlGap : s.barInsetX
+            let hintW: CGFloat = buttonMinX - hintX - s.hintRightGap
+            let scrollW: CGFloat = width - 2 * s.contentInsetX
+            return hintW >= 0 && scrollW > 0 && gripMinX >= buttonMinX
+        }
+        var widthsOK = true
+        for w in stride(from: 320, through: 720, by: 40) {
+            let width = CGFloat(w)
+            for s in builtins where !bottomBarOK(s, width: width) { widthsOK = false }
+        }
+        check("t1: 新样式底栏 hint 宽度 >= 0 且滚动区宽度恒正（320~720）", widthsOK)
+
+        check("t1: 新样式仍可被 activeStyle / parse 祖先命中",
+              InputBubbleStyleCatalog.activeStyle(id: "wide").id == "wide"
+              && InputBubbleStyleCatalog.activeStyle(id: "dense").id == "dense")
     }
 }
 

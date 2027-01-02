@@ -228,7 +228,7 @@ public enum AgentCLI {
         return code
     }
 
-    // 本地直读：气泡主题清单（内置 6 套 + 用户文件解析结果；免 App 在跑）。
+    // 本地直读：气泡主题清单（内置 10 套 + 用户文件解析结果；免 App 在跑）。
     // 与 App 内目录同源（InputBubbleThemeCatalog），解析失败按空集回报并附告警，
     // 便于 AI 自检刚写的 JSON 是否合法。
     @MainActor

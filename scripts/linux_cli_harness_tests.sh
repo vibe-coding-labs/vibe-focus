@@ -64,12 +64,12 @@ mrun mcp unregister --host both >/dev/null 2>&1 && ! grep -q "vibefocus" "$TH/.c
 TH="$TH" python3 -c 'import json,os,sys; d=json.load(open(os.environ["TH"]+"/.claude.json")); sys.exit(0 if "vibefocus" not in d.get("mcpServers",{}) else 1)' 2>/dev/null && check "C7 unregister 移除 claude mcpServers.vibefocus" 0 || check "C7 unregister 移除 claude mcpServers.vibefocus" 1
 
 # ---- D. 气泡主题/样式 list（缺失/合法/损坏三态） ----
-run bubble theme list | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["count"]==6 and "warnings" not in d else 1)' && check "D1 缺失主题文件 → 6 内置零告警" 0 || check "D1 缺失主题文件 → 6 内置零告警" 1
-run bubble style list | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["count"]==4 and "warnings" not in d else 1)' && check "D2 缺失样式文件 → 4 内置零告警" 0 || check "D2 缺失样式文件 → 4 内置零告警" 1
+run bubble theme list | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["count"]==10 and "warnings" not in d else 1)' && check "D1 缺失主题文件 → 10 内置零告警" 0 || check "D1 缺失主题文件 → 10 内置零告警" 1
+run bubble style list | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["count"]==6 and "warnings" not in d else 1)' && check "D2 缺失样式文件 → 6 内置零告警" 0 || check "D2 缺失样式文件 → 6 内置零告警" 1
 echo '{"themes":[{"id":"e2e-ocean","name":"海盐蓝","parent":"cream","accent":"#1E7FC2"}]}' > "$TH/.vibefocus/bubble-themes.json"
 echo '{"styles":[{"id":"e2e-dense","parent":"compact","barHeight":24}]}' > "$TH/.vibefocus/bubble-styles.json"
-run bubble theme list | python3 -c 'import json,sys; d=json.load(sys.stdin); c=[t for t in d["themes"] if not t["builtin"]]; sys.exit(0 if d["count"]==7 and len(c)==1 and c[0]["id"]=="e2e-ocean" and "warnings" not in d else 1)' && check "D3 合法自定义主题解析命中" 0 || check "D3 合法自定义主题解析命中" 1
-run bubble style list | python3 -c 'import json,sys; d=json.load(sys.stdin); c=[s for s in d["styles"] if not s["builtin"]]; sys.exit(0 if d["count"]==5 and len(c)==1 and c[0]["id"]=="e2e-dense" and "warnings" not in d else 1)' && check "D4 合法自定义样式解析命中" 0 || check "D4 合法自定义样式解析命中" 1
+run bubble theme list | python3 -c 'import json,sys; d=json.load(sys.stdin); c=[t for t in d["themes"] if not t["builtin"]]; sys.exit(0 if d["count"]==11 and len(c)==1 and c[0]["id"]=="e2e-ocean" and "warnings" not in d else 1)' && check "D3 合法自定义主题解析命中" 0 || check "D3 合法自定义主题解析命中" 1
+run bubble style list | python3 -c 'import json,sys; d=json.load(sys.stdin); c=[s for s in d["styles"] if not s["builtin"]]; sys.exit(0 if d["count"]==7 and len(c)==1 and c[0]["id"]=="e2e-dense" and "warnings" not in d else 1)' && check "D4 合法自定义样式解析命中" 0 || check "D4 合法自定义样式解析命中" 1
 echo 'not-json' > "$TH/.vibefocus/bubble-themes.json"
 echo '{"id":42}' > "$TH/.vibefocus/bubble-styles.json"
 run bubble theme list | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if any("不是合法 JSON" in w for w in d.get("warnings",[])) else 1)' && check "D5 损坏主题文件仍告警" 0 || check "D5 损坏主题文件仍告警" 1
@@ -121,8 +121,8 @@ echeck "E4 style create 退 0 / action=created / resolved 新值" "$RC" "$TH/e4c
   'd["ok"] is True and d["kind"]=="style" and d["action"]=="created" and d["id"]=="e2e-dense2" and d["resolved"]["id"]=="e2e-dense2" and d["resolved"]["parent"]=="compact" and d["resolved"]["barHeight"]==24 and d["resolved"]["showHint"] is True'
 [ "$(stat -c '%a' "$TH/.vibefocus/bubble-styles.json")" = "600" ] && check "E4 用户样式文件 0600 权限" 0 || check "E4 用户样式文件 0600 权限" 1
 RC=$(erun "$TH/e4l.json" bubble style list)
-echeck "E4 style list 缺失/命中用户样式（count=5）" "$RC" "$TH/e4l.json" \
-  'd["count"]==5 and any(s["id"]=="e2e-dense2" and not s["builtin"] for s in d["styles"]) and "warnings" not in d'
+echeck "E4 style list 缺失/命中用户样式（count=7）" "$RC" "$TH/e4l.json" \
+  'd["count"]==7 and any(s["id"]=="e2e-dense2" and not s["builtin"] for s in d["styles"]) and "warnings" not in d'
 
 # E5 --file / --stdin 输入
 printf '%s' '{"id":"e2e-file","parent":"sakura","accent":"#123456"}' > "$TH/in-theme.json"

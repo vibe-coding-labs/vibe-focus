@@ -57,7 +57,7 @@ enum InputBubblePreferences {
     /// B385：版式样式变化广播——气泡开着时重排内容（不重建面板，文本/选区保留）
     static let styleDidChangeNotification = Notification.Name("InputBubbleStyleDidChange")
 
-    /// B384：当前主题 id（内置 cream/sakura/midnight/terminal/paper/mono 或
+    /// B384：当前主题 id（内置 cream/sakura/midnight/terminal/paper/mono/contrast/sunwarm/forest/morandi 或
     /// ~/.vibefocus/bubble-themes.json 里的自定义 id）。未设置回落 cream；
     /// 主题实际解析归 InputBubbleThemeCatalog.activeTheme（无效 id 由它兜底）。
     static var themeID: String {
@@ -93,7 +93,7 @@ enum InputBubblePreferences {
         }
     }
 
-    /// B385：当前版式样式 id（内置 standard/compact/relaxed/minimal 或
+    /// B385：当前版式样式 id（内置 standard/compact/relaxed/minimal/wide/dense 或
     /// ~/.vibefocus/bubble-styles.json 里的自定义 id）。未设置回落 standard；
     /// 实际解析归 InputBubbleStyleCatalog.activeStyle（无效 id 由它兜底）。
     static var styleID: String {

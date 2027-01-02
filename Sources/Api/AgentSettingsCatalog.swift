@@ -142,7 +142,7 @@ enum AgentSettingsCatalog {
         AgentSettingSpec(key: "bubble.theme", category: "bubble", kind: .text(maxLength: 64), summary: "气泡主题 id（内置或 ~/.vibefocus/bubble-themes.json 自定义）", sample: "sakura"),
         AgentSettingSpec(key: "bubble.appearance", category: "bubble", kind: .option(cases: ["system", "light", "dark"]), summary: "气泡外观策略（跟随系统/始终亮/始终暗）", sample: "dark"),
         // B385 版式样式：与主题正交（留白/底栏/控件显隐/行距），开放集合同主题
-        AgentSettingSpec(key: "bubble.style", category: "bubble", kind: .text(maxLength: 64), summary: "气泡版式样式 id（内置 standard/compact/relaxed/minimal 或 ~/.vibefocus/bubble-styles.json 自定义）", sample: "compact"),
+        AgentSettingSpec(key: "bubble.style", category: "bubble", kind: .text(maxLength: 64), summary: "气泡版式样式 id（内置 standard/compact/relaxed/minimal/wide/dense 或 ~/.vibefocus/bubble-styles.json 自定义）", sample: "compact"),
         // 终端网格
         AgentSettingSpec(key: "grid.rows", category: "grid", kind: .int(range: 1...8), summary: "网格行数", sample: 2),
         AgentSettingSpec(key: "grid.cols", category: "grid", kind: .int(range: 1...8), summary: "网格列数", sample: 3),

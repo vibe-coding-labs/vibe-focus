@@ -207,8 +207,8 @@ swiftc -o /tmp/arch Tests/Standalone/ArchitectureConformanceTests.swift && /tmp/
 
 | 能力 | 事实源 | 状态 |
 |---|---|---|
-| 内置主题 6 套（cream/sakura/midnight/terminal/paper/mono） | `InputBubbleThemeCatalog.builtins` | ✓ 已实现 |
-| 内置版式样式 4 套（standard/compact/relaxed/minimal） | `InputBubbleStyleCatalog.builtins` | ✓ 已实现 |
+| 内置主题 10 套（cream/sakura/midnight/terminal/paper/mono + contrast/sunwarm/forest/morandi） | `InputBubbleThemeCatalog.builtins` | ✓ 已实现 |
+| 内置版式样式 6 套（standard/compact/relaxed/minimal/wide/dense） | `InputBubbleStyleCatalog.builtins` | ✓ 已实现 |
 | 自定义主题文件 ~/.vibefocus/bubble-themes.json（数组/{"themes":[]}/单对象，parent 继承、告警、钳制） | `InputBubbleThemeCatalog.parseUserThemes` | ✓ 已实现 |
 | 自定义样式文件 ~/.vibefocus/bubble-styles.json | `InputBubbleStyleCatalog.parseUserStyles` | ✓ 已实现 |
 | 设置页主题/样式选择器 + 刷新自定义 + 预览 | `SettingsView+InputBubbleSection.swift:163-260` | ✓ 已实现 |
@@ -264,7 +264,7 @@ swiftc -o /tmp/arch Tests/Standalone/ArchitectureConformanceTests.swift && /tmp/
   `InputBubbleThemeDocument.swift` 274（ThemeAppearanceOverride + BubbleThemeDocument /
   ThemeColorDocument / ThemeFontDocument + InputBubbleThemeResolver）。
 - `Sources/Bubble/InputBubbleThemeCatalog.swift` 474 → `InputBubbleThemeCatalog.swift` 279
-  （hex 助手/文件路径/内置 6 主题/缓存/字体家族可用性）+ `InputBubbleThemeCatalog+UserFiles.swift` 203
+  （hex 助手/文件路径/内置 10 主题/缓存/字体家族可用性）+ `InputBubbleThemeCatalog+UserFiles.swift` 203
   （reloadUserThemes/parseUserThemes/parseUserThemesFile/生效主题/exampleJSON；decodeDocuments/indented
   由 private 改 internal 供 extension 跨文件调用）。
 - `Sources/Bubble/InputBubbleLogic.swift` 621 → `InputBubbleLogic.swift` 237（决策计划）+

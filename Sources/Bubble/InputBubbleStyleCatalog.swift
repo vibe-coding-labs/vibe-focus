@@ -7,7 +7,7 @@ import AppKit
 // Sources/Bubble/InputBubbleStyleCatalog.swift — 气泡版式样式目录（B385，2026-12-22）
 //
 // 职责边界：
-// - 内置样式（standard / compact / relaxed / minimal）的逐字段完整定义；
+// - 内置样式（standard / compact / relaxed / minimal / wide / dense）的逐字段完整定义；
 // - 用户样式文件 ~/.vibefocus/bubble-styles.json 的读写与合并（InputBubbleStyleResolver）；
 // - 生效样式查询（受 InputBubblePreferences.styleID 驱动）；
 // - 设置页与 Agent 通道共用的「可用样式清单 / JSON 模板」。
@@ -84,6 +84,63 @@ enum InputBubbleStyleCatalog {
             showHint: false, showHistoryButton: false, showResizeGrip: false,
             textInsetX: 4, textInsetY: 4, lineFragmentPadding: 4,
             lineHeightMultiple: 1.0, borderWidth: 0, hasShadow: false
+        ),
+        // 宽松宽屏：20px 留白 + 1.3 行距 + 32px 底栏 + 560px 历史面板，宽屏长文更舒展
+        InputBubbleStyleSpec(
+            id: "wide", name: "宽松宽屏", summary: "20px 留白 + 1.3 行距 + 32px 底栏 + 560px 历史面板，宽屏长文更舒展",
+            baseID: "wide", isBuiltin: true,
+            contentInsetX: 20, contentTopGap: 20, barHeight: 32,
+            barInsetX: 14, controlGap: 8,
+            showHint: true, showHistoryButton: true, showResizeGrip: true,
+            textInsetX: 7, textInsetY: 7, lineFragmentPadding: 7,
+            lineHeightMultiple: 1.3, borderWidth: 1.0, hasShadow: true,
+            gripSide: 16, gripTrailing: 8, gripYOffset: 2,
+            buttonWidth: 64, buttonHeight: 20, buttonY: 6, buttonGripGap: 6,
+            historyY: 8, historyWidth: 34, historyHeight: 16,
+            hintY: 10, hintHeight: 16, hintRightGap: 8, scrollMinHeight: 18,
+            closeSide: 18, closeMargin: 6,
+            panelWidth: 560, panelHeightRatio: 1.25, panelHeightMin: 360, panelVerticalMargin: 40,
+            scrollX: 8, scrollY: 34, scrollBottomGap: 8,
+            headerHeight: 64, headerTitleX: 16, headerTitleWidth: 100, headerTitleHeight: 20,
+            headerTitleYInset: 32, toastX: 118, toastYInset: 30, toastWidthInset: 220, toastHeight: 16,
+            closeTrailing: 36, closeButtonWidth: 22, clearTrailing: 108, clearButtonWidth: 68,
+            headerButtonHeight: 20, segmentedX: 16, segmentedYInset: 62, segmentedWidth: 150,
+            segmentedHeight: 24, countX: 176, countYInset: 58, countWidth: 96, countHeight: 16,
+            searchX: 282, searchTrailing: 16, searchHeight: 24,
+            rowCollapsedHeight: 68, rowExpandedExtraHeight: 260, rowSpacing: 10,
+            rowHeaderTopInset: 26, badgeHeight: 16, smallButtonSize: 18, rowActionWidth: 36,
+            previewHeight: 17, expandedY: 32, expandedBottomPad: 18
+        ),
+        // 紧凑密集：6px 留白 + 0.95 行距 + 20px 底栏，最小占用多行显示
+        InputBubbleStyleSpec(
+            id: "dense", name: "紧凑密集", summary: "6px 留白 + 0.95 行距 + 20px 底栏，最小占用多行显示",
+            baseID: "dense", isBuiltin: true,
+            contentInsetX: 6, contentTopGap: 8, barHeight: 20,
+            barInsetX: 6, controlGap: 3,
+            showHint: false, showHistoryButton: true, showResizeGrip: true,
+            textInsetX: 2, textInsetY: 2, lineFragmentPadding: 2,
+            lineHeightMultiple: 0.95, borderWidth: 1.0, hasShadow: false,
+            gripSide: 12, gripTrailing: 4, gripYOffset: 1,
+            buttonWidth: 52, buttonHeight: 16, buttonY: 4, buttonGripGap: 6,
+            historyY: 5, historyWidth: 26, historyHeight: 12,
+            hintY: 6, hintHeight: 12, hintRightGap: 4, scrollMinHeight: 12,
+            closeSide: 14, closeMargin: 4,
+            panelWidth: 420, panelHeightRatio: 1.1, panelHeightMin: 260, panelVerticalMargin: 28,
+            scrollX: 6, scrollY: 22, scrollBottomGap: 4,
+            headerHeight: 48, headerTitleX: 12, headerTitleWidth: 82, headerTitleHeight: 16,
+            headerTitleYInset: 20, toastX: 100, toastYInset: 18, toastWidthInset: 172, toastHeight: 12,
+            closeTrailing: 28, closeButtonWidth: 18, clearTrailing: 88, clearButtonWidth: 54,
+            headerButtonHeight: 16, segmentedX: 12, segmentedYInset: 40, segmentedWidth: 118,
+            segmentedHeight: 20, countX: 138, countYInset: 36, countWidth: 74, countHeight: 12,
+            searchX: 222, searchTrailing: 12, searchHeight: 20,
+            rowCollapsedHeight: 44, rowExpandedExtraHeight: 200, rowSpacing: 2,
+            rowX: 1, rowYOffset: 2, rowWidthInset: 3, rowListPad: 2,
+            rowHeaderTopInset: 18, rowLineHeight: 12, badgeX: 8, badgeHeight: 12,
+            draftBadgeWidth: 30, submittedBadgeWidth: 42, timeGap: 6, timeWidth: 64, timeHeight: 12,
+            deleteTrailing: 22, smallButtonSize: 14, rowActionWidth: 28, rowActionGap: 3,
+            titleGap: 4, titleMargin: 8, previewX: 8, previewY: 6, previewHeight: 13,
+            expandedX: 8, expandedY: 24, expandedBottomPad: 10,
+            textInsetWidth: 20, panelOriginMargin: 6
         )
     ]
 
@@ -282,7 +339,7 @@ enum InputBubbleStyleCatalog {
         let readme = [
             "VibeFocus 输入气泡自定义版式样式示例。改完复制为 bubble-styles.json。",
             "styles 数组每项一套样式；除 id 外字段全可省略（省略=从 parent 继承）。",
-            "parent 填内置 id（standard/compact/relaxed/minimal）或另一套自定义样式 id；parents 为多 parent 回退链（parent 优先，parents 顺延），version 缺省 1。",
+            "parent 填内置 id（standard/compact/relaxed/minimal/wide/dense）或另一套自定义样式 id；parents 为多 parent 回退链（parent 优先，parents 顺延），version 缺省 1。",
             "全部 100 个字段（几何 token/显隐开关/行距/阴影）用 bubble style list（fields/spec）或 Resources/schema/bubble-style.schema.json 查看。",
             "数值类字段越界会被夹到合法域并给出告警；布尔字段控制提示/历史钮/握把/阴影。",
             "主题可通过 styleRef（引用本文件某 id）或内联 style 对象绑定样式；也可用 bubble style template/create/validate 命令行自建。",

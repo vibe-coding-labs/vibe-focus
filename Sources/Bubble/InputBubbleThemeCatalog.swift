@@ -7,7 +7,7 @@ import AppKit
 // Sources/Bubble/InputBubbleThemeCatalog.swift — 气泡主题目录（B384，2026-12-22）
 //
 // 职责边界：
-// - 内置主题（cream/sakura/midnight/terminal/paper/mono）的逐字段完整定义；
+// - 内置主题（cream/sakura/midnight/terminal/paper/mono/contrast/sunwarm/forest/morandi）的逐字段完整定义；
 // - 用户主题文件 ~/.vibefocus/bubble-themes.json 的读写与合并（InputBubbleThemeResolver）；
 // - 生效主题查询（受 InputBubblePreferences.themeID / appearanceOverride 驱动）；
 // - 设置页与 Agent 通道共用的「可用主题清单/JSON 模板」。
@@ -220,6 +220,119 @@ enum InputBubbleThemeCatalog {
             cornerRadius: 9,
             buttonStyle: .solidRounded,
             font: .system(weight: 400)
+        ),
+        // 高对比无障碍：纯黑白极值 + 2px 描边 + 方角按钮，亮暗双槽 WCAG 全过
+        InputBubbleThemeSpec(
+            id: "contrast", name: "高对比无障碍", summary: "纯黑白极值高对比，亮暗双槽 WCAG 全过",
+            baseID: "contrast", isBuiltin: true,
+            background: pair(dark: 0x000000, light: 0xFFFFFF),
+            backgroundAlpha: 1.0,
+            border: pair(dark: 0xFFFFFF, light: 0x000000),
+            accent: pair(dark: 0xFFD60A, light: 0x0033CC),
+            accentPeach: pair(dark: 0xFFB84D, light: 0x0055DD),
+            text: pair(dark: 0xFFFFFF, light: 0x000000),
+            dim: pair(dark: 0xD9D9D9, light: 0x1F1F1F),
+            hint: pair(dark: 0xCFCFCF, light: 0x2A2A2A),
+            codeBackground: pair(dark: 0x1A1A1A, light: 0xF0F0F0),
+            draftBadge: pair(dark: 0xFFD60A, light: 0x7A3800),
+            rowFill: ThemeColorPair(
+                light: hex(0x000000).withAlpha(0x0A),
+                dark: hex(0xFFFFFF).withAlpha(0x0D)
+            ),
+            rowBorder: pair(dark: 0xFFFFFF, light: 0x000000),
+            cornerRadius: 0,
+            buttonStyle: .square,
+            font: ThemeFontSpec(family: nil, size: 15, weight: 600),
+            buttonText: pair(dark: 0x000000, light: 0xFFFFFF),
+            outlineStrokeWidth: 2.0, squareCornerRadius: 0,
+            closeStrokeWidth: 2.0,
+            panelBorderWidth: 2, rowBorderWidth: 2,
+            headingBoldMinLevel: 4, headingAccentMaxLevel: 2,
+            roleFonts: [
+                "button": ThemeFontSpec(family: nil, size: 12, weight: 700),
+                "hint": ThemeFontSpec(family: nil, size: 11, weight: 500)
+            ]
+        ),
+        // 护眼暖阳：暖琥珀纸感底色 + 低蓝光长时间写作
+        InputBubbleThemeSpec(
+            id: "sunwarm", name: "护眼暖阳", summary: "暖琥珀纸感护眼底色，低蓝光长时间写作",
+            baseID: "sunwarm", isBuiltin: true,
+            background: pair(dark: 0x1C1710, light: 0xFBF2DE),
+            backgroundAlpha: 0.97,
+            border: pair(dark: 0x3D3223, light: 0xE6D3AE),
+            accent: pair(dark: 0xFBBF24, light: 0xB45309),
+            accentPeach: pair(dark: 0xF59E0B, light: 0xA85A00),
+            text: pair(dark: 0xF5E9D0, light: 0x3B2A12),
+            dim: pair(dark: 0xBFAE90, light: 0x6B5636),
+            hint: pair(dark: 0xC9BBA0, light: 0x7A5F33),
+            codeBackground: pair(dark: 0x2A2118, light: 0xF2E4C8),
+            draftBadge: pair(dark: 0xFBBF24, light: 0x8A5300),
+            rowFill: ThemeColorPair(light: hex(0xFFFFFF).withAlpha(0x80), dark: hex(0xFFFFFF).withAlpha(0x0C)),
+            rowBorder: pair(dark: 0x3D3223, light: 0xE6D3AE),
+            cornerRadius: 14,
+            buttonStyle: .gradientPill,
+            font: .system(weight: 400),
+            buttonText: pair(dark: 0x1C1710, light: 0xFFFFFF),
+            headingFontSizes: [1: 22, 2: 18, 3: 16, 4: 14.5, 5: 13.5, 6: 12.5],
+            headingBoldMinLevel: 4, headingAccentMaxLevel: 2,
+            roleFonts: [
+                "title": ThemeFontSpec(family: nil, size: 14, weight: 600),
+                "preview": ThemeFontSpec(family: nil, size: 12, weight: 400),
+                "meta": ThemeFontSpec(family: nil, size: 10, weight: 500)
+            ]
+        ),
+        // 森系：松绿林间底色 + Helvetica Neue 正文
+        InputBubbleThemeSpec(
+            id: "forest", name: "森系", summary: "松绿林间底色，草木系工作氛围",
+            baseID: "forest", isBuiltin: true,
+            background: pair(dark: 0x0F1A12, light: 0xEEF4EC),
+            backgroundAlpha: 0.97,
+            border: pair(dark: 0x22382B, light: 0xC5DCC6),
+            accent: pair(dark: 0x6FCF97, light: 0x1E7A46),
+            accentPeach: pair(dark: 0xA6E3B8, light: 0x2F7A4E),
+            text: pair(dark: 0xE3F0E0, light: 0x17301F),
+            dim: pair(dark: 0x9DB5A4, light: 0x47624C),
+            hint: pair(dark: 0xAEC3B2, light: 0x46604E),
+            codeBackground: pair(dark: 0x1A2A1E, light: 0xDDE9DA),
+            draftBadge: pair(dark: 0xE8C45C, light: 0x7A5600),
+            rowFill: ThemeColorPair(light: hex(0xFFFFFF).withAlpha(0x80), dark: hex(0xFFFFFF).withAlpha(0x0C)),
+            rowBorder: pair(dark: 0x22382B, light: 0xC5DCC6),
+            cornerRadius: 12,
+            buttonStyle: .solidRounded,
+            font: ThemeFontSpec(family: "Helvetica Neue", size: 13, weight: 400),
+            buttonText: pair(dark: 0x0F1A12, light: 0xFFFFFF),
+            headingBoldMinLevel: 4,
+            roleFonts: [
+                "body": ThemeFontSpec(family: "Helvetica Neue", size: 13, weight: 400),
+                "hint": ThemeFontSpec(family: nil, size: 10.5, weight: 500)
+            ]
+        ),
+        // 莫兰迪大地：低饱和灰褐大地色 + 描边按钮
+        InputBubbleThemeSpec(
+            id: "morandi", name: "莫兰迪大地", summary: "低饱和灰褐大地色，柔和克制",
+            baseID: "morandi", isBuiltin: true,
+            background: pair(dark: 0x211F1E, light: 0xECE7E0),
+            backgroundAlpha: 0.97,
+            border: pair(dark: 0x4A4540, light: 0xCFC7BC),
+            accent: pair(dark: 0xD7A28A, light: 0x8F5A45),
+            accentPeach: pair(dark: 0xE8C0AC, light: 0x8F5A45),
+            text: pair(dark: 0xECE5DC, light: 0x3A332C),
+            dim: pair(dark: 0xA79C90, light: 0x6E645A),
+            hint: pair(dark: 0xB3A89C, light: 0x6B6156),
+            codeBackground: pair(dark: 0x2C2926, light: 0xDFD8D0),
+            draftBadge: pair(dark: 0xE2B16B, light: 0x85561C),
+            rowFill: ThemeColorPair(light: hex(0xFFFFFF).withAlpha(0x80), dark: hex(0xFFFFFF).withAlpha(0x0C)),
+            rowBorder: pair(dark: 0x4A4540, light: 0xCFC7BC),
+            cornerRadius: 10,
+            buttonStyle: .outline,
+            font: .system(weight: 400),
+            buttonText: pair(dark: 0x211F1E, light: 0xFFFFFF),
+            outlineStrokeWidth: 1.6, buttonCornerRadius: 8,
+            headingAccentMaxLevel: 2,
+            roleFonts: [
+                "title": ThemeFontSpec(family: nil, size: 14, weight: 500),
+                "preview": ThemeFontSpec(family: nil, size: 11.5, weight: 400)
+            ]
         )
     ]
 

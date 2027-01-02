@@ -5,7 +5,7 @@ import SwiftUI
 
 // Tests/Runner/RunnerBubbleStyleTests.swift — 输入气泡版式样式（B385，2026-12-22）直测：
 // 值模型（默认字段 = B175 起沿用的版式数值）、样式解析合并（继承/钳制/告警/布尔覆盖）、
-// 用户样式文件解析（形态宽容/坏条目/重复/环/缺 parent）、目录（内置四套 + 生效样式回退）、
+// 用户样式文件解析（形态宽容/坏条目/重复/环/缺 parent）、目录（内置六套 + 生效样式回退）、
 // 偏好 styleID（读写/归一/广播）、布局 contentFrames 随样式变化、卡片热刷、Agent 通道
 // （settings 白名单 bubble.style + CLI 解析 + 本地直读清单 + SKILL 说明）、示例模板自检。
 
@@ -90,8 +90,8 @@ extension RunnerHarness {
             check("styleBuiltin: 宽松行距 > 1、留白 > 标准",
                   relaxed.lineHeightMultiple > 1.0 && relaxed.contentInsetX > standard.contentInsetX)
             check("styleBuiltin: 极简无描边无阴影", minimal.borderWidth == 0 && !minimal.hasShadow)
-            check("styleBuiltin: 四套 id 齐备且唯一",
-                  InputBubbleStyleCatalog.knownStyleIDs == ["standard", "compact", "relaxed", "minimal"])
+            check("styleBuiltin: 六套 id 齐备且唯一",
+                  InputBubbleStyleCatalog.knownStyleIDs == ["standard", "compact", "relaxed", "minimal", "wide", "dense"])
             // 越界契约自健：内置样式自身全部落在合法域
             var outOfRange = false
             for builtin in InputBubbleStyleCatalog.builtins {
@@ -619,7 +619,7 @@ extension RunnerHarness {
                   && std.previewX == 10 && std.previewY == 8 && std.previewHeight == 15
                   && std.expandedX == 10 && std.expandedY == 28 && std.expandedBottomPad == 14
                   && std.textInsetWidth == 24 && std.panelOriginMargin == 8)
-            check("styleToken: 四套内置样式全部新几何落在合法夹取域",
+            check("styleToken: 六套内置样式全部新几何落在合法夹取域",
                   InputBubbleStyleCatalog.builtins.allSatisfy { s in
                       InputBubbleStyleSpec.panelWidthClamp.contains(s.panelWidth)
                       && InputBubbleStyleSpec.geometryClamp.contains(s.headerHeight)
@@ -629,6 +629,62 @@ extension RunnerHarness {
                       && InputBubbleStyleSpec.gripSideClamp.contains(s.gripSide)
                       && InputBubbleStyleSpec.closeSideClamp.contains(s.closeSide)
                       && InputBubbleStyleSpec.buttonWidthClamp.contains(s.buttonWidth)
+                  })
+            let wideStyle = InputBubbleStyleCatalog.builtinsByID["wide"]!
+            let denseStyle = InputBubbleStyleCatalog.builtinsByID["dense"]!
+            check("styleBuiltin: wide 宽松宽屏（20px 留白/1.3 行距/32px 底栏/560px 面板）",
+                  wideStyle.name == "宽松宽屏" && wideStyle.isBuiltin
+                  && wideStyle.contentInsetX == 20 && wideStyle.contentTopGap == 20
+                  && wideStyle.barHeight == 32 && wideStyle.barInsetX == 14 && wideStyle.controlGap == 8
+                  && wideStyle.textInsetX == 7 && wideStyle.lineFragmentPadding == 7
+                  && wideStyle.lineHeightMultiple == 1.3 && wideStyle.hasShadow
+                  && wideStyle.panelWidth == 560 && wideStyle.panelHeightRatio == 1.25
+                  && wideStyle.panelHeightMin == 360 && wideStyle.headerHeight == 64
+                  && wideStyle.rowCollapsedHeight == 68 && wideStyle.rowExpandedExtraHeight == 260
+                  && wideStyle.rowSpacing == 10 && wideStyle.showHint && wideStyle.showHistoryButton
+                  && wideStyle.showResizeGrip)
+            check("styleBuiltin: dense 紧凑密集（6px 留白/0.95 行距/20px 底栏/无提示）",
+                  denseStyle.name == "紧凑密集" && denseStyle.isBuiltin
+                  && denseStyle.contentInsetX == 6 && denseStyle.contentTopGap == 8
+                  && denseStyle.barHeight == 20 && denseStyle.barInsetX == 6 && denseStyle.controlGap == 3
+                  && denseStyle.textInsetX == 2 && denseStyle.lineFragmentPadding == 2
+                  && denseStyle.lineHeightMultiple == 0.95 && !denseStyle.hasShadow
+                  && denseStyle.panelWidth == 420 && denseStyle.panelHeightRatio == 1.1
+                  && denseStyle.panelHeightMin == 260 && denseStyle.headerHeight == 48
+                  && denseStyle.rowCollapsedHeight == 44 && denseStyle.rowExpandedExtraHeight == 200
+                  && denseStyle.rowSpacing == 2 && !denseStyle.showHint && denseStyle.showHistoryButton
+                  && denseStyle.showResizeGrip)
+            check("styleBuiltin: wide 比 relaxed 更舒展；dense 比 compact 更紧凑",
+                  wideStyle.contentInsetX > relaxed.contentInsetX
+                  && wideStyle.lineHeightMultiple > relaxed.lineHeightMultiple
+                  && wideStyle.barHeight > relaxed.barHeight
+                  && wideStyle.panelWidth > relaxed.panelWidth
+                  && denseStyle.contentInsetX < compact.contentInsetX
+                  && denseStyle.lineHeightMultiple < compact.lineHeightMultiple
+                  && denseStyle.barHeight < compact.barHeight
+                  && denseStyle.panelWidth < compact.panelWidth)
+            check("styleBuiltin: 新样式 contentFrames 在 320×100 至极端正无负宽（wide/dense）",
+                  stride(from: 320, through: 720, by: 40).allSatisfy { w in
+                      stride(from: 100, through: 300, by: 20).allSatisfy { h in
+                          let size = CGSize(width: CGFloat(w), height: CGFloat(h))
+                          return [wideStyle, denseStyle].allSatisfy { s in
+                              let f = InputBubbleLayout.contentFrames(for: size, style: s)
+                              return f.scroll.height > 0 && f.scroll.width > 0
+                                  && f.hint.width >= 0 && f.button.width > 0 && f.grip.width > 0
+                                  && f.history.width > 0 && f.close.width > 0
+                          }
+                      }
+                  })
+            check("styleBuiltin: 新样式 header 控件不越界且全几何可解析",
+                  [wideStyle, denseStyle].allSatisfy { s in
+                      s.searchX + s.searchTrailing < s.panelWidth
+                      && s.segmentedX + s.segmentedWidth <= s.searchX - 4
+                      && s.countX + s.countWidth <= s.searchX
+                      && s.closeTrailing >= s.closeButtonWidth
+                      && s.clearTrailing >= s.clearButtonWidth
+                      && s.segmentedYInset + s.segmentedHeight <= s.panelHeightMin
+                      && s.scrollY + s.headerHeight + s.scrollBottomGap < s.panelHeightMin
+                      && InputBubbleStyleCatalog.activeStyle(id: s.id).id == s.id
                   })
             check("styleToken: rowHeight / rowHeaderY helper 默认值",
                   std.rowHeight(isExpanded: false) == 56 && std.rowHeight(isExpanded: true) == 286

@@ -160,7 +160,7 @@ private struct InputBubbleSectionView: View {
             // B384：主题样式（内置多套 + 用户自定义 JSON；强制外观预览）
             SettingsRow(
                 title: "气泡主题",
-                detail: "内置奶油暖底/樱花淡粉/深夜蓝调/终端绿字/纸墨黑白/中性灰调，也可自定义：在 ~/.vibefocus/bubble-themes.json 写一套主题（示例模板为同目录 bubble-themes.example.json，复制改名即可），点「刷新自定义主题」后出现在下拉框。语法标记保留、只换配色与字体，提交语义不变；切换立即生效，气泡开着时热套用。"
+                detail: "内置奶油暖底/樱花淡粉/深夜蓝调/终端绿字/纸墨黑白/中性灰调/高对比无障碍/护眼暖阳/森系/莫兰迪大地，也可自定义：在 ~/.vibefocus/bubble-themes.json 写一套主题（示例模板为同目录 bubble-themes.example.json，复制改名即可），点「刷新自定义主题」后出现在下拉框。语法标记保留、只换配色与字体，提交语义不变；切换立即生效，气泡开着时热套用。"
             ) {
                 HStack(spacing: 8) {
                     Picker("", selection: $themeID) {
@@ -225,7 +225,7 @@ private struct InputBubbleSectionView: View {
             // B385：版式样式（留白/底栏高度/控件显隐/行距；与主题独立组合）
             SettingsRow(
                 title: "版式样式",
-                detail: "与主题独立组合：主题定配色，样式定留白与控件。内置标准/紧凑/宽松/极简；也可在 ~/.vibefocus/bubble-styles.json 写一套（模板 bubble-styles.example.json），点「刷新自定义样式」后出现。切换立即重排，气泡开着时不丢输入。"
+                detail: "与主题独立组合：主题定配色，样式定留白与控件。内置标准/紧凑/宽松/极简/宽松宽屏/紧凑密集；也可在 ~/.vibefocus/bubble-styles.json 写一套（模板 bubble-styles.example.json），点「刷新自定义样式」后出现。切换立即重排，气泡开着时不丢输入。"
             ) {
                 HStack(spacing: 8) {
                     Picker("", selection: $styleID) {

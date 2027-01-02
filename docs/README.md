@@ -11,6 +11,10 @@
 - [2027-01-02 让 Claude Code 自建 / 校验 / 应用气泡主题与样式（T4）](design/2027-01-02-bubble-agent-cli-create-validate.md)
   — CLI 8 个子命令（create/validate/template/export × theme/style）、退出码与结构化 JSON 契约、
   SKILL/字段表/模板、settings/MCP token 清单与解析结果暴露。
+- [2027-01-02 内置主题 10 套 / 内置样式 6 套扩充（T1）](design/2027-01-02-bubble-builtin-themes-styles-expansion.md)
+  — 新增 contrast/sunwarm/forest/morandi 4 套主题与 wide/dense 2 套样式：亮暗双槽、4 种按钮形、
+  字体家族/字重/字号组合、roleFonts/headingFontSizes 补全与旧 6 主题/standard 零漂移契约。
+
 
 ## bug-patterns/
 

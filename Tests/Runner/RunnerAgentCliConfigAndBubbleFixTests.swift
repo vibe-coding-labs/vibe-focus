@@ -180,10 +180,10 @@ extension RunnerHarness {
             captured.fileHandleForWriting.closeFile()
             let out = String(data: captured.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
             let payload = (try? JSONSerialization.jsonObject(with: Data(out.utf8))) as? [String: Any] ?? [:]
-            check("r48 cli: 缺失文件 list 输出不含假 warnings 且含 6 个内置主题",
+            check("r48 cli: 缺失文件 list 输出不含假 warnings 且含 10 个内置主题",
                   code == AgentCLIExitCode.ok
                   && payload["warnings"] == nil
-                  && (payload["themes"] as? [[String: Any]] ?? []).count == 6)
+                  && (payload["themes"] as? [[String: Any]] ?? []).count == 10)
         }
     }
 }
