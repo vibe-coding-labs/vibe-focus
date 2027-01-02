@@ -25,6 +25,11 @@
   — 给 CLI 的 `bubble theme|style list/validate/export/report/create` 增加 `--remote` 变体（9 个 remote case →
   8 个 `/api/v1/bubble/*` 端点，`runRemoteBubble` + `runViaAPI` body 重载，`--file/--stdin` 解析成 record 注入）；
   同步 AgentOnboarding SKILL 三通道文案、两份 schema 的 `x-channels`、Runner/纯逻辑/e2e(E1–E24) 断言。
+- [2027-01-02 三通道一致性回归与收尾文档（T5）](design/2027-01-02-bubble-three-channel-consistency.md)
+  — 自动化断言把 `AgentApiEndpoint.all`（23）/ `MCPProtocol.tools`（23）/ CLI 可达集（23）三张表
+  做双向集合比较；10 套内置主题、6 套内置样式、三套主题模板与两套样式模板的全量对比度审计回归
+  （含 buttonLabel 口径实测：cream/sakura 4、midnight 3、terminal/mono 2、其余 0，合计 15）；
+  `--consistency` 独立入口 + harness F 段 + 纯逻辑 + Runner 四层测试与口径说明。
 
 
 ## bug-patterns/

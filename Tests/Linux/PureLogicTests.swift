@@ -108,6 +108,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t14BubbleAuthoringTests()
     t2ThemeContrastTests()
     t3BubbleApiTests()
+    t5TriChannelAuditTests()
     return LinuxCheck.summary()
 }
 
@@ -9551,5 +9552,244 @@ func t3BubbleApiTests() {
             params: ["name": "vibefocus_bubble_style_create", "arguments": ["id": "s"]],
             performAPI: { _, _, _ in (403, Data(#"{"ok":false,"code":"settings_write_disabled","message":"denied"}"#.utf8)) })
         check("t3api: MCP 工具遇 403 → isError=true", denied.isError == true)
+    }
+}
+
+
+// MARK: - T5（2027-01-02）：全量对比度审计闭环 + 模板/内置零低回归 + 字段 schema 一致性
+
+// 纯逻辑通道（Tests/Linux/pure_logic_files.txt）；三通道映射（AgentApiEndpoint.all /
+// MCPProtocol.tools / CLI）的跨通道断言在 Tests/Linux/ConsistencyMain.swift（--consistency）
+// 与 Tests/Runner/RunnerBubbleAuthoringTests.swift（T5 块）。这里补齐：全部内置 10 主题 +
+// 6 样式审计结构化断言、buttonLabel 口径下的低对比实测表、模板三套零低、字段 schema 47/100。
+func t5TriChannelAuditTests() {
+    let check = LinuxCheck.check
+    typealias Contrast = InputBubbleThemeContrast
+    typealias Api = AgentBubbleApi
+    do {
+        // A. 全部内置 10 套主题：audit 结构 + 低对比实测（lowCount 含 buttonLabel 口径）
+        let expectedLow: [String: Int] = [
+            "cream": 4, "sakura": 4, "midnight": 3, "terminal": 2, "mono": 2,
+            "paper": 0, "contrast": 0, "sunwarm": 0, "forest": 0, "morandi": 0
+        ]
+        let builtins = InputBubbleThemeCatalog.builtins
+        check("t5: 内置主题 10 套 id 集合与 expectedLow 一致",
+              builtins.count == 10 && Set(builtins.map(\.id)) == Set(expectedLow.keys))
+        var lowOK = true
+        var structureOK = true
+        var textOK = true
+        var coreOK = true
+        var gradeOK = true
+        var warnOK = true
+        var classifyOK = true
+        var summaryOK = true
+        var minCoreExactOK = true
+        var mismatches: [String] = []
+        for spec in builtins {
+            let a = Contrast.audit(spec)
+            let lowCount = (a["lowCount"] as? Int) ?? -1
+            if lowCount != expectedLow[spec.id] {
+                lowOK = false
+                mismatches.append("\(spec.id)=\(lowCount)")
+            }
+            // 结构：id/name/light/dark/pairs/buttonLabel/summary/minRatio/minTextRatio/minCoreRatio/grade
+            guard let light = a["light"] as? [String: Any],
+                  let dark = a["dark"] as? [String: Any],
+                  let lp = light["pairs"] as? [String: Any],
+                  let dp = dark["pairs"] as? [String: Any],
+                  let lb = light["buttonLabel"] as? [String: Any],
+                  let db = dark["buttonLabel"] as? [String: Any],
+                  lb["ratio"] is Double, db["ratio"] is Double,
+                  let minRatio = a["minRatio"] as? Double,
+                  let minText = a["minTextRatio"] as? Double,
+                  let minCore = a["minCoreRatio"] as? Double,
+                  let summary = a["summary"] as? [String: Int],
+                  summary["AAA"] != nil, summary["AA"] != nil,
+                  summary["AA大字"] != nil, summary["偏低"] != nil else {
+                structureOK = false; continue
+            }
+            _ = minRatio
+            // 五件套面齐全（corePairNames = text/dim/hint/accent/draftBadge）
+            let coreNames = InputBubbleThemeContrast.corePairNames
+            if coreNames.count != 5 || !coreNames.allSatisfy({ lp[$0] != nil && dp[$0] != nil }) {
+                structureOK = false
+            }
+            // 亮/暗槽 text 各自 >= 4.5
+            let lr = (lp["text"] as? [String: Any])?["ratio"] as? Double
+            let dr = (dp["text"] as? [String: Any])?["ratio"] as? Double
+            if (lr ?? 0) < 4.5 || (dr ?? 0) < 4.5 || minText < 4.5 - 1e-9 { textOK = false }
+            // minCoreRatio 必须落在五件套面亮/暗槽的最小值（±0.02），避免取到 buttonLabel
+            var minCoreActual = 99.0
+            for name in coreNames {
+                for slot in [lp, dp] {
+                    if let r = (slot[name] as? [String: Any])?["ratio"] as? Double {
+                        minCoreActual = min(minCoreActual, r)
+                    }
+                }
+            }
+            if abs(minCore - minCoreActual) > 0.02 { minCoreExactOK = false }
+            if minCore < 0 || minCore > 21.0001 { coreOK = false }
+            // grade == grade(for: minCoreRatio)
+            if let g = a["grade"] as? String,
+               let gl = a["gradeLabel"] as? String {
+                let expectedGrade = Contrast.grade(for: minCore)
+                if g != expectedGrade.rawValue || gl != expectedGrade.label { gradeOK = false }
+            } else { gradeOK = false }
+            // warnings 条数 == lowCount 且前缀正确
+            let warns = Contrast.lowContrastWarnings(for: a)
+            if warns.count != lowCount || !warns.allSatisfy({ $0.hasPrefix("对比度偏低：") }) {
+                warnOK = false
+            }
+            if let split = Optional(InputBubbleSpecAuthoring.classify(kind: .theme, warnings: warns)) {
+                if !split.errors.isEmpty || split.warnings.count != warns.count { classifyOK = false }
+            } else { classifyOK = false }
+            if summary.values.reduce(0, +) != 12 { summaryOK = false }
+        }
+        check("t5: 10 套内置主题 lowCount 实测（含 buttonLabel）：cream 4 / sakura 4 / midnight 3 / terminal 2 / mono 2 / 其余 5 套 0，实际偏差=\(mismatches)", lowOK)
+        check("t5: 10 套 audit 结构齐全（light/dark pairs 五件套 + buttonLabel + summary 四档）", structureOK)
+        check("t5: 10 套亮/暗槽 text 对比度 >= 4.5（minTextRatio >= 4.5）", textOK)
+        check("t5: minCoreRatio == 五件套面亮/暗槽最小对比度（±0.02，不含 buttonLabel）", minCoreExactOK)
+        check("t5: minCoreRatio 在 (0, 21.0001] 范围内", coreOK)
+        check("t5: grade 与 gradeLabel == grade(for: minCoreRatio)", gradeOK)
+        check("t5: lowContrastWarnings 条数 == lowCount 且前缀「对比度偏低：」", warnOK)
+        check("t5: classify 把对比度 warnings 归 warnings 不归 errors", classifyOK)
+        check("t5: 每套 summary 四档计数之和 == 12（五件套面亮/暗槽 10 + buttonLabel 亮/暗 2）", summaryOK)
+    }
+    do {
+        // B. 模板三套（ocean/my-paper/ink-frame）零低对比零 warnings；模板条目 id 集合
+        let original = InputBubbleThemeCatalog.injectedFontFamilies
+        InputBubbleThemeCatalog.injectedFontFamilies = ["Menlo", "Helvetica Neue"]
+        defer { InputBubbleThemeCatalog.injectedFontFamilies = original }
+        let lex = MainActor.assumeIsolated {
+            InputBubbleThemeCatalog.parseUserThemes(data: Data(InputBubbleThemeCatalog.exampleJSON().utf8))
+        }
+        let ids = Set(lex.themes.values.map(\.id))
+        check("t5: 主题模板三套解析 id == ocean/my-paper/ink-frame 且零 warnings",
+              ids == Set(["ocean", "my-paper", "ink-frame"])
+              && lex.warnings.isEmpty && lex.themes.count == 3)
+        var zeroLow = true
+        for (_, spec) in lex.themes {
+            let a = Contrast.audit(spec)
+            if (a["lowCount"] as? Int) != 0 || !Contrast.lowContrastWarnings(for: a).isEmpty {
+                zeroLow = false
+            }
+        }
+        check("t5: 主题模板三套 contrast lowCount 全 0 且零 contrast warnings", zeroLow)
+        let styleLex = MainActor.assumeIsolated {
+            InputBubbleStyleCatalog.parseUserStyles(data: Data(InputBubbleStyleCatalog.exampleJSON().utf8))
+        }
+        check("t5: 样式模板解析成功且零 warnings（模板套数 \(styleLex.styles.count)）",
+              styleLex.warnings.isEmpty && styleLex.styles.count == 2)
+    }
+    do {
+        // C. 字段 schema：fieldSchema 主题 47 / 样式 100 与 FieldCatalog 键集一致；schema 文件同步
+        let themeFields = InputBubbleSpecFieldCatalog.themeFields
+        let styleFields = InputBubbleSpecFieldCatalog.styleFields
+        let themeSchema = InputBubbleSpecReport.fieldSchema(kind: .theme)
+        let styleSchema = InputBubbleSpecReport.fieldSchema(kind: .style)
+        check("t5: fieldSchema theme 47 键 == InputBubbleSpecFieldCatalog.themeFields",
+              themeFields.count == 47 && themeSchema.count == 47
+              && Set(themeSchema.keys) == Set(themeFields))
+        check("t5: fieldSchema style 100 键 == InputBubbleSpecFieldCatalog.styleFields",
+              styleFields.count == 100 && styleSchema.count == 100
+              && Set(styleSchema.keys) == Set(styleFields))
+        if let themeProps = InputBubbleSpecFieldCatalog.schemaProperties(name: "bubble-theme"),
+           let styleProps = InputBubbleSpecFieldCatalog.schemaProperties(name: "bubble-style") {
+            check("t5: Resources/schema/bubble-theme.schema.json properties == 47 字段清单",
+                  Set(themeProps) == Set(themeFields) && themeProps.count == 47)
+            check("t5: Resources/schema/bubble-style.schema.json properties == 100 字段清单",
+                  Set(styleProps) == Set(styleFields) && styleProps.count == 168 - 68)
+        } else {
+            // cwd 不在仓库根时 schemaProperties 返回 nil，容忍跳过（不静默假红）
+            check("t5: 仓库根可读 Resources/schema/*.schema.json（cwd=\(FileManager.default.currentDirectoryPath)）", false)
+        }
+    }
+    do {
+        // D. 内置样式 6 套：styleEntry 100 字段 == styleFields；每个内置主题 themeEntry 47 字段
+        let styles = InputBubbleStyleCatalog.builtins
+        let styleFields = InputBubbleSpecFieldCatalog.styleFields
+        check("t5: 内置样式 6 套 id 集", styles.count == 6
+              && Set(styles.map(\.id)) == Set(["standard", "compact", "relaxed", "minimal", "wide", "dense"]))
+        var styleEntryOK = true
+        for spec in styles {
+            let entry = InputBubbleSpecReport.styleEntry(spec)
+            if entry.count != 100 || Set(entry.keys) != Set(styleFields) { styleEntryOK = false }
+        }
+        check("t5: 6 套内置样式 styleEntry 各 100 字段且键集 == styleFields", styleEntryOK)
+        let themeFields = InputBubbleSpecFieldCatalog.themeFields
+        var themeEntryOK = true
+        for spec in InputBubbleThemeCatalog.builtins {
+            let entry = InputBubbleSpecReport.themeEntry(spec)
+            if entry.count != 47 || Set(entry.keys) != Set(themeFields) { themeEntryOK = false }
+        }
+        check("t5: 10 套内置主题 themeEntry 各 47 字段且键集 == themeFields", themeEntryOK)
+    }
+    do {
+        // E. Audit 闭环经 AgentBubbleApi（list/validate/export）对全部内置主题可复核
+        let home = tmpDir("t5-audit")
+        defer {
+            try? FileManager.default.removeItem(atPath: home)
+            InputBubbleThemeFiles.homeOverride = nil
+            InputBubbleStyleFiles.homeOverride = nil
+        }
+        MainActor.assumeIsolated {
+            let themes = Api.listThemes(home: home)
+            let rows = themes["themes"] as? [[String: Any]] ?? []
+            let rowsOK = rows.count == 10 && rows.allSatisfy { row in
+                let q = row["quality"] as? [String: Any]
+                return q?["lowCount"] is Int && q?["grade"] is String && q?["minCoreRatio"] is Double
+            }
+            check("t5: AgentBubbleApi.listThemes 10 行均带 quality（lowCount/grade/minCoreRatio）", rowsOK)
+            let styles = Api.listStyles(home: home)
+            check("t5: AgentBubbleApi.listStyles 6 行且 fields/spec 均 100",
+                  (styles["count"] as? Int) == 6
+                  && (styles["fields"] as? [String])?.count == 100
+                  && (styles["spec"] as? [String: Any])?.count == 100)
+            // validate 模板 theme：3 条 contrast 记录全 0 lowCount、无 contrastWarnings
+            let vTheme = Api.validate(kind: .theme, source: "t5",
+                                      data: Data(InputBubbleThemeCatalog.exampleJSON().utf8), home: home)
+            let contrastRows = vTheme["contrast"] as? [[String: Any]] ?? []
+            check("t5: validate(theme 模板) contrast 3 条且 lowCount 全 0 / contrastWarnings 空 / ok",
+                  (vTheme["ok"] as? Bool) == true
+                  && contrastRows.count == 3
+                  && contrastRows.allSatisfy { ($0["lowCount"] as? Int) == 0 }
+                  && (vTheme["contrastWarnings"] as? [String])?.isEmpty == true)
+            // validate 模板 style：无 contrast 键
+            let vStyle = Api.validate(kind: .style, source: "t5",
+                                      data: Data(InputBubbleStyleCatalog.exampleJSON().utf8), home: home)
+            check("t5: validate(style 模板) ok / 零 errors / 无 contrast 与 contrastWarnings 键",
+                  (vStyle["ok"] as? Bool) == true
+                  && (vStyle["errors"] as? [String])?.isEmpty == true
+                  && vStyle["contrast"] == nil && vStyle["contrastWarnings"] == nil)
+            // 单条内置主题 record 校验：cream 的 contrast lowCount == audit(spec).lowCount
+            let specLow = InputBubbleThemeCatalog.builtins.first { $0.id == "cream" }
+                .flatMap { Contrast.audit($0)["lowCount"] as? Int } ?? -1
+            let creamData = try? JSONSerialization.data(withJSONObject: ["themes": [["id": "cream"]]])
+            let vCream = Api.validate(kind: .theme, source: "t5", data: creamData ?? Data(), home: home)
+            let cRow = (vCream["contrast"] as? [[String: Any]])?.first
+            check("t5: validate 单条 cream record 的 contrast.lowCount == audit(spec).lowCount（\(specLow)）且 warnings 同数",
+                  (vCream["ok"] as? Bool) == true
+                  && cRow?["id"] as? String == "cream"
+                  && (cRow?["lowCount"] as? Int) == specLow
+                  && (vCream["contrastWarnings"] as? [String])?.count == specLow
+                  && specLow == 4)
+            // export theme 带 contrast 段（与 audit 一致）；export style 不带
+            let expT = Api.export(kind: .theme, id: "cream", recordData: nil, report: true, home: home)
+            let expContrast = expT["contrast"] as? [String: Any]
+            check("t5: export theme cream 带 contrast 段且 lowCount == 4、report=true",
+                  (expT["ok"] as? Bool) == true
+                  && (expContrast?["lowCount"] as? Int) == 4
+                  && (expT["report"] as? Bool) == true)
+            let expS = Api.export(kind: .style, id: "compact", recordData: nil, report: true, home: home)
+            check("t5: export style compact 不含 contrast 段", expS["contrast"] == nil)
+        }
+    }
+    do {
+        // F. auditAll 全量排序与低对比汇总（审计报告口径不漂移）
+        let sorted = Contrast.auditAll(Array(InputBubbleThemeCatalog.builtinsByID.values))
+        let ids = sorted.compactMap { $0["id"] as? String }
+        let totalLow = sorted.reduce(0) { $0 + (($1["lowCount"] as? Int) ?? 0) }
+        check("t5: auditAll 按 id 升序 10 套且 lowCount 合计 == 15",
+              sorted.count == 10 && ids == ids.sorted() && totalLow == 15)
     }
 }

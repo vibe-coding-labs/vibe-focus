@@ -632,5 +632,297 @@ extension RunnerHarness {
                   && exampleStyle.contains("\"version\"") && exampleStyle.contains("\"parents\"")
                   && exampleStyle.contains("\"parent\""))
         }
+
+        // MARK: T5. 三通道一致性回归 + 全量对比度审计（2027-01-02）
+        do {
+            typealias Contrast = InputBubbleThemeContrast
+            func parsed(_ argv: [String]) -> AgentCLICommand? {
+                if case .command(let c) = AgentCLIRouter.parse(argv) { return c }
+                return nil
+            }
+
+            // A. 三通道映射：AgentApiEndpoint.all（23）↔ MCPProtocol.tools（23）↔ CLI 命令（可达集 23）
+            let endpoints = AgentApiEndpoint.all
+            let tools = MCPProtocol.tools
+            let endpointKeys = endpoints.map { "\($0.method) \($0.path)" }
+            let toolKeys = tools.map { "\($0.method) \($0.path)" }
+            check("t5: AgentApiEndpoint.all 23 端点 / MCPProtocol.tools 23 工具，method+path 双向 1:1 无重复",
+                  endpoints.count == 23 && tools.count == 23
+                  && Set(endpointKeys).count == 23 && Set(toolKeys).count == 23
+                  && Set(endpointKeys) == Set(toolKeys))
+            let expectedBubbleTools: [String: String] = [
+                "vibefocus_bubble_themes_list": "GET /api/v1/bubble/themes",
+                "vibefocus_bubble_styles_list": "GET /api/v1/bubble/styles",
+                "vibefocus_bubble_theme_validate": "POST /api/v1/bubble/theme/validate",
+                "vibefocus_bubble_style_validate": "POST /api/v1/bubble/style/validate",
+                "vibefocus_bubble_theme_export": "POST /api/v1/bubble/theme/export",
+                "vibefocus_bubble_style_export": "POST /api/v1/bubble/style/export",
+                "vibefocus_bubble_theme_create": "POST /api/v1/bubble/theme/create",
+                "vibefocus_bubble_style_create": "POST /api/v1/bubble/style/create"
+            ]
+            let expectedBubbleEndpoints = Set(expectedBubbleTools.values)
+            let bubbleTools = tools.filter { $0.name.hasPrefix("vibefocus_bubble_") }
+            let bubbleToolMap = Dictionary(uniqueKeysWithValues: bubbleTools.map {
+                ($0.name, "\($0.method) \($0.path)")
+            })
+            check("t5: bubble 8 个 MCP 工具 ↔ 8 个 bubble 端点 1:1（name → method+path，required 全空）",
+                  bubbleTools.count == 8 && bubbleToolMap == expectedBubbleTools
+                  && Set(endpointKeys.filter { $0.contains("/api/v1/bubble/") }) == expectedBubbleEndpoints
+                  && bubbleTools.allSatisfy { $0.required.isEmpty })
+            var toolMatchOK = true
+            for t in tools {
+                if AgentApiEndpoint.match(method: t.method, path: t.path) == nil { toolMatchOK = false }
+                if !t.required.allSatisfy({ t.argKeys.contains($0) || t.properties[$0] != nil }) { toolMatchOK = false }
+                if !endpoints.contains(where: { $0.method == t.method && $0.path == t.path }) { toolMatchOK = false }
+            }
+            check("t5: 每个 MCP 工具 path 经 AgentApiEndpoint.match 命中、端点有工具覆盖、required 均有描述",
+                  toolMatchOK)
+
+            // B. CLI 通道：旧 13 + bubble set 2 + --remote 9 + 本地直读 16；可达集 == 全部 23 端点
+            let legacy: [(argv: [String], expected: AgentCLICommand, endpoint: String)] = [
+                (["status"], .status, "GET /api/v1/status"),
+                (["snapshots", "list"], .snapshotsList, "GET /api/v1/snapshots"),
+                (["windows", "move-main", "--id", "1"], .moveMain(windowID: 1), "POST /api/v1/windows/move-main"),
+                (["windows", "float", "--id", "1", "--on"], .float(windowID: 1, on: true), "POST /api/v1/windows/float"),
+                (["windows", "focus", "--id", "1"], .focus(windowID: 1), "POST /api/v1/windows/focus"),
+                (["windows", "layout", "--preset", "leftHalf"], .layout(preset: "leftHalf"), "POST /api/v1/windows/layout"),
+                (["notify", "--text", "hi", "--title", "T"], .notify(text: "hi", title: "T"), "POST /api/v1/notify"),
+                (["space", "switch", "--space", "1"], .spaceSwitch(space: 1), "POST /api/v1/space/switch"),
+                (["grid", "create", "--rows", "2", "--cols", "2"], .gridCreate(rows: 2, cols: 2), "POST /api/v1/grid/create"),
+                (["snapshots", "capture", "--name", "x"], .snapshotCapture(name: "x"), "POST /api/v1/snapshots/capture"),
+                (["snapshots", "restore", "--id", "s1"], .snapshotRestore(id: "s1"), "POST /api/v1/snapshots/restore"),
+                (["settings", "get"], .settingsGet, "GET /api/v1/settings"),
+                (["settings", "set", "--key", "k", "--value", "v"], .settingsSet(key: "k", value: "v"), "POST /api/v1/settings")
+            ]
+            let remote: [(argv: [String], expected: AgentCLICommand, endpoint: String)] = [
+                (["bubble", "theme", "list", "--remote"], .remoteBubbleThemeList, "GET /api/v1/bubble/themes"),
+                (["bubble", "style", "list", "--remote"], .remoteBubbleStyleList, "GET /api/v1/bubble/styles"),
+                (["bubble", "theme", "validate", "--remote"], .remoteBubbleThemeValidate(file: nil, stdin: false), "POST /api/v1/bubble/theme/validate"),
+                (["bubble", "style", "validate", "--remote"], .remoteBubbleStyleValidate(file: nil, stdin: false), "POST /api/v1/bubble/style/validate"),
+                (["bubble", "theme", "export", "--remote", "--id", "cream"], .remoteBubbleThemeExport(id: "cream", file: nil, stdin: false), "POST /api/v1/bubble/theme/export"),
+                (["bubble", "theme", "report", "--remote"], .remoteBubbleThemeReport(id: nil, file: nil, stdin: false), "POST /api/v1/bubble/theme/export"),
+                (["bubble", "style", "export", "--remote", "--id", "standard"], .remoteBubbleStyleExport(id: "standard", file: nil, stdin: false), "POST /api/v1/bubble/style/export"),
+                (["bubble", "theme", "create", "--remote", "--id", "x", "--from", "cream"], .remoteBubbleThemeCreate(id: "x", name: nil, from: "cream", sets: [], file: nil, stdin: false), "POST /api/v1/bubble/theme/create"),
+                (["bubble", "style", "create", "--remote", "--id", "x", "--from", "standard"], .remoteBubbleStyleCreate(id: "x", name: nil, from: "standard", sets: [], file: nil, stdin: false), "POST /api/v1/bubble/style/create")
+            ]
+            let localOnly: [(argv: [String], expected: AgentCLICommand, covers: String?)] = [
+                (["windows", "list"], .windowsList(includeAll: false), "GET /api/v1/windows"),
+                (["sessions", "list"], .sessionsList, "GET /api/v1/sessions"),
+                (["bubble", "theme", "list"], .bubbleThemeList, nil),
+                (["bubble", "style", "list"], .bubbleStyleList, nil),
+                (["bubble", "theme", "template"], .bubbleThemeTemplate, nil),
+                (["bubble", "style", "template"], .bubbleStyleTemplate, nil),
+                (["bubble", "theme", "validate"], .bubbleThemeValidate(file: nil, stdin: false), nil),
+                (["bubble", "style", "validate"], .bubbleStyleValidate(file: nil, stdin: false), nil),
+                (["bubble", "theme", "export"], .bubbleThemeExport(id: nil, file: nil, stdin: false), nil),
+                (["bubble", "style", "export"], .bubbleStyleExport(id: nil, file: nil, stdin: false), nil),
+                (["bubble", "theme", "report"], .bubbleThemeReport(id: nil, file: nil, stdin: false), nil),
+                (["bubble", "theme", "create", "--id", "x", "--from", "cream"], .bubbleThemeCreate(id: "x", name: nil, from: "cream", sets: [], file: nil, stdin: false), nil),
+                (["bubble", "style", "create", "--id", "x", "--from", "standard"], .bubbleStyleCreate(id: "x", name: nil, from: "standard", sets: [], file: nil, stdin: false), nil),
+                (["help"], .help, nil),
+                (["skill", "list"], .skillList(host: .claude), nil),
+                (["mcp", "status"], .mcpStatus(host: .claude), nil)
+            ]
+            var legacyOK = true
+            var legacyKeys: [String] = []
+            for item in legacy {
+                guard let cmd = parsed(item.argv), cmd == item.expected,
+                      let ep = cmd.apiEndpoint, "\(ep.method) \(ep.path)" == item.endpoint else { legacyOK = false; continue }
+                legacyKeys.append(item.endpoint)
+            }
+            check("t5: 旧 CLI 13 条命令经 AgentCLIRouter.parse 解析且 apiEndpoint 指向预期端点", legacyOK)
+            let bubbleSetOK = parsed(["bubble", "theme", "set", "--id", "cream"]) == .bubbleThemeSet(id: "cream")
+                && parsed(["bubble", "style", "set", "--id", "standard"]) == .bubbleStyleSet(id: "standard")
+                && parsed(["bubble", "theme", "set", "--id", "cream"])?.apiEndpoint == AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
+                && parsed(["bubble", "style", "set", "--id", "standard"])?.apiEndpoint == AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
+            check("t5: bubble theme/style set 解析为设置写命令（apiEndpoint == POST /api/v1/settings）", bubbleSetOK)
+            var remoteOK = true
+            var remoteKeys: Set<String> = []
+            for item in remote {
+                guard let cmd = parsed(item.argv), cmd == item.expected,
+                      let ep = cmd.apiEndpoint, "\(ep.method) \(ep.path)" == item.endpoint else { remoteOK = false; continue }
+                remoteKeys.insert(item.endpoint)
+            }
+            check("t5: CLI --remote 9 条命令解析且 apiEndpoint 指向 8 个 bubble 端点（去重 == 8）",
+                  remoteOK && remoteKeys == expectedBubbleEndpoints && remoteKeys.count == 8)
+            var localOK = true
+            var localCovered: Set<String> = []
+            for item in localOnly {
+                guard let cmd = parsed(item.argv), cmd == item.expected, cmd.apiEndpoint == nil else { localOK = false; continue }
+                if let covers = item.covers { localCovered.insert(covers) }
+            }
+            check("t5: 本地直读/本地执行 16 条命令解析且 apiEndpoint == nil；windows/sessions 覆盖两 GET",
+                  localOK && localCovered == ["GET /api/v1/windows", "GET /api/v1/sessions"])
+            let cliReachable = Set(legacyKeys).union(remoteKeys).union(localCovered)
+            check("t5: CLI 可达端点全集 ∪ 本地直读覆盖 == AgentApiEndpoint.all 全部 23 条，无悬挂映射",
+                  cliReachable == Set(endpointKeys) && cliReachable.count == 23
+                  && Set(legacyKeys).union(remoteKeys).isSubset(of: Set(endpointKeys)))
+            let usage = AgentCLIRouter.usage
+            let usageMarkers = ["windows list", "sessions list", "snapshots list", "settings get",
+                                "bubble theme list", "bubble theme set", "bubble style list", "bubble style set",
+                                "bubble theme|style validate", "bubble theme|style export", "bubble theme report",
+                                "bubble theme|style create", "list --remote", "--remote 说明", "help"]
+            check("t5: AgentCLIRouter.usage 含全部关键子命令用法（含 --remote 说明）",
+                  usageMarkers.allSatisfy { usage.contains($0) })
+
+            // C. 字段 schema 对齐（fieldSchema 与文档字段 / Resources/schema properties）
+            let themeFields = InputBubbleSpecFieldCatalog.themeFields
+            let styleFields = InputBubbleSpecFieldCatalog.styleFields
+            let themeSchema = InputBubbleSpecReport.fieldSchema(kind: .theme)
+            let styleSchema = InputBubbleSpecReport.fieldSchema(kind: .style)
+            check("t5: 字段清单 theme 47 / style 100；fieldSchema 键集 == 字段清单",
+                  themeFields.count == 47 && styleFields.count == 100
+                  && Set(themeSchema.keys) == Set(themeFields)
+                  && Set(styleSchema.keys) == Set(styleFields))
+            let repoRoot = ((#filePath as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent
+            let rootPath = (repoRoot as NSString).deletingLastPathComponent
+            let themeProps = InputBubbleSpecFieldCatalog.schemaProperties(name: "bubble-theme", root: rootPath)
+            let styleProps = InputBubbleSpecFieldCatalog.schemaProperties(name: "bubble-style", root: rootPath)
+            check("t5: Resources/schema properties == 47 / 100 字段清单（仓库根由 #filePath 推导）",
+                  themeProps == themeFields && themeProps?.count == 47
+                  && styleProps == styleFields && styleProps?.count == 100)
+
+            // D. 全量对比度审计：10 套内置主题 + 模板三套 + 样式 6 套
+            let expectedLow: [String: Int] = [
+                "cream": 4, "sakura": 4, "midnight": 3, "terminal": 2, "mono": 2,
+                "paper": 0, "contrast": 0, "sunwarm": 0, "forest": 0, "morandi": 0
+            ]
+            let builtins = InputBubbleThemeCatalog.builtins
+            var lowOK = builtins.count == 10 && Set(builtins.map(\.id)) == Set(expectedLow.keys)
+            var textOK = true
+            var coreOK = true
+            var summaryOK = true
+            var warnOK = true
+            var classifyOK = true
+            var gradeOK = true
+            for spec in builtins {
+                let a = Contrast.audit(spec)
+                let lowCount = (a["lowCount"] as? Int) ?? -1
+                if lowCount != expectedLow[spec.id] { lowOK = false }
+                guard let minText = a["minTextRatio"] as? Double,
+                      let minCore = a["minCoreRatio"] as? Double,
+                      let light = a["light"] as? [String: Any],
+                      let dark = a["dark"] as? [String: Any],
+                      let lp = light["pairs"] as? [String: Any],
+                      let dp = dark["pairs"] as? [String: Any],
+                      let lr = (lp["text"] as? [String: Any])?["ratio"] as? Double,
+                      let dr = (dp["text"] as? [String: Any])?["ratio"] as? Double,
+                      let summary = a["summary"] as? [String: Int],
+                      summary["AAA"] != nil, summary["AA"] != nil,
+                      summary["AA大字"] != nil, summary["偏低"] != nil else {
+                    textOK = false; coreOK = false; summaryOK = false; continue
+                }
+                if lr < 4.5 || dr < 4.5 || minText < 4.5 - 1e-9 { textOK = false }
+                var observed = Double.greatestFiniteMagnitude
+                for pair in [lp, dp] {
+                    for name in Contrast.corePairNames {
+                        if let r = (pair[name] as? [String: Any])?["ratio"] as? Double {
+                            observed = min(observed, r)
+                        } else { coreOK = false }
+                    }
+                }
+                if abs(observed - minCore) > 0.02 { coreOK = false }
+                if summary.values.reduce(0, +) != 12 { summaryOK = false }
+                let warns = Contrast.lowContrastWarnings(for: a)
+                if warns.count != lowCount || !warns.allSatisfy({ $0.hasPrefix("对比度偏低：") }) { warnOK = false }
+                let split = InputBubbleSpecAuthoring.classify(kind: .theme, warnings: warns)
+                if !split.errors.isEmpty || split.warnings.count != warns.count { classifyOK = false }
+                let expectedGrade = Contrast.grade(for: minCore)
+                if a["grade"] as? String != expectedGrade.rawValue
+                    || a["gradeLabel"] as? String != expectedGrade.label { gradeOK = false }
+            }
+            check("t5: 10 套内置主题 lowCount 实测（含 buttonLabel）：cream/sakura 4、midnight 3、terminal/mono 2、其余 5 套 0",
+                  lowOK)
+            check("t5: 10 套内置主题亮/暗槽 text 对比度 >= 4.5、minCoreRatio == 五件套面最小值（±0.02）",
+                  textOK && coreOK)
+            check("t5: 每套 summary 四档齐全且合计 == 12（五件套面 10 + buttonLabel 2）", summaryOK)
+            check("t5: lowContrastWarnings 条数 == lowCount、前缀「对比度偏低：」、classify 归 warnings 不归 errors",
+                  warnOK && classifyOK)
+            check("t5: grade / gradeLabel == grade(for: minCoreRatio)", gradeOK)
+
+            let originalFonts = InputBubbleThemeCatalog.injectedFontFamilies
+            InputBubbleThemeCatalog.injectedFontFamilies = ["Menlo", "Helvetica Neue"]
+            defer { InputBubbleThemeCatalog.injectedFontFamilies = originalFonts }
+            let template = MainActor.assumeIsolated {
+                InputBubbleThemeCatalog.parseUserThemes(data: Data(InputBubbleThemeCatalog.exampleJSON().utf8))
+            }
+            var templateClean = template.themes.count == 3 && template.warnings.isEmpty
+            for (_, spec) in template.themes {
+                let a = Contrast.audit(spec)
+                if (a["lowCount"] as? Int) != 0
+                    || !Contrast.lowContrastWarnings(for: a).isEmpty { templateClean = false }
+            }
+            check("t5: 模板三套（ocean/my-paper/ink-frame）解析零 warnings 且对比度审计零低对比", templateClean)
+            var styleEntryOK = InputBubbleStyleCatalog.builtins.count == 6
+            for spec in InputBubbleStyleCatalog.builtins {
+                let entry = InputBubbleSpecReport.styleEntry(spec)
+                if entry.count != 100 || Set(entry.keys) != Set(styleFields) { styleEntryOK = false }
+            }
+            var themeEntryOK = true
+            for spec in builtins {
+                let entry = InputBubbleSpecReport.themeEntry(spec)
+                if entry.count != 47 || Set(entry.keys) != Set(themeFields) { themeEntryOK = false }
+            }
+            check("t5: 6 套内置样式 styleEntry 100 字段 / 10 套内置主题 themeEntry 47 字段，键集 == 字段清单",
+                  styleEntryOK && themeEntryOK)
+
+            // E. AgentBubbleApi：list / validate / export 路径与 audit 闭环一致
+            MainActor.assumeIsolated {
+                let home = NSTemporaryDirectory() + "vf-t5-consistency-\(UUID().uuidString)"
+                try? FileManager.default.createDirectory(atPath: home + "/.vibefocus", withIntermediateDirectories: true)
+                defer {
+                    try? FileManager.default.removeItem(atPath: home)
+                    InputBubbleThemeFiles.homeOverride = nil
+                    InputBubbleStyleFiles.homeOverride = nil
+                }
+                let themesList = AgentBubbleApi.listThemes(home: home)
+                let themeRows = themesList["themes"] as? [[String: Any]] ?? []
+                check("t5: AgentBubbleApi.listThemes 10 套 / fields 47 / spec 47，每行带 quality",
+                      (themesList["count"] as? Int) == 10 && themeRows.count == 10
+                      && (themesList["fields"] as? [String])?.count == 47
+                      && (themesList["spec"] as? [String: Any])?.count == 47
+                      && themeRows.allSatisfy { ($0["quality"] as? [String: Any])?["lowCount"] is Int })
+                let stylesList = AgentBubbleApi.listStyles(home: home)
+                check("t5: AgentBubbleApi.listStyles 6 套 / fields 100 / spec 100",
+                      (stylesList["count"] as? Int) == 6
+                      && (stylesList["fields"] as? [String])?.count == 100
+                      && (stylesList["spec"] as? [String: Any])?.count == 100)
+                let vTheme = AgentBubbleApi.validate(
+                    kind: .theme, source: "runner",
+                    data: Data(InputBubbleThemeCatalog.exampleJSON().utf8), home: home)
+                let contrastRows = vTheme["contrast"] as? [[String: Any]] ?? []
+                check("t5: validate(theme 模板) ok / contrast 3 条 lowCount 全 0 / contrastWarnings 空 / exitCode 0",
+                      (vTheme["ok"] as? Bool) == true
+                      && (vTheme["errors"] as? [String])?.isEmpty == true
+                      && contrastRows.count == 3
+                      && contrastRows.allSatisfy { ($0["lowCount"] as? Int) == 0 }
+                      && (vTheme["contrastWarnings"] as? [String])?.isEmpty == true
+                      && (vTheme["exitCode"] as? Int) == 0)
+                let vStyle = AgentBubbleApi.validate(
+                    kind: .style, source: "runner",
+                    data: Data(InputBubbleStyleCatalog.exampleJSON().utf8), home: home)
+                check("t5: validate(style 模板) ok / 零 errors / 无 contrast 与 contrastWarnings 键",
+                      (vStyle["ok"] as? Bool) == true
+                      && (vStyle["errors"] as? [String])?.isEmpty == true
+                      && vStyle["contrast"] == nil && vStyle["contrastWarnings"] == nil)
+                let creamData = try? JSONSerialization.data(withJSONObject: ["themes": [["id": "cream"]]])
+                let vCream = AgentBubbleApi.validate(kind: .theme, source: "runner",
+                                                     data: creamData ?? Data(), home: home)
+                let creamRow = (vCream["contrast"] as? [[String: Any]])?.first
+                let specLow = InputBubbleThemeCatalog.builtins.first { $0.id == "cream" }
+                    .flatMap { Contrast.audit($0)["lowCount"] as? Int } ?? -1
+                check("t5: validate 单条 cream record 的 contrast.lowCount == audit(spec).lowCount（4）且 warnings 同数",
+                      (vCream["ok"] as? Bool) == true
+                      && creamRow?["id"] as? String == "cream"
+                      && (creamRow?["lowCount"] as? Int) == specLow && specLow == 4
+                      && (vCream["contrastWarnings"] as? [String])?.count == specLow)
+                let expTheme = AgentBubbleApi.export(kind: .theme, id: "cream", recordData: nil, report: true, home: home)
+                let expStyle = AgentBubbleApi.export(kind: .style, id: "compact", recordData: nil, report: true, home: home)
+                check("t5: export theme cream 带 contrast 段（lowCount 4）；export style compact 不含 contrast 段",
+                      (expTheme["ok"] as? Bool) == true
+                      && ((expTheme["contrast"] as? [String: Any])?["lowCount"] as? Int) == 4
+                      && expStyle["contrast"] == nil)
+            }
+        }
     }
 }

@@ -9,8 +9,8 @@
 #   bubble theme list / bubble style list（缺失/损坏/合法用户 JSON）
 # AppKit/Carbon/CoreGraphics 符号由 Tests/Linux/CliStubs.swift 最小桩提供。
 #
-# 用法：bash scripts/linux_cli_harness.sh [--build-only] [-- <CLI 参数...>]
-# 退出码：0 ok；2 编译失败；3 缺工具链；4 环境非 Linux
+# 用法：bash scripts/linux_cli_harness.sh [--build-only] [--mcp] [--consistency] [-- <CLI 参数...>]
+# 退出码：0 ok；1 --consistency 校验失败；2 编译失败；3 缺工具链；4 环境非 Linux
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -108,6 +108,22 @@ if [ "${1:-}" = "--mcp" ]; then
   fi
   echo "linux_cli_harness: MCP 桥构建完成 → $MCP_BIN"
   exit 0
+fi
+# --consistency 模式：三通道映射（AgentApiEndpoint.all / MCPProtocol.tools / CLI）+ 全量对比度审计（T5）
+CONS_BIN="$OUT_DIR/linux_consistency"
+if [ "${1:-}" = "--consistency" ]; then
+  echo "==> 编译 Linux 三通道一致性 + 全量对比度审计（真实三通道源文件 + ConsistencyMain）"
+  if ! "$SWIFTC" -parse-as-library -D VIBEFOCUS_CLI_HARNESS -I "$SHIMS_DIR" -o "$CONS_BIN" \
+      "${SOURCES[@]}" \
+      Tests/Linux/PlatformShims.swift Tests/Linux/AppKitStubs.swift Tests/Linux/HostStubs.swift \
+      Tests/Linux/CliStubs.swift Tests/Linux/LogStub.swift \
+      Tests/Linux/ConsistencyMain.swift 2>"$OUT_DIR/consistency-build.log"; then
+    echo "linux_cli_harness: 一致性校验编译失败" >&2
+    grep -E "error:" "$OUT_DIR/consistency-build.log" | head -20 >&2 || cat "$OUT_DIR/consistency-build.log" >&2
+    exit 2
+  fi
+  echo "linux_cli_harness: 一致性校验构建完成 → $CONS_BIN"
+  exec "$CONS_BIN"
 fi
 if [ "${1:-}" = "--build-only" ]; then
   echo "linux_cli_harness: 仅构建完成 → $BIN"

@@ -5,7 +5,7 @@ Guards the Linux real-sources CLI harness plumbing without requiring a Swift
 toolchain: the script, stub and shim files exist, the script references the
 real CLI sources, and the behavior-test script declares the expected chain
 assertions. The end-to-end assertions themselves live in
-scripts/linux_cli_harness_tests.sh (75 checks, run by validate).
+scripts/linux_cli_harness_tests.sh (105 checks, run by validate).
 """
 
 import unittest
@@ -20,6 +20,7 @@ STUB_FILES = [
     ROOT / "Tests" / "Linux" / "AppKitStubs.swift",
     ROOT / "Tests" / "Linux" / "CliStubs.swift",
     ROOT / "Tests" / "Linux" / "CliMain.swift",
+    ROOT / "Tests" / "Linux" / "ConsistencyMain.swift",
     ROOT / "Tests" / "Linux" / "shims" / "ApplicationServicesShim.swift",
     ROOT / "Tests" / "Linux" / "shims" / "CarbonShim.swift",
 ]
@@ -56,6 +57,10 @@ class LinuxCliHarnessTests(unittest.TestCase):
         self.assertIn("-parse-as-library", text)
         self.assertIn("--mcp", text)
         self.assertIn("McpBridgeHarnessMain.swift", text)
+        # T5 三通道一致性 + 全量对比度审计模式（独立二进制 linux_consistency）
+        self.assertIn("--consistency", text)
+        self.assertIn("ConsistencyMain.swift", text)
+        self.assertIn("linux_consistency", text)
         # MCPProtocol 真身经纯逻辑清单进入编译集合（由 --mcp 模式使用）
         listed = LIST_FILE.read_text(encoding="utf-8")
         self.assertIn("Sources/Api/MCPProtocol.swift", listed)
@@ -88,7 +93,8 @@ class LinuxCliHarnessTests(unittest.TestCase):
                        "对比度偏低", "--set", "0600", "拒绝覆盖",
                        "--remote", "bubble theme list --remote", "bubble style list --remote",
                        "remote create 缺 --id/--file/--stdin", "remote validate 重复 --remote",
-                       "无运行中 App 退 3"]:
+                       "无运行中 App 退 3",
+                       "--consistency", "LinuxConsistency", "三通道", "对比度审计"]:
             self.assertIn(marker, text, f"端到端断言缺少: {marker}")
 
 

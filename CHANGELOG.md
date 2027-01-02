@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Bubble theming reaches agents through all three channels and is regression-guarded.**
+  The built-in catalog now ships **10 themes** (`cream`, `sakura`, `midnight`,
+  `terminal`, `paper`, `mono`, `contrast`, `sunwarm`, `forest`, `morandi`) and
+  **6 layout styles** (`standard`, `compact`, `relaxed`, `minimal`, `wide`,
+  `dense`). A WCAG contrast audit (`InputBubbleThemeContrast.audit`) grades the
+  light/dark text, dim, hint, accent, draft-badge and button-label pairs —
+  surfaced as `contrast` in `export` / `report`, as a `contrast[]` array with
+  non-blocking `contrastWarnings` in `validate`, and as `quality` metadata in
+  `list`. Themes and styles can now be configured by agents over **HTTP API**
+  (`/api/v1/bubble/themes`, `/api/v1/bubble/styles`, plus `theme|style`
+  `validate` / `export` / `create`; write endpoints go through the
+  `allowSettingsWrite` gate and write rate limit), over **MCP**
+  (`vibefocus_bubble_themes_list` … `vibefocus_bubble_style_create`, 1:1 with
+  the 8 endpoints) and over the **CLI** (`bubble theme|style
+  list/validate/export/report/create` with a `--remote` variant that forwards
+  to the same endpoints; the local commands still read/write files without the
+  app). All three channels are pinned to the same 23-endpoint table by
+  automated tests, together with the full contrast audit of every built-in and
+  template asset.
+
 - **The input bubble is now themeable, with user- and AI-authored themes.** Six
   built-in themes ship in Settings → Input bubble → Theme: `cream` (the existing
   look, now expressed as theme values), `sakura`, `midnight`, `terminal`,

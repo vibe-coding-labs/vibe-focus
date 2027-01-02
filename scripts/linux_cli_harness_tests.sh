@@ -337,6 +337,19 @@ echeck "E10 create 遇坏用户文件 → 退 6 / 拒绝覆盖" "$RC" "$TH/e10b.
   'd["ok"] is False and d["exitCode"]==6 and any("拒绝覆盖" in e for e in d["errors"])' 6
 [ "$(cat "$TH/.vibefocus/bubble-themes.json")" = "not-json" ] && check "E10 坏用户文件原样未动" 0 || check "E10 坏用户文件原样未动" 1
 
+# ---- F. 三通道一致性 + 全量对比度审计（T5；独立二进制 .build-linux-pure/linux_consistency） ----
+set +e
+bash scripts/linux_cli_harness.sh --consistency >"$TH/consistency.out" 2>"$TH/consistency.err"
+CONS_RC=$?
+set -e
+[ "$CONS_RC" -eq 0 ] && check "F1 --consistency 构建并运行退 0" 0 || check "F1 --consistency 构建并运行退 0" 1
+grep -qE "LinuxConsistency: [0-9]+ checks, [0-9]+ passed, 0 failed" "$TH/consistency.out" \
+  && check "F2 汇总行 LinuxConsistency: N checks, 0 failed" 0 || check "F2 汇总行 LinuxConsistency: N checks, 0 failed" 1
+grep -q "  FAIL" "$TH/consistency.out" && check "F3 无 FAIL 断言" 1 || check "F3 无 FAIL 断言" 0
+grep -q "AgentApiEndpoint" "$TH/consistency.out" && grep -q "MCPProtocol.tools" "$TH/consistency.out" \
+  && grep -q "CLI" "$TH/consistency.out" && check "F4 覆盖三通道映射（端点/MCP/CLI）" 0 || check "F4 覆盖三通道映射（端点/MCP/CLI）" 1
+grep -q "对比度审计" "$TH/consistency.out" && check "F5 覆盖内置 10 主题/6 样式对比度审计" 0 || check "F5 覆盖内置 10 主题/6 样式对比度审计" 1
+
 echo ""
 echo "linux_cli_harness_tests: $((PASS+FAIL)) checks, $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || exit 1
