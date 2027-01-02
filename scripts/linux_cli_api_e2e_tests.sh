@@ -267,6 +267,144 @@ grep "^POST /api/v1/bubble/theme/validate" "$TH/requests.log" | grep -q '"record
 grep "^POST /api/v1/bubble/theme/create" "$TH/requests.log" | grep -q '"sets":\["accent=#1E7FC2"\]' \
   && check "D14 bubble_theme_create body 透传 id/from/sets（requests.log）" 0 || check "D14 bubble_theme_create body 透传 id/from/sets（requests.log）" 1
 
+# ---- E. CLI --remote 转发全部 8 个 bubble 端点（T4：CLI ↔ HTTP 能力对齐）----
+# 记录 E 段起点行号，收尾用「E 段新增请求日志」核对 8 条路由全部由 CLI→curl 实际打到。
+E_START=$(wc -l < "$TH/requests.log")
+e_reset() { : > "$TH/e_out.txt"; }
+e_run() { set +e; VIBEFOCUS_CLI_HOME="$TH" "$CLI" "$@" > "$TH/e_out.txt" 2> "$TH/e_err.txt"; E_RC=$?; set -e; }
+
+# E1 theme list --remote
+e_run bubble theme list --remote
+[ "$E_RC" -eq 0 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; sys.exit(0 if d["count"]==10 and len(d["fields"])==47 and d["themes"][0]["id"]=="cream" else 1)' "$TH/e_out.txt" \
+  && check "E1 CLI bubble theme list --remote → GET /api/v1/bubble/themes（count 10 / fields 47）" 0 || check "E1 CLI bubble theme list --remote → GET /api/v1/bubble/themes（count 10 / fields 47）" 1
+
+# E2 style list --remote
+e_run bubble style list --remote
+[ "$E_RC" -eq 0 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["data"]; sys.exit(0 if d["count"]==6 and len(d["fields"])==100 else 1)' "$TH/e_out.txt" \
+  && check "E2 CLI bubble style list --remote → GET /api/v1/bubble/styles（count 6 / fields 100）" 0 || check "E2 CLI bubble style list --remote → GET /api/v1/bubble/styles（count 6 / fields 100）" 1
+
+# E3 theme validate --remote --stdin（合法 record 注入 body）
+printf '%s' '{"id":"x","parent":"cream","accent":"#1E7FC2"}' > "$TH/e_in.json"
+{ set +e; VIBEFOCUS_CLI_HOME="$TH" "$CLI" bubble theme validate --remote --stdin < "$TH/e_in.json" > "$TH/e_out.txt" 2> "$TH/e_err.txt"; E_RC=$?; set -e; }
+[ "$E_RC" -eq 0 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["ok"] and d["data"]["ok"] and "x" in d["data"]["entries"] else 1)' "$TH/e_out.txt" \
+  && check "E3 CLI bubble theme validate --remote --stdin 合法 → 退 0 + data.ok" 0 || check "E3 CLI bubble theme validate --remote --stdin 合法 → 退 0 + data.ok" 1
+
+# E4 style validate --remote --stdin（合法 record 注入 body）
+printf '%s' '{"id":"s","parent":"standard"}' > "$TH/e_in.json"
+{ set +e; VIBEFOCUS_CLI_HOME="$TH" "$CLI" bubble style validate --remote --stdin < "$TH/e_in.json" > "$TH/e_out.txt" 2> "$TH/e_err.txt"; E_RC=$?; set -e; }
+[ "$E_RC" -eq 0 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["ok"] and d["data"]["ok"] and "s" in d["data"]["entries"] else 1)' "$TH/e_out.txt" \
+  && check "E4 CLI bubble style validate --remote --stdin 合法 → 退 0 + data.ok" 0 || check "E4 CLI bubble style validate --remote --stdin 合法 → 退 0 + data.ok" 1
+
+# E5 theme validate --remote --stdin 非法色 → 400 → 退 6 + validation_failed
+printf '%s' '{"id":"x","parent":"cream","accent":"zzz"}' > "$TH/e_in.json"
+{ set +e; VIBEFOCUS_CLI_HOME="$TH" "$CLI" bubble theme validate --remote --stdin < "$TH/e_in.json" > "$TH/e_out.txt" 2> "$TH/e_err.txt"; E_RC=$?; set -e; }
+[ "$E_RC" -eq 6 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); errs="".join(d["data"]["errors"]); sys.exit(0 if (not d["ok"]) and d["code"]=="validation_failed" and "色值非法" in errs else 1)' "$TH/e_out.txt" \
+  && check "E5 CLI theme validate --remote 非法色 → 400 validation_failed → 退 6" 0 || check "E5 CLI theme validate --remote 非法色 → 400 validation_failed → 退 6" 1
+
+# E6 style validate --remote --stdin parent 缺失 → 400 → 退 6
+printf '%s' '{"id":"s","parent":"ghost"}' > "$TH/e_in.json"
+{ set +e; VIBEFOCUS_CLI_HOME="$TH" "$CLI" bubble style validate --remote --stdin < "$TH/e_in.json" > "$TH/e_out.txt" 2> "$TH/e_err.txt"; E_RC=$?; set -e; }
+[ "$E_RC" -eq 6 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if (not d["ok"]) and d["code"]=="validation_failed" else 1)' "$TH/e_out.txt" \
+  && check "E6 CLI style validate --remote parent 缺失 → 400 → 退 6" 0 || check "E6 CLI style validate --remote parent 缺失 → 400 → 退 6" 1
+
+# E7 theme validate --remote 无 file/stdin → 空 body 发往端点（由 App 校验用户文件）
+e_run bubble theme validate --remote
+[ "$E_RC" -eq 0 ] && check "E7 CLI theme validate --remote 无输入 → 200 空 body 请求（App 校验用户文件）" 0 || check "E7 CLI theme validate --remote 无输入 → 200 空 body 请求（App 校验用户文件）" 1
+
+# E8 theme export --remote --id morandi（id 控制键进 body）
+e_run bubble theme export --remote --id morandi
+[ "$E_RC" -eq 0 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["ok"] and d["data"]["resolved"]["id"]=="morandi" else 1)' "$TH/e_out.txt" \
+  && check "E8 CLI theme export --remote --id morandi → resolved.id=morandi" 0 || check "E8 CLI theme export --remote --id morandi → resolved.id=morandi" 1
+
+# E9 theme report --remote --id morandi（report:true 控制键）
+e_run bubble theme report --remote --id morandi
+[ "$E_RC" -eq 0 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["data"]["report"] and d["data"]["contrast"]["lowCount"]==0 and d["data"]["resolved"]["id"]=="morandi" else 1)' "$TH/e_out.txt" \
+  && check "E9 CLI theme report --remote → data.report + contrast.lowCount 0" 0 || check "E9 CLI theme report --remote → data.report + contrast.lowCount 0" 1
+
+# E10 style export --remote --id compact（report 变体走同端点且 style 提示仅支持 theme）
+e_run bubble style export --remote --id compact
+[ "$E_RC" -eq 0 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["ok"] and d["data"]["resolved"]["id"]=="compact" else 1)' "$TH/e_out.txt" \
+  && check "E10 CLI style export --remote --id compact → resolved.id=compact" 0 || check "E10 CLI style export --remote --id compact → resolved.id=compact" 1
+
+# E11 theme export --remote --stdin record 注入
+printf '%s' '{"id":"r-r","parent":"morandi"}' > "$TH/e_in.json"
+{ set +e; VIBEFOCUS_CLI_HOME="$TH" "$CLI" bubble theme export --remote --stdin < "$TH/e_in.json" > "$TH/e_out.txt" 2> "$TH/e_err.txt"; E_RC=$?; set -e; }
+[ "$E_RC" -eq 0 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["ok"] and d["data"]["resolved"]["id"]=="cream" else 1)' "$TH/e_out.txt" \
+  && check "E11 CLI theme export --remote --stdin → body 含 record 且 200" 0 || check "E11 CLI theme export --remote --stdin → body 含 record 且 200" 1
+
+# E12 theme create --remote --id/--from/--set → action created
+e_run bubble theme create --remote --id api-e2e --from cream --set accent=#1E7FC2
+[ "$E_RC" -eq 0 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["ok"] and d["data"]["action"]=="created" and d["data"]["id"]=="api-e2e" else 1)' "$TH/e_out.txt" \
+  && check "E12 CLI theme create --remote --id/--from/--set → action created" 0 || check "E12 CLI theme create --remote --id/--from/--set → action created" 1
+
+# E13 style create --remote --id locked → 403 settings_write_disabled → 退 5
+e_run bubble style create --remote --id locked --from compact --set barHeight=24
+[ "$E_RC" -eq 5 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if (not d["ok"]) and d["code"]=="settings_write_disabled" else 1)' "$TH/e_out.txt" \
+  && check "E13 CLI style create --remote 未授权 → 403 settings_write_disabled → 退 5" 0 || check "E13 CLI style create --remote 未授权 → 403 settings_write_disabled → 退 5" 1
+
+# E14 theme create --remote --id cream 内置冲突 → 400 → 退 6
+e_run bubble theme create --remote --id cream
+[ "$E_RC" -eq 6 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["code"]=="validation_failed" else 1)' "$TH/e_out.txt" \
+  && check "E14 CLI theme create --remote 内置 id 冲突 → 400 → 退 6" 0 || check "E14 CLI theme create --remote 内置 id 冲突 → 400 → 退 6" 1
+
+# E15 theme create --remote --stdin 条目 record 内 id（无顶层 --id）
+printf '%s' '{"id":"from-record","parent":"cream"}' > "$TH/e_in.json"
+{ set +e; VIBEFOCUS_CLI_HOME="$TH" "$CLI" bubble theme create --remote --stdin < "$TH/e_in.json" > "$TH/e_out.txt" 2> "$TH/e_err.txt"; E_RC=$?; set -e; }
+[ "$E_RC" -eq 0 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["ok"] and d["data"]["id"]=="from-record" else 1)' "$TH/e_out.txt" \
+  && check "E15 CLI theme create --remote --stdin → record.id 生效 → created" 0 || check "E15 CLI theme create --remote --stdin → record.id 生效 → created" 1
+
+# E16 --file 缺失：本地退 6 且不发请求
+E_BEFORE=$(wc -l < "$TH/requests.log")
+e_run bubble theme validate --remote --file "$TH/no-such-file.json"
+E_AFTER=$(wc -l < "$TH/requests.log")
+[ "$E_RC" -eq 6 ] && [ "$E_BEFORE" -eq "$E_AFTER" ] \
+  && check "E16 CLI --remote --file 缺失 → 本地退 6 不发请求（requests.log 行数不变）" 0 || check "E16 CLI --remote --file 缺失 → 本地退 6 不发请求（requests.log 行数不变）" 1
+
+# E17 --file 坏 JSON（export 条目模式）：本地退 6 且不发请求
+printf '%s' 'not-json' > "$TH/bad-entry.json"
+e_run bubble theme export --remote --file "$TH/bad-entry.json"
+[ "$E_RC" -eq 6 ] && check "E17 CLI --remote --file 坏 JSON 条目 → 本地退 6" 0 || check "E17 CLI --remote --file 坏 JSON 条目 → 本地退 6" 1
+
+# E18 E 段新增请求日志核对：8 个端点全部由 CLI→curl 实际打到，且 method/path/body 精确匹配
+tail -n +$((E_START+1)) "$TH/requests.log" > "$TH/e_requests.log"
+ALL8E=1
+for route in "GET /api/v1/bubble/themes" "GET /api/v1/bubble/styles" "POST /api/v1/bubble/theme/validate" "POST /api/v1/bubble/style/validate" "POST /api/v1/bubble/theme/export" "POST /api/v1/bubble/style/export" "POST /api/v1/bubble/theme/create" "POST /api/v1/bubble/style/create"; do
+  grep -q "^$route" "$TH/e_requests.log" || ALL8E=0
+done
+[ "$ALL8E" -eq 1 ] && check "E18 8 个 bubble 端点全被 CLI --remote → curl 实际打到（E 段 requests.log）" 0 || check "E18 8 个 bubble 端点全被 CLI --remote → curl 实际打到（E 段 requests.log）" 1
+grep "^POST /api/v1/bubble/theme/validate" "$TH/e_requests.log" | head -1 | grep -q '"record"' \
+  && grep "^POST /api/v1/bubble/style/validate" "$TH/e_requests.log" | head -1 | grep -q '"record"' \
+  && grep "^POST /api/v1/bubble/theme/validate" "$TH/e_requests.log" | head -1 | grep -q '"parent":"cream"' \
+  && check "E19 CLI --stdin 解析成 record 进 validate body（requests.log）" 0 || check "E19 CLI --stdin 解析成 record 进 validate body（requests.log）" 1
+grep "^POST /api/v1/bubble/theme/export" "$TH/e_requests.log" | grep -q '"report":true' \
+  && grep "^POST /api/v1/bubble/theme/export" "$TH/e_requests.log" | grep -q '"id":"morandi","report":true\|"report":true,"id":"morandi"' \
+  && check "E20 theme report --remote body 透传 report:true 与 id（requests.log）" 0 || check "E20 theme report --remote body 透传 report:true 与 id（requests.log）" 1
+grep "^POST /api/v1/bubble/theme/create" "$TH/e_requests.log" | head -1 | grep -q '"id":"api-e2e"' \
+  && grep "^POST /api/v1/bubble/theme/create" "$TH/e_requests.log" | head -1 | grep -q '"from":"cream"' \
+  && grep "^POST /api/v1/bubble/theme/create" "$TH/e_requests.log" | head -1 | grep -Fq '"sets":["accent=#1E7FC2"]' \
+  && check "E21 theme create --remote body 透传 id/from/sets（requests.log）" 0 || check "E21 theme create --remote body 透传 id/from/sets（requests.log）" 1
+E22_OK=$(python3 - "$TH/e_requests.log" <<'PYEOF'
+import json, sys
+ok = False
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    if not line.startswith("POST /api/v1/bubble/theme/create"):
+        continue
+    raw = line[len("POST /api/v1/bubble/theme/create"):].strip()
+    if not raw:
+        continue
+    body = json.loads(raw)
+    if isinstance(body.get("record"), dict) and body["record"].get("id") == "from-record":
+        ok = (body["record"].get("parent") == "cream") and ("id" not in body)
+print("1" if ok else "0")
+PYEOF
+)
+[ "$E22_OK" = "1" ] \
+  && check "E22 theme create --remote --stdin body 含 record 且无顶层 id（requests.log）" 0 || check "E22 theme create --remote --stdin body 含 record 且无顶层 id（requests.log）" 1
+grep -qE "^POST /api/v1/bubble/theme/validate[[:space:]]*$" "$TH/e_requests.log" \
+  && check "E23 theme validate --remote 无输入 body 为空对象（requests.log）" 0 || check "E23 theme validate --remote 无输入 body 为空对象（requests.log）" 1
+grep "^POST /api/v1/bubble/style/export" "$TH/e_requests.log" | grep -q '"id":"compact"' \
+  && check "E24 style export --remote body 透传 id（requests.log）" 0 || check "E24 style export --remote body 透传 id（requests.log）" 1
+
 echo ""
 echo "linux_cli_api_e2e_tests: $((PASS+FAIL)) checks, $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || exit 1

@@ -98,6 +98,42 @@ public enum AgentCLI {
                 runBubbleCreate(kind: .style, id: id, name: name, from: from,
                                 sets: sets, file: file, stdin: stdin, home: home)
             }
+        // T4：--remote 远程转发——list 直接走 runViaAPI；validate/export/report/create 先读
+        // --file/--stdin 注入 record 再 POST，App 在跑时与 MCP/HTTP 三通道共用 AgentBubbleApi。
+        case .remoteBubbleThemeList:
+            return runViaAPI(.remoteBubbleThemeList, home: home, preferCFPreferences: preferCFPreferences)
+        case .remoteBubbleStyleList:
+            return runViaAPI(.remoteBubbleStyleList, home: home, preferCFPreferences: preferCFPreferences)
+        case .remoteBubbleThemeValidate(let file, let stdin):
+            return runRemoteBubble(.remoteBubbleThemeValidate(file: file, stdin: stdin),
+                                   kind: .theme, mode: .document, file: file, stdin: stdin,
+                                   home: home, preferCFPreferences: preferCFPreferences)
+        case .remoteBubbleStyleValidate(let file, let stdin):
+            return runRemoteBubble(.remoteBubbleStyleValidate(file: file, stdin: stdin),
+                                   kind: .style, mode: .document, file: file, stdin: stdin,
+                                   home: home, preferCFPreferences: preferCFPreferences)
+        case .remoteBubbleThemeExport(let id, let file, let stdin):
+            return runRemoteBubble(.remoteBubbleThemeExport(id: id, file: file, stdin: stdin),
+                                   kind: .theme, mode: .entry, file: file, stdin: stdin,
+                                   home: home, preferCFPreferences: preferCFPreferences)
+        case .remoteBubbleThemeReport(let id, let file, let stdin):
+            return runRemoteBubble(.remoteBubbleThemeReport(id: id, file: file, stdin: stdin),
+                                   kind: .theme, mode: .entry, file: file, stdin: stdin,
+                                   home: home, preferCFPreferences: preferCFPreferences)
+        case .remoteBubbleStyleExport(let id, let file, let stdin):
+            return runRemoteBubble(.remoteBubbleStyleExport(id: id, file: file, stdin: stdin),
+                                   kind: .style, mode: .entry, file: file, stdin: stdin,
+                                   home: home, preferCFPreferences: preferCFPreferences)
+        case .remoteBubbleThemeCreate(let id, let name, let from, let sets, let file, let stdin):
+            return runRemoteBubble(.remoteBubbleThemeCreate(id: id, name: name, from: from, sets: sets,
+                                                             file: file, stdin: stdin),
+                                   kind: .theme, mode: .entry, file: file, stdin: stdin,
+                                   home: home, preferCFPreferences: preferCFPreferences)
+        case .remoteBubbleStyleCreate(let id, let name, let from, let sets, let file, let stdin):
+            return runRemoteBubble(.remoteBubbleStyleCreate(id: id, name: name, from: from, sets: sets,
+                                                             file: file, stdin: stdin),
+                                   kind: .style, mode: .entry, file: file, stdin: stdin,
+                                   home: home, preferCFPreferences: preferCFPreferences)
         // 第四十八轮 T2：AI 自配置命令——全部本地执行（不依赖 App 在跑）
         case .help:
             print(AgentCLIRouter.usage)
@@ -753,8 +789,76 @@ public enum AgentCLI {
         return AgentCLIExitCode.ok
     }
 
+    // MARK: - T4：--remote 远程转发（--file/--stdin 读成本地 JSON 注入 record 进 POST body）
+
+    private enum RemoteRecordMode { case document, entry }
+
+    /// 读 --file/--stdin（展开 ~；缺失/不可读与本地命令同款结构化失败退 6 且不发请求），
+    /// 解析成 record 写入 body：document=validate 任意 JSON 文档（对象或数组）；
+    /// entry=export/report/create 单条目对象（parseEntryObject）。无 file/stdin 时 body 原样。
+    private static func runRemoteBubble(
+        _ command: AgentCLICommand,
+        kind: InputBubbleSpecAuthoring.Kind,
+        mode: RemoteRecordMode,
+        file: String?,
+        stdin: Bool,
+        home: String,
+        preferCFPreferences: Bool
+    ) -> Int32 {
+        var body = command.apiBody
+        if file != nil || stdin {
+            let data: Data
+            if stdin {
+                data = FileHandle.standardInput.readDataToEndOfFile()
+            } else if let file {
+                let expanded = (file as NSString).expandingTildeInPath
+                guard FileManager.default.fileExists(atPath: expanded) else {
+                    return runOnMain { printBubbleFailure(kind: kind, messages: ["文件不存在（\(expanded)）"]) }
+                }
+                do {
+                    data = try Data(contentsOf: URL(fileURLWithPath: expanded))
+                } catch {
+                    return runOnMain {
+                        printBubbleFailure(kind: kind,
+                                           messages: ["文件无法读取（\(expanded)）：\(error.localizedDescription)"])
+                    }
+                }
+            } else {
+                data = Data()
+            }
+            switch mode {
+            case .document:
+                guard let raw = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else {
+                    return runOnMain {
+                        printBubbleFailure(kind: kind,
+                                           messages: ["\(InputBubbleSpecAuthoring.fileName(kind)) 输入不是合法 JSON"])
+                    }
+                }
+                guard raw is [String: Any] || raw is [Any] else {
+                    return runOnMain {
+                        printBubbleFailure(kind: kind, messages: ["输入 JSON 顶层必须是对象或数组"])
+                    }
+                }
+                body["record"] = raw
+            case .entry:
+                let parsed = InputBubbleSpecAuthoring.parseEntryObject(kind: kind, data: data)
+                guard let entry = parsed.object else {
+                    return runOnMain {
+                        printBubbleFailure(kind: kind, messages: [parsed.error ?? "条目无法解析"])
+                    }
+                }
+                body["record"] = entry
+            }
+        }
+        return runViaAPI(command, body: body, home: home, preferCFPreferences: preferCFPreferences)
+    }
+
     // 转发通道：curl → 127.0.0.1:<port>/api/v1/*（token header）。
     private static func runViaAPI(_ command: AgentCLICommand, home: String, preferCFPreferences: Bool = true) -> Int32 {
+        runViaAPI(command, body: command.apiBody, home: home, preferCFPreferences: preferCFPreferences)
+    }
+
+    private static func runViaAPI(_ command: AgentCLICommand, body: [String: Any], home: String, preferCFPreferences: Bool = true) -> Int32 {
         guard let endpoint = command.apiEndpoint else {
             FileHandle.standardError.write(Data("internal: no endpoint for command\n".utf8))
             return AgentCLIExitCode.usage
@@ -766,9 +870,9 @@ public enum AgentCLI {
             "-H", "X-VibeFocus-Token: \(config.token ?? "")",
             "-w", "\n%{http_code}"
         ]
-        let bodyData = command.apiBody.isEmpty
+        let bodyData = body.isEmpty
             ? nil
-            : (try? JSONSerialization.data(withJSONObject: command.apiBody))
+            : (try? JSONSerialization.data(withJSONObject: body))
         if let bodyData, let body = String(data: bodyData, encoding: .utf8) {
             curlArgs += ["-H", "Content-Type: application/json", "-d", body]
         }

@@ -34,12 +34,15 @@ public enum AgentCLIRouter {
       bubble theme set --id <主题 id>      切换气泡主题（需设置写授权）
       bubble style list                   列出可用版式样式（内置+自定义，本地直读）
       bubble style set --id <样式 id>      切换版式样式（需设置写授权）
-      bubble theme|style template          输出可照抄的完整模板 JSON（本地）
-      bubble theme|style validate [--file <路径>|--stdin]   校验用户文件/输入（本地）
-      bubble theme|style export [--id <id>] [--file <路径>|--stdin]  导出 token 清单与解析结果（本地）
-      bubble theme report [--id <id>] [--file <路径>|--stdin]  对比度审计报告（WCAG 相对亮度/分级/低对比 warnings，本地）
-      bubble theme|style create [--id <id>] [--name <名>] [--from <parent>] [--set k=v]... [--file <路径>|--stdin]
-                                          创建/更新一条自定义主题或样式到 ~/.vibefocus（0600 原子写）
+      bubble theme|style template          输出可照抄的完整模板 JSON（本地；不支持 --remote）
+      bubble theme|style validate [--remote] [--file <路径>|--stdin]   校验用户文件/输入（默认本地；--remote 走 App HTTP API）
+      bubble theme|style export [--remote] [--id <id>] [--file <路径>|--stdin]  导出 token 清单与解析结果（默认本地）
+      bubble theme report [--remote] [--id <id>] [--file <路径>|--stdin]  对比度审计报告（WCAG 相对亮度/分级/低对比 warnings，默认本地）
+      bubble theme|style create [--remote] [--id <id>] [--name <名>] [--from <parent>] [--set k=v]... [--file <路径>|--stdin]
+                                          创建/更新一条自定义主题或样式到 ~/.vibefocus（0600 原子写；默认本地）
+      bubble theme|style list --remote    经 App HTTP API 列出主题/样式（需 App 在运行；写类需「允许 Agent 修改设置」授权）
+      --remote 说明：list/validate/export/report/create 走 App HTTP API（/api/v1/bubble/*）；需 App 在运行，
+                    写类未授权时返回 403 settings_write_disabled（退出码 5）；--file/--stdin 由 CLI 读成 record 随请求发送。
       help                                打印本用法（本地直读）
       skill list [--host claude|codex|both]   查看技能包安装状态（默认 claude）
       skill install [--host ...]          安装技能包到 ~/.claude/skills 与/或 ~/.codex/skills
@@ -185,7 +188,9 @@ public enum AgentCLIRouter {
         let sub = Array(rest.dropFirst())
         switch sub.first {
         case "list":
-            return sub.count == 1 ? .command(.bubbleThemeList) : .invalid("用法: bubble theme list")
+            if sub.count == 1 { return .command(.bubbleThemeList) }
+            if sub == ["list", "--remote"] { return .command(.remoteBubbleThemeList) }
+            return .invalid("用法: bubble theme list [--remote]")
         case "set":
             guard let id = flagValue(Array(sub.dropFirst()), "--id"),
                   !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -211,7 +216,9 @@ public enum AgentCLIRouter {
     private static func parseBubbleStyle(_ rest: [String]) -> AgentCLIParseOutcome {
         switch rest.first {
         case "list":
-            return rest.count == 1 ? .command(.bubbleStyleList) : .invalid("用法: bubble style list")
+            if rest.count == 1 { return .command(.bubbleStyleList) }
+            if rest == ["list", "--remote"] { return .command(.remoteBubbleStyleList) }
+            return .invalid("用法: bubble style list [--remote]")
         case "set":
             guard let id = flagValue(Array(rest.dropFirst()), "--id"),
                   !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -233,30 +240,36 @@ public enum AgentCLIRouter {
 
     /// validate：[--file <路径> | --stdin]；两者互斥；未知参数 / 重复 flag → invalid。
     private static func parseBubbleValidate(_ args: [String], kind: String, isStyle: Bool) -> AgentCLIParseOutcome {
+        let usage = "用法: bubble \(kind) validate [--remote] [--file <路径>|--stdin]"
         var file: String?
         var stdin = false
+        var remote = false
         var i = 0
         while i < args.count {
             switch args[i] {
+            case "--remote":
+                guard !remote else { return .invalid(usage) }
+                remote = true
+                i += 1
             case "--file":
-                guard file == nil, i + 1 < args.count else {
-                    return .invalid("用法: bubble \(kind) validate [--file <路径>|--stdin]")
-                }
+                guard file == nil, i + 1 < args.count else { return .invalid(usage) }
                 let value = args[i + 1].trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !value.isEmpty, !value.hasPrefix("--") else {
-                    return .invalid("用法: bubble \(kind) validate [--file <路径>|--stdin]")
-                }
+                guard !value.isEmpty, !value.hasPrefix("--") else { return .invalid(usage) }
                 file = value
                 i += 2
             case "--stdin":
-                guard !stdin else { return .invalid("用法: bubble \(kind) validate [--file <路径>|--stdin]") }
+                guard !stdin else { return .invalid(usage) }
                 stdin = true
                 i += 1
             default:
-                return .invalid("用法: bubble \(kind) validate [--file <路径>|--stdin]")
+                return .invalid(usage)
             }
         }
         if file != nil && stdin { return .invalid("--file 与 --stdin 不能同时使用") }
+        if remote {
+            return isStyle ? .command(.remoteBubbleStyleValidate(file: file, stdin: stdin))
+                           : .command(.remoteBubbleThemeValidate(file: file, stdin: stdin))
+        }
         return isStyle ? .command(.bubbleStyleValidate(file: file, stdin: stdin))
                        : .command(.bubbleThemeValidate(file: file, stdin: stdin))
     }
@@ -264,13 +277,18 @@ public enum AgentCLIRouter {
     /// export：[--id <id>] [--file <路径>|--stdin]；无参允许（读本地用户文件/当前生效值）。
     private static func parseBubbleExport(_ args: [String], kind: String, isStyle: Bool, report: Bool = false) -> AgentCLIParseOutcome {
         let verb = report ? "report" : "export"
-        let usage = "用法: bubble \(kind) \(verb) [--id <id>] [--file <路径>|--stdin]"
+        let usage = "用法: bubble \(kind) \(verb) [--remote] [--id <id>] [--file <路径>|--stdin]"
         var id: String?
         var file: String?
         var stdin = false
+        var remote = false
         var i = 0
         while i < args.count {
             switch args[i] {
+            case "--remote":
+                guard !remote else { return .invalid(usage) }
+                remote = true
+                i += 1
             case "--id":
                 guard id == nil, i + 1 < args.count else { return .invalid(usage) }
                 let value = args[i + 1].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -292,7 +310,12 @@ public enum AgentCLIRouter {
             }
         }
         if file != nil && stdin { return .invalid("--file 与 --stdin 不能同时使用") }
-        if report { return .command(.bubbleThemeReport(id: id, file: file, stdin: stdin)) }
+        if report { return remote ? .command(.remoteBubbleThemeReport(id: id, file: file, stdin: stdin))
+                                  : .command(.bubbleThemeReport(id: id, file: file, stdin: stdin)) }
+        if remote {
+            return isStyle ? .command(.remoteBubbleStyleExport(id: id, file: file, stdin: stdin))
+                           : .command(.remoteBubbleThemeExport(id: id, file: file, stdin: stdin))
+        }
         return isStyle ? .command(.bubbleStyleExport(id: id, file: file, stdin: stdin))
                        : .command(.bubbleThemeExport(id: id, file: file, stdin: stdin))
     }
@@ -305,13 +328,19 @@ public enum AgentCLIRouter {
         var sets: [String] = []
         var file: String?
         var stdin = false
+        var remote = false
+        let usage = "用法: bubble \(kind) create [--remote] [--id <id>] [--name <名>] [--from <parent>] [--set k=v]... [--file <路径>|--stdin]"
         var i = 0
         while i < args.count {
             let flag = args[i]
             switch flag {
+            case "--remote":
+                guard !remote else { return .invalid(usage) }
+                remote = true
+                i += 1
             case "--id", "--name", "--from", "--file", "--set":
                 guard i + 1 < args.count else {
-                    return .invalid("用法: bubble \(kind) create [--id <id>] [--name <名>] [--from <parent>] [--set k=v]... [--file <路径>|--stdin]")
+                    return .invalid(usage)
                 }
                 let raw = args[i + 1]
                 let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -352,12 +381,17 @@ public enum AgentCLIRouter {
                 stdin = true
                 i += 1
             default:
-                return .invalid("用法: bubble \(kind) create [--id <id>] [--name <名>] [--from <parent>] [--set k=v]... [--file <路径>|--stdin]")
+                return .invalid(usage)
             }
         }
         if file != nil && stdin { return .invalid("--file 与 --stdin 不能同时使用") }
         if id == nil && file == nil && !stdin {
             return .invalid("用法: bubble \(kind) create 需要 --id 或 --file/--stdin")
+        }
+        if remote {
+            return isStyle
+                ? .command(.remoteBubbleStyleCreate(id: id, name: name, from: from, sets: sets, file: file, stdin: stdin))
+                : .command(.remoteBubbleThemeCreate(id: id, name: name, from: from, sets: sets, file: file, stdin: stdin))
         }
         return isStyle
             ? .command(.bubbleStyleCreate(id: id, name: name, from: from, sets: sets, file: file, stdin: stdin))

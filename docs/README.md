@@ -21,6 +21,10 @@
   — AgentApiEndpoint.all 新增 8 个 bubble 端点（2 GET 列表 L0 + 6 POST 写类走 allowSettingsWrite 门控与写限流）、
   MCPProtocol.tools 1:1 新增 8 个 vibefocus_bubble_* 工具；纯逻辑 AgentBubbleApi（list/validate/export/create）、
   响应语义 200/400 validation_failed/400 bad_request/403 settings_write_disabled/429 rate_limited 与五件套面测试覆盖。
+- [2027-01-02 CLI 与 HTTP API 能力对齐：`--remote` 转发全部 bubble 端点（T4）](design/2027-01-02-bubble-cli-http-alignment.md)
+  — 给 CLI 的 `bubble theme|style list/validate/export/report/create` 增加 `--remote` 变体（9 个 remote case →
+  8 个 `/api/v1/bubble/*` 端点，`runRemoteBubble` + `runViaAPI` body 重载，`--file/--stdin` 解析成 record 注入）；
+  同步 AgentOnboarding SKILL 三通道文案、两份 schema 的 `x-channels`、Runner/纯逻辑/e2e(E1–E24) 断言。
 
 
 ## bug-patterns/

@@ -1413,7 +1413,11 @@ func t3IOF() {
         check("t3F: AgentOnboarding 正文含凭证/CLI 命令/bubble theme|style 说明",
               body.contains("http://127.0.0.1:1/api/v1/*") && body.contains("X-VibeFocus-Token: tk")
               && body.contains("windows move-main") && body.contains("bubble theme list")
-              && body.contains("bubble-styles.json") && body.contains("永远不要尝试修改"))
+              && body.contains("bubble-styles.json") && body.contains("永远不要尝试修改")
+              && body.contains("bubble theme list --remote")
+              && body.contains("/api/v1/bubble/themes")
+              && body.contains("vibefocus_bubble_themes_list")
+              && body.contains("settings_write_disabled"))
         check("t3F: generatePrompt/generateSKILLMarkdown 引子与 frontmatter",
               AgentOnboarding.generatePrompt(port: 1, token: "tk").contains("请先读取现状")
               && AgentOnboarding.generateSKILLMarkdown(port: 1, token: "tk").hasPrefix("---\nname: vibefocus"))

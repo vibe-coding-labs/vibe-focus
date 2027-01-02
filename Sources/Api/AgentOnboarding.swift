@@ -79,11 +79,14 @@ enum AgentOnboarding {
         VibeFocusHotkeys bubble theme list / bubble theme set --id <id>
         VibeFocusHotkeys bubble style list / bubble style set --id <id>
         VibeFocusHotkeys bubble theme|style template     # 输出可照抄的完整模板 JSON（本地）
-        VibeFocusHotkeys bubble theme|style validate [--file <路径>|--stdin]  # 校验（本地，退出码 0/6）
-        VibeFocusHotkeys bubble theme|style export [--id <id>] [--file <路径>|--stdin]  # 导出 token 清单与解析结果（本地）
-        VibeFocusHotkeys bubble theme|style create [--id <id>] [--name <名>] [--from <parent>] [--set k=v]... [--file <路径>|--stdin]
-                                            # 创建/更新一条自定义主题或样式（本地，0600 原子写）
-        VibeFocusHotkeys bubble theme report [--id <id>] [--file <路径>|--stdin]  # 对比度审计报告（WCAG 相对亮度/分级/低对比 warnings，本地）
+        VibeFocusHotkeys bubble theme|style validate [--remote] [--file <路径>|--stdin]  # 校验（默认本地；--remote 走 App HTTP API，退出码 0/6）
+        VibeFocusHotkeys bubble theme|style export [--remote] [--id <id>] [--file <路径>|--stdin]  # 导出 token 清单与解析结果（默认本地）
+        VibeFocusHotkeys bubble theme|style create [--remote] [--id <id>] [--name <名>] [--from <parent>] [--set k=v]... [--file <路径>|--stdin]
+                                            # 创建/更新一条自定义主题或样式（默认本地 0600 原子写；--remote 走 App HTTP API）
+        VibeFocusHotkeys bubble theme report [--remote] [--id <id>] [--file <路径>|--stdin]  # 对比度审计报告（WCAG 相对亮度/分级/低对比 warnings，默认本地）
+        VibeFocusHotkeys bubble theme|style list --remote   # 经 App HTTP API 列出主题/样式（需 App 在运行）
+        # --remote：list/validate/export/report/create 转发 App HTTP API /api/v1/bubble/*（与 MCP 工具同源）；
+        # 需 App 在运行 + 写类需「允许 Agent 修改设置」授权（未授权 403 settings_write_disabled，退出码 5）
         VibeFocusHotkeys help                   # 全部命令与参数一览
         VibeFocusHotkeys skill list [--host claude|codex|both]
         VibeFocusHotkeys skill install [--host claude|codex|both]
@@ -102,6 +105,19 @@ enum AgentOnboarding {
            `mcp unregister --host both` 摘除。
 
         ## 给输入气泡定制主题（SKILL 配置开发）
+        三条通道同源（共用 AgentBubbleApi，行为一致）：CLI 本地/`--remote`、HTTP API、MCP 工具。
+        - HTTP API（App 在跑；`X-VibeFocus-Token` 鉴权；写类校验/导出/自建需「允许 Agent 修改设置」授权，未授权 403 `settings_write_disabled`）：
+          `GET /api/v1/bubble/themes`、`GET /api/v1/bubble/styles`（列表，免设置写授权）；
+          `POST /api/v1/bubble/theme/validate`、`POST /api/v1/bubble/style/validate`（校验）；
+          `POST /api/v1/bubble/theme/export`、`POST /api/v1/bubble/style/export`（导出，body 可带 `report:true`）；
+          `POST /api/v1/bubble/theme/create`、`POST /api/v1/bubble/style/create`（自建，body: id/name/from/sets/record）。
+        - MCP 工具：`vibefocus_bubble_themes_list`、`vibefocus_bubble_styles_list`、
+          `vibefocus_bubble_theme_validate`、`vibefocus_bubble_style_validate`、
+          `vibefocus_bubble_theme_export`、`vibefocus_bubble_style_export`、
+          `vibefocus_bubble_theme_create`、`vibefocus_bubble_style_create`。
+        - CLI `--remote`：`bubble theme list --remote`、`bubble theme validate --remote [--file|--stdin]`、
+          `bubble theme export --remote --id <id>`、`bubble theme report --remote --id <id>`、
+          `bubble theme create --remote --id <id> --from cream --set k=v`（style 同款；--file/--stdin 由 CLI 解析成 record 随请求发送）。
         最快路径（3 步，纯命令行，不靠手写 JSON）：
         1. `VibeFocusHotkeys bubble theme template` 打印可照抄的完整模板 JSON（含 3 套示例：
            ocean / my-paper / ink-frame，覆盖 version / parents / styleRef / styleParent / 内联 style）。
@@ -134,7 +150,7 @@ enum AgentOnboarding {
            headingAccentMaxLevel、roleFonts（{角色:{family,size,weight}}）、font
            （{family, size, weight}，family 必须是系统已装字体，如 Menlo）。
            字段规范也可读 `bubble theme list` 的 fields/spec 或
-           `Resources/schema/bubble-theme.schema.json`。
+           `Resources/schema/bubble-theme.schema.json`（x-framework/x-channels 段说明 CLI/HTTP/MCP 三通道）。
            可选：`settings set --key bubble.appearance --value dark|light|system` 选外观槽。
            解析告警会出现在 `bubble theme validate` / `bubble theme list` 的 warnings 字段，照此自检即可。
            对比度审计（WCAG 2.x）：`bubble theme report`（或 `export` 的 contrast 段、`validate` 的
@@ -154,6 +170,10 @@ enum AgentOnboarding {
            写入 `~/.vibefocus/bubble-styles.json`（原子写、0600、保留未知键与其它条目）；
            `bubble style validate [--file <路径>|--stdin]` 校验并输出结构化 JSON（合法退 0、非法退 6）。
            也可直接写 `~/.vibefocus/bubble-styles.json`（模板 bubble-styles.example.json）。
+           字段规范见 `bubble style list` 的 fields/spec 或 `Resources/schema/bubble-style.schema.json`；
+           远程调用同主题：`bubble style list --remote` / `bubble style validate --remote` /
+           `bubble style export --remote --id <id>` / `bubble style create --remote ...`，或走
+           `POST /api/v1/bubble/style/*` 与 MCP 工具 `vibefocus_bubble_style_*`（需设置写授权）。
            除 id 外全可省略，按 parent 继承；字段（100）：id、name、summary、parent、version、parents、
            contentInsetX、contentTopGap、
            barHeight、barInsetX、controlGap、showHint、showHistoryButton、

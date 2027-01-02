@@ -124,6 +124,97 @@ extension RunnerHarness {
                   && AgentCLICommand.bubbleStyleCreate(id: "x", name: nil, from: nil, sets: [],
                                                        file: nil, stdin: false).apiEndpoint == nil
                   && AgentCLICommand.bubbleThemeReport(id: nil, file: nil, stdin: false).apiEndpoint == nil)
+
+            // T4（CLI↔HTTP 对齐）：--remote 变体解析矩阵、端点/body 映射
+            check("t4Remote: bubble theme|style list --remote 解析（其他组合 invalid）",
+                  AgentCLIRouter.parse(["bubble", "theme", "list", "--remote"]) == .command(.remoteBubbleThemeList)
+                  && AgentCLIRouter.parse(["bubble", "style", "list", "--remote"]) == .command(.remoteBubbleStyleList)
+                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "list", "--remote", "--remote"]))
+                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "list", "--bad"]))
+                  && invalid(AgentCLIRouter.parse(["bubble", "style", "list", "--remote", "x"])))
+            check("t4Remote: bubble theme|style validate --remote [--file|--stdin] 解析与非法组合",
+                  AgentCLIRouter.parse(["bubble", "theme", "validate", "--remote"])
+                      == .command(.remoteBubbleThemeValidate(file: nil, stdin: false))
+                  && AgentCLIRouter.parse(["bubble", "theme", "validate", "--remote", "--file", "/tmp/a.json"])
+                      == .command(.remoteBubbleThemeValidate(file: "/tmp/a.json", stdin: false))
+                  && AgentCLIRouter.parse(["bubble", "style", "validate", "--remote", "--stdin"])
+                      == .command(.remoteBubbleStyleValidate(file: nil, stdin: true))
+                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "validate", "--remote", "--remote"]))
+                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "validate", "--remote", "--file", "a", "--stdin"]))
+                  && invalid(AgentCLIRouter.parse(["bubble", "style", "validate", "--remote", "--bad"])))
+            check("t4Remote: bubble theme|style export/report --remote 解析",
+                  AgentCLIRouter.parse(["bubble", "theme", "export", "--remote", "--id", "morandi"])
+                      == .command(.remoteBubbleThemeExport(id: "morandi", file: nil, stdin: false))
+                  && AgentCLIRouter.parse(["bubble", "theme", "report", "--remote", "--id", "morandi"])
+                      == .command(.remoteBubbleThemeReport(id: "morandi", file: nil, stdin: false))
+                  && AgentCLIRouter.parse(["bubble", "style", "export", "--remote", "--stdin"])
+                      == .command(.remoteBubbleStyleExport(id: nil, file: nil, stdin: true))
+                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "export", "--remote", "--remote"]))
+                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "report", "--remote", "--bad"]))
+                  && invalid(AgentCLIRouter.parse(["bubble", "style", "export", "--remote", "--file", "a", "--stdin"])))
+            check("t4Remote: bubble theme|style create --remote 解析与非法组合",
+                  AgentCLIRouter.parse(["bubble", "theme", "create", "--remote", "--id", "t1", "--from", "cream",
+                                        "--set", "accent=#1E7FC2", "--set", "style.barHeight=24"])
+                      == .command(.remoteBubbleThemeCreate(id: "t1", name: nil, from: "cream",
+                                                           sets: ["accent=#1E7FC2", "style.barHeight=24"],
+                                                           file: nil, stdin: false))
+                  && AgentCLIRouter.parse(["bubble", "style", "create", "--remote", "--id", "s1"])
+                      == .command(.remoteBubbleStyleCreate(id: "s1", name: nil, from: nil, sets: [],
+                                                           file: nil, stdin: false))
+                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "create", "--remote"]))
+                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "create", "--remote", "--remote", "--id", "x"]))
+                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "template", "--remote"]))
+                  && invalid(AgentCLIRouter.parse(["bubble", "style", "template", "--remote"])))
+            check("t4Remote: 9 个 remote 命令 apiEndpoint 精确映射 8 个 bubble 端点",
+                  AgentCLICommand.remoteBubbleThemeList.apiEndpoint
+                      == AgentApiEndpoint.match(method: "GET", path: "/api/v1/bubble/themes")
+                  && AgentCLICommand.remoteBubbleStyleList.apiEndpoint
+                      == AgentApiEndpoint.match(method: "GET", path: "/api/v1/bubble/styles")
+                  && AgentCLICommand.remoteBubbleThemeValidate(file: nil, stdin: false).apiEndpoint
+                      == AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/theme/validate")
+                  && AgentCLICommand.remoteBubbleStyleValidate(file: nil, stdin: false).apiEndpoint
+                      == AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/style/validate")
+                  && AgentCLICommand.remoteBubbleThemeExport(id: nil, file: nil, stdin: false).apiEndpoint
+                      == AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/theme/export")
+                  && AgentCLICommand.remoteBubbleThemeReport(id: nil, file: nil, stdin: false).apiEndpoint
+                      == AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/theme/export")
+                  && AgentCLICommand.remoteBubbleStyleExport(id: nil, file: nil, stdin: false).apiEndpoint
+                      == AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/style/export")
+                  && AgentCLICommand.remoteBubbleThemeCreate(id: "x", name: nil, from: nil, sets: [],
+                                                             file: nil, stdin: false).apiEndpoint
+                      == AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/theme/create")
+                  && AgentCLICommand.remoteBubbleStyleCreate(id: "y", name: nil, from: nil, sets: [],
+                                                             file: nil, stdin: false).apiEndpoint
+                      == AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/style/create"))
+            check("t4Remote: apiBody 控制键映射（list/validate 空、export id、report true、create id/name/from/sets）",
+                  AgentCLICommand.remoteBubbleThemeList.apiBody.isEmpty
+                  && AgentCLICommand.remoteBubbleStyleList.apiBody.isEmpty
+                  && AgentCLICommand.remoteBubbleThemeValidate(file: nil, stdin: false).apiBody.isEmpty
+                  && AgentCLICommand.remoteBubbleStyleValidate(file: nil, stdin: false).apiBody.isEmpty
+                  && (AgentCLICommand.remoteBubbleThemeExport(id: "morandi", file: nil, stdin: false).apiBody["id"] as? String) == "morandi"
+                  && AgentCLICommand.remoteBubbleThemeExport(id: nil, file: nil, stdin: false).apiBody.isEmpty
+                  && (AgentCLICommand.remoteBubbleThemeReport(id: "x", file: nil, stdin: false).apiBody["report"] as? Bool) == true
+                  && (AgentCLICommand.remoteBubbleThemeReport(id: "x", file: nil, stdin: false).apiBody["id"] as? String) == "x"
+                  && (AgentCLICommand.remoteBubbleStyleExport(id: "compact", file: nil, stdin: false).apiBody["id"] as? String) == "compact"
+                  && (AgentCLICommand.remoteBubbleThemeCreate(id: "t1", name: "墨蓝", from: "cream",
+                                                              sets: ["accent=#1E7FC2"], file: nil, stdin: false).apiBody["id"] as? String) == "t1"
+                  && (AgentCLICommand.remoteBubbleThemeCreate(id: "t1", name: "墨蓝", from: "cream",
+                                                              sets: ["accent=#1E7FC2"], file: nil, stdin: false).apiBody["name"] as? String) == "墨蓝"
+                  && (AgentCLICommand.remoteBubbleThemeCreate(id: "t1", name: "墨蓝", from: "cream",
+                                                              sets: ["accent=#1E7FC2"], file: nil, stdin: false).apiBody["from"] as? String) == "cream"
+                  && (AgentCLICommand.remoteBubbleThemeCreate(id: "t1", name: "墨蓝", from: "cream",
+                                                              sets: ["accent=#1E7FC2"], file: nil, stdin: false).apiBody["sets"] as? [String]) == ["accent=#1E7FC2"]
+                  && (AgentCLICommand.remoteBubbleStyleCreate(id: "s1", name: nil, from: "compact",
+                                                              sets: ["barHeight=24"], file: nil, stdin: false).apiBody["from"] as? String) == "compact"
+                  && (AgentCLICommand.remoteBubbleStyleCreate(id: "s1", name: nil, from: "compact",
+                                                              sets: ["barHeight=24"], file: nil, stdin: false).apiBody["sets"] as? [String]) == ["barHeight=24"]
+                  && AgentCLICommand.remoteBubbleStyleCreate(id: nil, name: nil, from: nil, sets: [],
+                                                             file: nil, stdin: false).apiBody.isEmpty)
+            check("t4Remote: usage 含 --remote 说明与 8 端点/授权门提示",
+                  AgentCLIRouter.usage.contains("--remote")
+                  && AgentCLIRouter.usage.contains("bubble theme|style list --remote")
+                  && AgentCLIRouter.usage.contains("/api/v1/bubble/*")
+                  && AgentCLIRouter.usage.contains("settings_write_disabled"))
         }
 
         // MARK: T4-2. 本地执行：template / list fields / create（原子写 0600 / 未知键保留 / 冲突拒绝）/ validate / export

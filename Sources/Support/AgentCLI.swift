@@ -42,6 +42,16 @@ public enum AgentCLICommand: Equatable, Sendable {
     case bubbleStyleValidate(file: String?, stdin: Bool)
     case bubbleStyleExport(id: String?, file: String?, stdin: Bool)
     case bubbleStyleCreate(id: String?, name: String?, from: String?, sets: [String], file: String?, stdin: Bool)
+    /// T4：气泡主题/样式远程转发命令（`--remote`；经 App HTTP API /api/v1/bubble/*）
+    case remoteBubbleThemeList
+    case remoteBubbleStyleList
+    case remoteBubbleThemeValidate(file: String?, stdin: Bool)
+    case remoteBubbleStyleValidate(file: String?, stdin: Bool)
+    case remoteBubbleThemeExport(id: String?, file: String?, stdin: Bool)
+    case remoteBubbleThemeReport(id: String?, file: String?, stdin: Bool)
+    case remoteBubbleStyleExport(id: String?, file: String?, stdin: Bool)
+    case remoteBubbleThemeCreate(id: String?, name: String?, from: String?, sets: [String], file: String?, stdin: Bool)
+    case remoteBubbleStyleCreate(id: String?, name: String?, from: String?, sets: [String], file: String?, stdin: Bool)
     /// 第四十八轮 T2：AI 自配置命令（help / skill 安装与状态 / MCP 注册与状态）——全部本地执行
     case help
     case skillList(host: AgentSkillHostSelection)
@@ -91,6 +101,22 @@ public enum AgentCLICommand: Equatable, Sendable {
             return nil
         case .bubbleThemeSet, .bubbleStyleSet:
             return AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
+        case .remoteBubbleThemeList:
+            return AgentApiEndpoint.match(method: "GET", path: "/api/v1/bubble/themes")
+        case .remoteBubbleStyleList:
+            return AgentApiEndpoint.match(method: "GET", path: "/api/v1/bubble/styles")
+        case .remoteBubbleThemeValidate:
+            return AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/theme/validate")
+        case .remoteBubbleStyleValidate:
+            return AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/style/validate")
+        case .remoteBubbleThemeExport, .remoteBubbleThemeReport:
+            return AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/theme/export")
+        case .remoteBubbleStyleExport:
+            return AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/style/export")
+        case .remoteBubbleThemeCreate:
+            return AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/theme/create")
+        case .remoteBubbleStyleCreate:
+            return AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/style/create")
         }
     }
 
@@ -121,6 +147,36 @@ public enum AgentCLICommand: Equatable, Sendable {
             return ["key": "bubble.theme", "value": id]
         case .bubbleStyleSet(let id):
             return ["key": "bubble.style", "value": id]
+        case .remoteBubbleThemeList, .remoteBubbleStyleList,
+             .remoteBubbleThemeValidate, .remoteBubbleStyleValidate:
+            // record 由 run 时读取 --file/--stdin 注入；无参数 validate 发空 body（App 侧校验用户文件）
+            return [:]
+        case .remoteBubbleThemeExport(let id, _, _):
+            var d: [String: Any] = [:]
+            if let id { d["id"] = id }
+            return d
+        case .remoteBubbleThemeReport(let id, _, _):
+            var d: [String: Any] = ["report": true]
+            if let id { d["id"] = id }
+            return d
+        case .remoteBubbleStyleExport(let id, _, _):
+            var d: [String: Any] = [:]
+            if let id { d["id"] = id }
+            return d
+        case .remoteBubbleThemeCreate(let id, let name, let from, let sets, _, _):
+            var d: [String: Any] = [:]
+            if let id { d["id"] = id }
+            if let name { d["name"] = name }
+            if let from { d["from"] = from }
+            if !sets.isEmpty { d["sets"] = sets }
+            return d
+        case .remoteBubbleStyleCreate(let id, let name, let from, let sets, _, _):
+            var d: [String: Any] = [:]
+            if let id { d["id"] = id }
+            if let name { d["name"] = name }
+            if let from { d["from"] = from }
+            if !sets.isEmpty { d["sets"] = sets }
+            return d
         case .status, .windowsList, .sessionsList, .snapshotsList, .settingsGet,
              .bubbleThemeList, .bubbleStyleList, .help,
              .skillList, .skillInstall, .skillUninstall,

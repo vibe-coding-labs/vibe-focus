@@ -99,6 +99,10 @@ extension RunnerHarness {
         }
         check("agentCLITheme F5: list 为本地直读（无 API 端点）",
               AgentCLICommand.bubbleThemeList.apiEndpoint == nil)
+        check("agentCLITheme F5b: list --remote 解析且映射 GET /api/v1/bubble/themes",
+              AgentCLIRouter.parse(["bubble", "theme", "list", "--remote"]) == .command(.remoteBubbleThemeList)
+                  && AgentCLICommand.remoteBubbleThemeList.apiEndpoint
+                      == AgentApiEndpoint.match(method: "GET", path: "/api/v1/bubble/themes"))
         check("agentCLITheme F6: set 转发 POST /settings 且 body= bubble.theme",
               AgentCLICommand.bubbleThemeSet(id: "x").apiEndpoint
                   == AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")

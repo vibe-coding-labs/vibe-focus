@@ -67,7 +67,12 @@ class LinuxCliHarnessTests(unittest.TestCase):
                        "themeTokens", "styleTokens", "themeSchema", "resolvedTheme", "themeBinding",
                        "vibefocus_bubble_themes_list", "vibefocus_bubble_theme_validate",
                        "vibefocus_bubble_theme_create", "/api/v1/bubble/themes",
-                       "settings_write_disabled", "bubble_themes_list"]:
+                       "settings_write_disabled", "bubble_themes_list",
+                       "bubble theme list --remote", "bubble style list --remote",
+                       "bubble theme validate --remote", "bubble style validate --remote",
+                       "bubble theme export --remote", "bubble theme report --remote",
+                       "bubble style export --remote", "bubble theme create --remote",
+                       "bubble style create --remote", "e_requests.log"]:
             self.assertIn(marker, text, f"API E2E 脚本缺少: {marker}")
         # 防「默认 0.0.0.0 监听」红线：仅绑 127.0.0.1
         self.assertNotIn("0.0.0.0", text)
@@ -80,7 +85,10 @@ class LinuxCliHarnessTests(unittest.TestCase):
                        "bubble theme create", "bubble theme validate", "bubble theme template",
                        "bubble theme export", "bubble style create", "bubble style validate",
                        "bubble style export", "bubble theme report", "contrast",
-                       "对比度偏低", "--set", "0600", "拒绝覆盖"]:
+                       "对比度偏低", "--set", "0600", "拒绝覆盖",
+                       "--remote", "bubble theme list --remote", "bubble style list --remote",
+                       "remote create 缺 --id/--file/--stdin", "remote validate 重复 --remote",
+                       "无运行中 App 退 3"]:
             self.assertIn(marker, text, f"端到端断言缺少: {marker}")
 
 

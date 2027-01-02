@@ -402,6 +402,20 @@ extension RunnerHarness {
             } else { check("styleCLI: 缺 --id 报用法", false) }
             check("styleCLI: list 为本地直读",
                   AgentCLICommand.bubbleStyleList.apiEndpoint == nil)
+            check("styleCLI: list --remote 解析且映射 GET /api/v1/bubble/styles",
+                  AgentCLIRouter.parse(["bubble", "style", "list", "--remote"]) == .command(.remoteBubbleStyleList)
+                      && AgentCLICommand.remoteBubbleStyleList.apiEndpoint
+                          == AgentApiEndpoint.match(method: "GET", path: "/api/v1/bubble/styles"))
+            check("styleCLI: --remote validate/export/create 映射对应 bubble/style 端点",
+                  AgentCLIRouter.parse(["bubble", "style", "validate", "--remote", "--stdin"])
+                      == .command(.remoteBubbleStyleValidate(file: nil, stdin: true))
+                  && AgentCLICommand.remoteBubbleStyleValidate(file: nil, stdin: true).apiEndpoint
+                      == AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/style/validate")
+                  && AgentCLICommand.remoteBubbleStyleExport(id: "compact", file: nil, stdin: false).apiEndpoint
+                      == AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/style/export")
+                  && AgentCLICommand.remoteBubbleStyleCreate(id: "x", name: nil, from: "compact", sets: ["barHeight=24"],
+                                                             file: nil, stdin: false).apiEndpoint
+                      == AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/style/create"))
             check("styleCLI: set 转发 POST /settings 且 body key=bubble.style",
                   AgentCLICommand.bubbleStyleSet(id: "x").apiEndpoint
                       == AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")

@@ -73,6 +73,31 @@ extension RunnerHarness {
                       && skill.contains("parent"))
             check("onboard: SKILL.md 与提示词同源（守则段一致）",
                   skill.contains(AgentOnboarding.generateBody(port: 39277, token: "tkdemo")))
+            // T4（CLI↔HTTP 对齐）：SKILL 含 --remote 用法、8 端点、8 MCP 工具、授权门与 schema 引用
+            check("onboard: SKILL.md 含 --remote 远程转发命令与 8 个 bubble 端点/MCP 工具说明",
+                  skill.contains("bubble theme list --remote")
+                      && skill.contains("bubble theme validate --remote")
+                      && skill.contains("bubble theme create --remote")
+                      && skill.contains("bubble style list --remote")
+                      && skill.contains("GET /api/v1/bubble/themes")
+                      && skill.contains("GET /api/v1/bubble/styles")
+                      && skill.contains("POST /api/v1/bubble/theme/validate")
+                      && skill.contains("POST /api/v1/bubble/style/validate")
+                      && skill.contains("POST /api/v1/bubble/theme/export")
+                      && skill.contains("POST /api/v1/bubble/style/export")
+                      && skill.contains("POST /api/v1/bubble/theme/create")
+                      && skill.contains("POST /api/v1/bubble/style/create")
+                      && skill.contains("vibefocus_bubble_themes_list")
+                      && skill.contains("vibefocus_bubble_styles_list")
+                      && skill.contains("vibefocus_bubble_theme_validate")
+                      && skill.contains("vibefocus_bubble_style_validate")
+                      && skill.contains("vibefocus_bubble_theme_export")
+                      && skill.contains("vibefocus_bubble_style_export")
+                      && skill.contains("vibefocus_bubble_theme_create")
+                      && skill.contains("vibefocus_bubble_style_create")
+                      && skill.contains("settings_write_disabled")
+                      && skill.contains("Resources/schema/bubble-theme.schema.json")
+                      && skill.contains("Resources/schema/bubble-style.schema.json"))
         }
 
         // MARK: C. 技能包 IO 全链（临时 home）

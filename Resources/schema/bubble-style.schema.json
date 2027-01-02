@@ -505,5 +505,40 @@
     ],
     "inheritance": "parent 优先，parents 顺延回退，缺省/不可用回落内置 standard",
     "localOverride": "未给字段继承 parent；数值越界夹取到 minimum..maximum 并记告警；布尔直接覆盖"
+  },
+  "x-channels": {
+    "cli": {
+      "local": [
+        "bubble style list",
+        "bubble style validate",
+        "bubble style export",
+        "bubble style create",
+        "bubble style template"
+      ],
+      "remote": [
+        "bubble style list --remote",
+        "bubble style validate --remote",
+        "bubble style export --remote",
+        "bubble style create --remote"
+      ],
+      "note": "--remote 转发 App HTTP API；--file/--stdin 解析成 record 随请求发送"
+    },
+    "http": {
+      "endpoints": [
+        "GET /api/v1/bubble/styles",
+        "POST /api/v1/bubble/style/validate",
+        "POST /api/v1/bubble/style/export",
+        "POST /api/v1/bubble/style/create"
+      ],
+      "auth": "X-VibeFocus-Token；写类需「允许 Agent 修改设置」授权，未授权 403 settings_write_disabled"
+    },
+    "mcp": {
+      "tools": [
+        "vibefocus_bubble_styles_list",
+        "vibefocus_bubble_style_validate",
+        "vibefocus_bubble_style_export",
+        "vibefocus_bubble_style_create"
+      ]
+    }
   }
 }

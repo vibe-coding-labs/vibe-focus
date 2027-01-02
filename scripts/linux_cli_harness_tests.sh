@@ -40,6 +40,7 @@ set +e; run skill list --host evil >/dev/null 2>"$TH/err.txt"; RC=$?; set -e
 set +e; OUT=$("$BIN" bogus); RC=$?; set -e
 [ "$RC" -eq 0 ] && [ "$OUT" = "notOurs" ] && check "A4 未知动词 → notOurs 退 0" 0 || check "A4 未知动词 → notOurs 退 0" 1
 run sessions list | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["count"]==0 else 1)' && check "A5 sessions list 空表 JSON" 0 || check "A5 sessions list 空表 JSON" 1
+run help | grep -q -- "--remote" && run help | grep -q "bubble theme|style list --remote" && check "A6 help 含 --remote 远程转发说明" 0 || check "A6 help 含 --remote 远程转发说明" 1
 
 # ---- B. skill 全链路（双宿主） ----
 run skill list --host both | python3 -c 'import json,sys; d=json.load(sys.stdin)["skills"]; sys.exit(0 if len(d)==2 and all(not r["installed"] for r in d) else 1)' && check "B1 初始两宿主未装" 0 || check "B1 初始两宿主未装" 1
@@ -278,6 +279,48 @@ set -e; [ "$RC" -eq 2 ] && check "E9 report 未知参数退 2" 0 || check "E9 re
 set +e
 run bubble style report --id compact >/dev/null 2>&1; RC=$?
 set -e; [ "$RC" -eq 2 ] && check "E9 style report 不支持退 2" 0 || check "E9 style report 不支持退 2" 1
+set +e
+run bubble theme list --remote --bad >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 remote theme list 多余参数退 2" 0 || check "E9 remote theme list 多余参数退 2" 1
+set +e
+run bubble style list --remote --bad >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 remote style list 多余参数退 2" 0 || check "E9 remote style list 多余参数退 2" 1
+set +e
+run bubble theme list --remote --remote >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 remote theme list 重复 --remote 退 2" 0 || check "E9 remote theme list 重复 --remote 退 2" 1
+set +e
+run bubble theme template --remote >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 template 不支持 --remote 退 2" 0 || check "E9 template 不支持 --remote 退 2" 1
+set +e
+run bubble style template --remote >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 style template 不支持 --remote 退 2" 0 || check "E9 style template 不支持 --remote 退 2" 1
+set +e
+run bubble theme validate --remote --remote >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 remote validate 重复 --remote 退 2" 0 || check "E9 remote validate 重复 --remote 退 2" 1
+set +e
+run bubble theme export --remote --remote >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 remote export 重复 --remote 退 2" 0 || check "E9 remote export 重复 --remote 退 2" 1
+set +e
+run bubble theme report --remote --bad >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 remote report 未知参数退 2" 0 || check "E9 remote report 未知参数退 2" 1
+set +e
+run bubble theme create --remote >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 remote create 缺 --id/--file/--stdin 退 2" 0 || check "E9 remote create 缺 --id/--file/--stdin 退 2" 1
+set +e
+run bubble style create --remote >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 remote style create 缺 --id/--file/--stdin 退 2" 0 || check "E9 remote style create 缺 --id/--file/--stdin 退 2" 1
+set +e
+run bubble theme create --remote --id x --remote >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 remote create 重复 --remote 退 2" 0 || check "E9 remote create 重复 --remote 退 2" 1
+
+# E11 --remote 无运行中 App → 退 3（appUnreachable；隔离端口无监听）
+PORT_DEAD=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
+THDEAD="$TH/dead-home"
+mkdir -p "$THDEAD/.vibefocus"
+printf '{"port":%s,"token":"t"}' "$PORT_DEAD" > "$THDEAD/.vibefocus/hook-config.json"
+set +e
+VIBEFOCUS_CLI_HOME="$THDEAD" "$BIN" bubble theme list --remote >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 3 ] && check "E11 --remote 无运行中 App 退 3" 0 || check "E11 --remote 无运行中 App 退 3" 1
 
 # E10 内置 id 冲突 + 坏用户文件拒绝覆盖（原文件不变）
 BEFORE_HASH=$(sha256sum "$TH/.vibefocus/bubble-themes.json" | cut -d' ' -f1)
