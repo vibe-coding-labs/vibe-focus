@@ -35,7 +35,7 @@ T3/T4 把主题/样式做成了可配置、可传播的框架，但内置目录�
 `panelBackgroundAlpha 0.98`、`panelBorderWidth 1`、`rowBorderWidth 1`、`rowInset 2`、
 `rowCornerRadius 8`、`historyStrokeWidth 0`、`historyAlpha 1`、`codeFontFamily "Menlo"`、
 `headingFontSizes [1:20,2:17,3:15,4:14,5:13,6:12]`、`headingBoldMinLevel 5`、
-`headingAccentMaxLevel 3`、`roleFonts` 为空。测试用 `legacyThemeIDs` 过滤后逐字段断言。
+`headingAccentMaxLevel 3`（`roleFonts` 原为空，T3 已为旧 6 套补齐 title+hint，见 guidelines §3.1/§5 项 3）。测试用 `legacyThemeIDs` 过滤后逐字段断言。
 
 ## 新增 2 套内置样式
 

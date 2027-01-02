@@ -114,7 +114,11 @@ enum InputBubbleThemeCatalog {
             cornerRadius: 14,
             buttonStyle: .gradientPill,
             font: .system(),
-            buttonText: pair(dark: 0x211C18, light: 0x211C18)
+            buttonText: pair(dark: 0x211C18, light: 0x211C18),
+            roleFonts: [
+                "title": ThemeFontSpec(family: nil, size: 13.5, weight: 600),
+                "hint": ThemeFontSpec(family: nil, size: 10, weight: 450)
+            ]
         ),
         // 樱花淡粉
         InputBubbleThemeSpec(
@@ -135,7 +139,11 @@ enum InputBubbleThemeCatalog {
             cornerRadius: 16,
             buttonStyle: .gradientPill,
             font: .system(weight: 400),
-            buttonText: pair(dark: 0x2A1D20, light: 0x2A1D20)
+            buttonText: pair(dark: 0x2A1D20, light: 0x2A1D20),
+            roleFonts: [
+                "title": ThemeFontSpec(family: nil, size: 13.5, weight: 600),
+                "hint": ThemeFontSpec(family: nil, size: 10.5, weight: 450)
+            ]
         ),
         // 深夜蓝调
         InputBubbleThemeSpec(
@@ -156,7 +164,11 @@ enum InputBubbleThemeCatalog {
             cornerRadius: 10,
             buttonStyle: .solidRounded,
             font: ThemeFontSpec(family: nil, size: 13, weight: 450),
-            buttonText: pair(dark: 0x0E141B, light: 0xFFFFFF)
+            buttonText: pair(dark: 0x0E141B, light: 0xFFFFFF),
+            roleFonts: [
+                "title": ThemeFontSpec(family: nil, size: 13, weight: 600),
+                "hint": ThemeFontSpec(family: nil, size: 10, weight: 450)
+            ]
         ),
         // 终端绿字（复古终端感）
         InputBubbleThemeSpec(
@@ -180,7 +192,11 @@ enum InputBubbleThemeCatalog {
             cornerRadius: 4,
             buttonStyle: .square,
             font: ThemeFontSpec(family: "Menlo", size: 12.5, weight: 400),
-            buttonText: pair(dark: 0x050805, light: 0x101410)
+            buttonText: pair(dark: 0x050805, light: 0x101410),
+            roleFonts: [
+                "title": ThemeFontSpec(family: nil, size: 12.5, weight: 600),
+                "hint": ThemeFontSpec(family: nil, size: 10, weight: 450)
+            ]
         ),
         // 纸墨黑白
         InputBubbleThemeSpec(
@@ -203,7 +219,11 @@ enum InputBubbleThemeCatalog {
             rowBorder: pair(dark: 0x4A4A4A, light: 0xD4D4CE),
             cornerRadius: 6,
             buttonStyle: .outline,
-            font: .system(weight: 400)
+            font: .system(weight: 400),
+            roleFonts: [
+                "title": ThemeFontSpec(family: nil, size: 13, weight: 600),
+                "hint": ThemeFontSpec(family: nil, size: 10, weight: 500)
+            ]
         ),
         // 单色极简（低饱和中性灰）
         InputBubbleThemeSpec(
@@ -224,7 +244,11 @@ enum InputBubbleThemeCatalog {
             cornerRadius: 9,
             buttonStyle: .solidRounded,
             font: .system(weight: 400),
-            buttonText: pair(dark: 0x1F2124, light: 0xFFFFFF)
+            buttonText: pair(dark: 0x1F2124, light: 0xFFFFFF),
+            roleFonts: [
+                "title": ThemeFontSpec(family: nil, size: 13, weight: 600),
+                "hint": ThemeFontSpec(family: nil, size: 10, weight: 450)
+            ]
         ),
         // 高对比无障碍：纯黑白极值 + 2px 描边 + 方角按钮，亮暗双槽 WCAG 全过
         InputBubbleThemeSpec(
@@ -255,7 +279,8 @@ enum InputBubbleThemeCatalog {
             headingBoldMinLevel: 4, headingAccentMaxLevel: 2,
             roleFonts: [
                 "button": ThemeFontSpec(family: nil, size: 12, weight: 700),
-                "hint": ThemeFontSpec(family: nil, size: 11, weight: 500)
+                "hint": ThemeFontSpec(family: nil, size: 11, weight: 500),
+                "title": ThemeFontSpec(family: nil, size: 14, weight: 600)
             ]
         ),
         // 护眼暖阳：暖琥珀纸感底色 + 低蓝光长时间写作
@@ -283,7 +308,8 @@ enum InputBubbleThemeCatalog {
             roleFonts: [
                 "title": ThemeFontSpec(family: nil, size: 14, weight: 600),
                 "preview": ThemeFontSpec(family: nil, size: 12, weight: 400),
-                "meta": ThemeFontSpec(family: nil, size: 10, weight: 500)
+                "meta": ThemeFontSpec(family: nil, size: 10, weight: 500),
+                "hint": ThemeFontSpec(family: nil, size: 10, weight: 450)
             ]
         ),
         // 森系：松绿林间底色 + Helvetica Neue 正文
@@ -309,7 +335,8 @@ enum InputBubbleThemeCatalog {
             headingBoldMinLevel: 4,
             roleFonts: [
                 "body": ThemeFontSpec(family: "Helvetica Neue", size: 13, weight: 400),
-                "hint": ThemeFontSpec(family: nil, size: 10.5, weight: 500)
+                "hint": ThemeFontSpec(family: nil, size: 10.5, weight: 500),
+                "title": ThemeFontSpec(family: "Helvetica Neue", size: 14, weight: 600)
             ]
         ),
         // 莫兰迪大地：低饱和灰褐大地色 + 描边按钮
@@ -336,7 +363,8 @@ enum InputBubbleThemeCatalog {
             headingAccentMaxLevel: 2,
             roleFonts: [
                 "title": ThemeFontSpec(family: nil, size: 14, weight: 500),
-                "preview": ThemeFontSpec(family: nil, size: 11.5, weight: 400)
+                "preview": ThemeFontSpec(family: nil, size: 11.5, weight: 400),
+                "hint": ThemeFontSpec(family: nil, size: 10, weight: 450)
             ]
         )
     ]

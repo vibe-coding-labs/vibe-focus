@@ -674,9 +674,11 @@ extension RunnerHarness {
                   creamSpec.codeFontFamily == "Menlo"
                   && creamSpec.headingFontSizes == [1: 20, 2: 17, 3: 15, 4: 14, 5: 13, 6: 12]
                   && creamSpec.headingBoldMinLevel == 5 && creamSpec.headingAccentMaxLevel == 3
-                  && creamSpec.roleFonts.isEmpty
                   && !creamSpec.headingIsSemibold(level: 4) && creamSpec.headingIsSemibold(level: 5)
                   && creamSpec.headingUsesAccent(level: 3) && !creamSpec.headingUsesAccent(level: 4))
+            check("themeToken: cream roleFonts（T3 补齐）title 13.5/600、hint 10/450",
+                  creamSpec.roleFonts["title"] == ThemeFontSpec(family: nil, size: 13.5, weight: 600)
+                  && creamSpec.roleFonts["hint"] == ThemeFontSpec(family: nil, size: 10, weight: 450))
             let legacyThemeIDs: Set<String> = ["cream", "sakura", "midnight", "terminal", "paper", "mono"]
             check("themeToken: 6 套旧内置主题新字段默认一致（观感零漂移契约）",
                   InputBubbleThemeCatalog.builtins.filter { legacyThemeIDs.contains($0.id) }.allSatisfy {
@@ -724,13 +726,14 @@ extension RunnerHarness {
                       && $0.headingBoldMinLevel == 4 && $0.headingAccentMaxLevel == 2
                       && $0.roleFonts["button"] == ThemeFontSpec(family: nil, size: 12, weight: 700)
                       && $0.roleFonts["hint"] == ThemeFontSpec(family: nil, size: 11, weight: 500)
+                      && $0.roleFonts["title"] == ThemeFontSpec(family: nil, size: 14, weight: 600)
                   } ?? false)
             let sunwarmSpec = InputBubbleThemeCatalog.builtinsByID["sunwarm"]
             check("themeCatalog: sunwarm 护眼暖阳渐变胶囊 + 标题字号放大 + 三角色字体",
                   sunwarmSpec.map {
                       $0.buttonStyle == .gradientPill && $0.cornerRadius == 14
                       && $0.headingFontSizes == [1: 22, 2: 18, 3: 16, 4: 14.5, 5: 13.5, 6: 12.5]
-                      && $0.roleFonts.count == 3 && $0.roleFonts["title"]?.weight == 600
+                      && $0.roleFonts.count == 4 && $0.roleFonts["title"]?.weight == 600
                   } ?? false)
             let forestSpec = InputBubbleThemeCatalog.builtinsByID["forest"]
             let morandiSpec = InputBubbleThemeCatalog.builtinsByID["morandi"]
@@ -741,7 +744,7 @@ extension RunnerHarness {
                       && $0.roleFonts["body"] == ThemeFontSpec(family: "Helvetica Neue", size: 13, weight: 400)
                   } ?? false
                   && (morandiSpec.map {
-                      $0.buttonStyle == .outline && $0.cornerRadius == 10 && $0.roleFonts.count == 2
+                      $0.buttonStyle == .outline && $0.cornerRadius == 10 && $0.roleFonts.count == 3
                       && $0.headingAccentMaxLevel == 2
                   } ?? false))
             // 2) 新字段文档解析/夹取/覆盖（真实字体环境，不注入名单）

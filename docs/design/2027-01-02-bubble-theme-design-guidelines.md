@@ -47,21 +47,22 @@ T1 把内置主题扩到 10 套、内置样式扩到 6 套，T2 建立了 WCAG �
 
 | id | 名称 | 按钮形 | 圆角 | 亮底 / 暗底 | 正文字体 | roleFonts | heading 刻度 |
 |---|---|---|---|---|---|---|---|
-| `cream` | 奶油暖底 | gradientPill | 14 | `#F6F1E7` / `#211C18` | 系统默认 | — | 默认 20/17/15/14/13/12 |
-| `sakura` | 樱花淡粉 | gradientPill | 16 | `#FBF0F1` / `#2A1D20` | 系统默认 | — | 默认 |
-| `midnight` | 深夜蓝调 | solidRounded | 10 | `#F2F5F9` / `#0E141B` | 系统 13 / 450（medium） | — | 默认 |
-| `terminal` | 终端绿字 | square | 4 | `#101410` / `#050805` | Menlo 12.5 / 400 | — | 默认 |
-| `paper` | 纸墨黑白 | outline | 6 | `#FAFAF7` / `#161616` | 系统默认 | — | 默认 |
-| `mono` | 中性灰调 | solidRounded | 9 | `#F1F2F3` / `#1F2124` | 系统默认 | — | 默认 |
-| `contrast` | 高对比无障碍 | square | 0 | `#FFFFFF` / `#000000` | 系统 15 / 600（semibold） | button 12/700、hint 11/500 | 默认，boldMin 4 / accentMax 2，描边 2px |
-| `sunwarm` | 护眼暖阳 | gradientPill | 14 | `#FBF2DE` / `#1C1710` | 系统默认 | title 14/600、preview 12/400、meta 10/500 | 22/18/16/14.5/13.5/12.5，boldMin 4 / accentMax 2 |
-| `forest` | 森系 | solidRounded | 12 | `#EEF4EC` / `#0F1A12` | Helvetica Neue 13 / 400 | body Helvetica Neue 13/400、hint 系统 10.5/500 | 默认，boldMin 4 / accentMax 3 |
-| `morandi` | 莫兰迪大地 | outline | 10 | `#ECE7E0` / `#211F1E` | 系统默认 | title 14/500、preview 11.5/400 | 默认，boldMin 5 / accentMax 2，描边 1.6、buttonCornerRadius 8 |
+| `cream` | 奶油暖底 | gradientPill | 14 | `#F6F1E7` / `#211C18` | 系统默认 | title 13.5/600、hint 10/450 | 默认 20/17/15/14/13/12 |
+| `sakura` | 樱花淡粉 | gradientPill | 16 | `#FBF0F1` / `#2A1D20` | 系统默认 | title 13.5/600、hint 10.5/450 | 默认 |
+| `midnight` | 深夜蓝调 | solidRounded | 10 | `#F2F5F9` / `#0E141B` | 系统 13 / 450（medium） | title 13/600、hint 10/450 | 默认 |
+| `terminal` | 终端绿字 | square | 4 | `#101410` / `#050805` | Menlo 12.5 / 400 | title 12.5/600、hint 10/450 | 默认 |
+| `paper` | 纸墨黑白 | outline | 6 | `#FAFAF7` / `#161616` | 系统默认 | title 13/600、hint 10/500 | 默认 |
+| `mono` | 中性灰调 | solidRounded | 9 | `#F1F2F3` / `#1F2124` | 系统默认 | title 13/600、hint 10/450 | 默认 |
+| `contrast` | 高对比无障碍 | square | 0 | `#FFFFFF` / `#000000` | 系统 15 / 600（semibold） | button 12/700、hint 11/500、title 14/600 | 默认，boldMin 4 / accentMax 2，描边 2px |
+| `sunwarm` | 护眼暖阳 | gradientPill | 14 | `#FBF2DE` / `#1C1710` | 系统默认 | title 14/600、preview 12/400、meta 10/500、hint 10/450 | 22/18/16/14.5/13.5/12.5，boldMin 4 / accentMax 2 |
+| `forest` | 森系 | solidRounded | 12 | `#EEF4EC` / `#0F1A12` | Helvetica Neue 13 / 400 | body Helvetica Neue 13/400、hint 系统 10.5/500、title Helvetica Neue 14/600 | 默认，boldMin 4 / accentMax 3 |
+| `morandi` | 莫兰迪大地 | outline | 10 | `#ECE7E0` / `#211F1E` | 系统默认 | title 14/500、preview 11.5/400、hint 10/450 | 默认，boldMin 5 / accentMax 2，描边 1.6、buttonCornerRadius 8 |
 
 - `buttonStyle` 并集：`gradientPill`（cream/sakura/sunwarm）、`solidRounded`（midnight/mono/forest）、
   `outline`（paper/morandi）、`square`（terminal/contrast）——4 种齐全，分布 3/3/2/2。
 - 字体家族只出现在需要表达语气的两套：`terminal` 的 Menlo 等宽（黑客终端）与 `forest` 的
-  Helvetica Neue（印刷感）；其余 8 套保持系统字（中文安全、零依赖）。
+  Helvetica Neue（印刷感）；其余 8 套保持系统字（中文安全、零依赖）。`roleFonts` 的 family
+  同样只允许系统名单内（10 套实测全部为 nil 或 Menlo/Helvetica Neue，T3 补齐旧 6 套后无新增命名家族）。
 - 圆角谱系从 0（contrast 直角）到 16（sakura 胶囊），覆盖 0/4/6/9/10/12/14/16 八个档位。
 
 ### 3.2 对比度实测（五件套面 + 按钮文案）
@@ -117,7 +118,7 @@ T1 把内置主题扩到 10 套、内置样式扩到 6 套，T2 建立了 WCAG �
 
 | 准则 | 结论 | 依据 |
 |---|---|---|
-| G5 字体家族 | 通过 | 10 套 `family` 为 nil 或系统名单内；`terminal` Menlo、`forest` Helvetica Neue 均可用；`roleFonts` 仅 contrast/sunwarm/forest/morandi 4 套；`systemWeight` 分档 `<350 regular / <550 medium / <650 semibold / <750 bold / 其余 heavy`（400→medium、600→semibold、700→bold） |
+| G5 字体家族 | 通过 | 10 套 `family` 为 nil 或系统名单内；`terminal` Menlo、`forest` Helvetica Neue 均可用；`roleFonts` 覆盖 10 套（T3 补齐旧 6 套），每套均含 `title` + `hint`、family 全部可用、`resolvedFont(role:)` 解析非空且字号落 `fontSizeClamp 8...32`；`systemWeight` 分档 `<350 regular / <550 medium / <650 semibold / <750 bold / 其余 heavy`（400/450→medium、600→semibold、700→bold） |
 | G6 标题刻度 | 通过 | 默认 20/17/15/14/13/12（递减）；sunwarm 22/18/16/14.5/13.5/12.5（递减）；全部落 10...40 |
 | G7 clamp 域 | 通过（6 套 21 项关键 clamp 全命中） | `contentInsetX` 6~20∈0...40、`barHeight` 20~32∈18...44、`lineHeightMultiple` 0.95~1.3∈0.8...2.0、`panelWidth` 420~560∈240...720、`headerHeight` 48~64∈0...120 … |
 | G7 header 不越界 | 通过 | `searchX+searchTrailing < panelWidth`、`segmentedX+segmentedWidth <= searchX-4`、`countX+countWidth <= searchX`、`scrollY+headerHeight+scrollBottomGap < panelHeightMin`（6 套全真；compact 232+13<440、relaxed 262+15<500） |
@@ -142,8 +143,14 @@ T1 把内置主题扩到 10 套、内置样式扩到 6 套，T2 建立了 WCAG �
    不再等于 standard（460/1.15/300 + 56 + 56/230/6）；7 维严格链 `dense < compact < standard < relaxed < wide`
    由 `t6` 与 `RunnerBubbleStyleTests` 双重锁定，前后对比见
    [`2027-01-02-bubble-theme-iteration.md`](2027-01-02-bubble-theme-iteration.md)。
-3. **roleFonts 覆盖不均**：仅 contrast/sunwarm/forest/morandi 4 套有角色覆盖；其余 6 套的
-   hint/meta 字号走 `ThemeFontRole.defaultSize` 默认值。建议新主题至少覆盖 title + hint。
+3. ~~**roleFonts 覆盖不均**~~（**T3 已完成**）：旧 6 套（cream/sakura/midnight/terminal/paper/mono）
+   已补齐 `title`（12.5~13.5pt / 600 semibold，terminal 随等宽基准 12.5）与 `hint`（10~10.5pt / 450~500）；
+   原 4 套有 roleFonts 的主题补齐缺口：`contrast` 增 title 14/600、`sunwarm` 增 hint 10/450、
+   `forest` 增 title Helvetica Neue 14/600、`morandi` 增 hint 10/450；
+   10 套内置主题 `roleFonts` 均覆盖 title + hint、family 全部可用、`resolvedFont(role:)` 解析非空，
+   由 `t6` G5 段（覆盖 10 套 + title/hint 非空两条断言）、`RunnerBubbleAuthoringTests` 与
+   `RunnerBubbleThemeTests` 三重锁定；前后对比见
+   [`2027-01-02-bubble-theme-iteration.md`](2027-01-02-bubble-theme-iteration.md)。
 
 ## 6. 测试与同步点
 
@@ -152,5 +159,6 @@ T1 把内置主题扩到 10 套、内置样式扩到 6 套，T2 建立了 WCAG �
 - Runner：`Tests/Runner/RunnerBubbleAuthoringTests.swift` 的 `runBubbleAuthoringTests` 末尾追加
   `// MARK: T6` 审计块（22 条断言，仅加块不新增函数，登记面不变）。
 - 文档：本文件 + `docs/README.md` design/ 索引行。
-- 实跑：`bash scripts/linux_pure_logic_tests.sh` → `LinuxPureLogic: 1416 checks, 1416 passed, 0 failed`
-  （t6 49 条断言；T6 初版 47 条，T2 新增 7 维严格链 + 不再等于 standard 2 条）；五件套门禁全绿。
+- 实跑：`bash scripts/linux_pure_logic_tests.sh` → `LinuxPureLogic: 1418 checks, 1418 passed, 0 failed`
+  （t6 50 条断言；T6 初版 47 条，T2 新增 7 维严格链 + 不再等于 standard 2 条，T3 新增
+  roleFonts 覆盖 10 套 + title/hint 非空 1 条并改写覆盖断言）；五件套门禁全绿。

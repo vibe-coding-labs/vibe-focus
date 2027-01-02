@@ -7261,8 +7261,10 @@ func t12BubbleTokenizationTests() {
         check("t12: cream Markdown 字体/标题默认规则",
               cream.codeFontFamily == "Menlo"
               && cream.headingFontSizes == [1: 20, 2: 17, 3: 15, 4: 14, 5: 13, 6: 12]
-              && cream.headingBoldMinLevel == 5 && cream.headingAccentMaxLevel == 3
-              && cream.roleFonts.isEmpty)
+              && cream.headingBoldMinLevel == 5 && cream.headingAccentMaxLevel == 3)
+        check("t12: cream roleFonts（T3 补齐）title 13.5/600、hint 10/450",
+              cream.roleFonts["title"] == ThemeFontSpec(family: nil, size: 13.5, weight: 600)
+              && cream.roleFonts["hint"] == ThemeFontSpec(family: nil, size: 10, weight: 450))
         // 旧 6 套内置主题继承同一组默认值
         let legacyThemeIDs: Set<String> = ["cream", "sakura", "midnight", "terminal", "paper", "mono"]
         check("t12: 6 套旧内置主题默认新字段一致（buttonText 归 T1 治理逐套表）",
@@ -7314,6 +7316,7 @@ func t12BubbleTokenizationTests() {
               && contrast.headingBoldMinLevel == 4 && contrast.headingAccentMaxLevel == 2
               && contrast.roleFonts["button"] == ThemeFontSpec(family: nil, size: 12, weight: 700)
               && contrast.roleFonts["hint"] == ThemeFontSpec(family: nil, size: 11, weight: 500)
+              && contrast.roleFonts["title"] == ThemeFontSpec(family: nil, size: 14, weight: 600)
               && contrast.buttonText.light == ThemeHexColor(red: 0xFF, green: 0xFF, blue: 0xFF)
               && contrast.buttonText.dark == ThemeHexColor(red: 0, green: 0, blue: 0))
         let sunwarm = InputBubbleThemeCatalog.builtinsByID["sunwarm"]!
@@ -7323,25 +7326,28 @@ func t12BubbleTokenizationTests() {
               && sunwarm.background.dark == ThemeHexColor(red: 0x1C, green: 0x17, blue: 0x10)
               && sunwarm.headingFontSizes == [1: 22, 2: 18, 3: 16, 4: 14.5, 5: 13.5, 6: 12.5]
               && sunwarm.headingBoldMinLevel == 4 && sunwarm.headingAccentMaxLevel == 2
-              && sunwarm.roleFonts.count == 3
+              && sunwarm.roleFonts.count == 4
               && sunwarm.roleFonts["title"] == ThemeFontSpec(family: nil, size: 14, weight: 600)
               && sunwarm.roleFonts["preview"] == ThemeFontSpec(family: nil, size: 12, weight: 400)
-              && sunwarm.roleFonts["meta"] == ThemeFontSpec(family: nil, size: 10, weight: 500))
+              && sunwarm.roleFonts["meta"] == ThemeFontSpec(family: nil, size: 10, weight: 500)
+              && sunwarm.roleFonts["hint"] == ThemeFontSpec(family: nil, size: 10, weight: 450))
         let forest = InputBubbleThemeCatalog.builtinsByID["forest"]!
         check("t12: forest 森系：实心圆角 + Helvetica Neue 家族 + roleFonts 覆盖 body/hint",
               forest.buttonStyle == .solidRounded && forest.cornerRadius == 12
               && forest.font == ThemeFontSpec(family: "Helvetica Neue", size: 13, weight: 400)
               && forest.roleFonts["body"] == ThemeFontSpec(family: "Helvetica Neue", size: 13, weight: 400)
               && forest.roleFonts["hint"] == ThemeFontSpec(family: nil, size: 10.5, weight: 500)
+              && forest.roleFonts["title"] == ThemeFontSpec(family: "Helvetica Neue", size: 14, weight: 600)
               && forest.headingBoldMinLevel == 4)
         let morandi = InputBubbleThemeCatalog.builtinsByID["morandi"]!
         check("t12: morandi 莫兰迪：描边按钮 + 细描边圆角 + 两角色字体覆盖",
               morandi.buttonStyle == .outline && morandi.cornerRadius == 10
               && morandi.outlineStrokeWidth == 1.6 && morandi.buttonCornerRadius == 8
-              && morandi.roleFonts.count == 2)
+              && morandi.roleFonts.count == 3)
         check("t12: morandi 角色字体为 title(500)/preview(400) 且标题 accent 收窄到 2 级",
               morandi.roleFonts["title"] == ThemeFontSpec(family: nil, size: 14, weight: 500)
               && morandi.roleFonts["preview"] == ThemeFontSpec(family: nil, size: 11.5, weight: 400)
+              && morandi.roleFonts["hint"] == ThemeFontSpec(family: nil, size: 10, weight: 450)
               && morandi.headingAccentMaxLevel == 2)
         // 4 套新主题 WCAG 对比度（文字/次要/提示/强调/按钮文字 对 各自底色）>= 4.5
         func relLum(_ c: ThemeHexColor) -> Double {
@@ -7540,7 +7546,7 @@ func t12BubbleTokenizationTests() {
               && empty.codeFontFamily == "Menlo"
               && empty.headingFontSizes == cream.headingFontSizes
               && empty.headingBoldMinLevel == 5 && empty.headingAccentMaxLevel == 3
-              && empty.roleFonts.isEmpty)
+              && empty.roleFonts == cream.roleFonts)
 
         // 全字段合法覆盖
         var d = BubbleThemeDocument()
@@ -7763,7 +7769,7 @@ func t12BubbleTokenizationTests() {
               && lex.themes["ink-frame"]?.dim.light == ThemeHexColor(red: 0x64, green: 0x6A, blue: 0x70)
               && lex.themes["ocean"]?.closeAlpha == 0.9
               && lex.themes["ocean"]?.codeFontFamily == "Menlo"
-              && lex.themes["ocean"]?.roleFonts["title"] == ThemeFontSpec(family: nil, size: 15, weight: nil)
+              && lex.themes["ocean"]?.roleFonts["title"] == ThemeFontSpec(family: nil, size: 15, weight: 600)
               && lex.themes["my-paper"]?.outlineStrokeWidth == 1.4
               && lex.themes["my-paper"]?.gripAlpha == 0.8
               && lex.themes["my-paper"]?.headingFontSizes[1] == 22
@@ -10044,11 +10050,25 @@ func t6DesignAuditTests() {
             if s.resolvedFont(role: .body).family != nil { roleFontsOK = false }
         }
         check("t6: G5 系统字主题 body 家族解析为 nil（回落系统字）", roleFontsOK)
-        let fourFontCoverage: Set<String> = ["contrast", "sunwarm", "forest", "morandi"]
         let roleThemeIDs = Set(themes.filter { !$0.roleFonts.isEmpty }.map(\.id))
-        check("t6: G5 roleFonts 覆盖仅 contrast/sunwarm/forest/morandi 4 套且每套覆盖 ≥2 个角色",
-              roleThemeIDs == fourFontCoverage
-              && themes.filter { fourFontCoverage.contains($0.id) }.allSatisfy { $0.roleFonts.count >= 2 })
+        check("t6: G5 roleFonts 覆盖 10 套内置主题且每套覆盖 ≥2 个角色",
+              roleThemeIDs == Set(themes.map(\.id))
+              && themes.allSatisfy { $0.roleFonts.count >= 2 })
+        let titleHintEmpty = themes.filter {
+            $0.resolvedFont(role: .title).size <= 0 || $0.resolvedFont(role: .hint).size <= 0
+        }.map(\.id)
+        check("t6: G5 10 套 roleFonts 均覆盖 title 与 hint 且 resolvedFont(role:) 解析非空（偏差=\(titleHintEmpty)）",
+              titleHintEmpty.isEmpty
+              && themes.allSatisfy {
+                  $0.roleFonts["title"] != nil && $0.roleFonts["hint"] != nil
+                  && InputBubbleThemeSpec.fontSizeClamp.contains($0.resolvedFont(role: .title).size)
+                  && InputBubbleThemeSpec.fontSizeClamp.contains($0.resolvedFont(role: .hint).size)
+              }
+              && themes.allSatisfy { s in
+                  s.roleFonts.values.allSatisfy { spec in
+                      spec.family.map { InputBubbleThemeCatalog.isAvailableFontFamily($0) } ?? true
+                  }
+              })
         let codeFonts = Set(themes.map { $0.codeFontFamily ?? "nil" })
         check("t6: G5 Markdown 等宽字体 10 套统一 Menlo（resolvedCodeFontFamily 全命中）",
               codeFonts == ["Menlo"] && themes.allSatisfy { $0.resolvedCodeFontFamily() == "Menlo" })
@@ -10131,6 +10151,7 @@ func t6DesignAuditTests() {
                 && mp.size == 11.5 && mp.weight == .medium
                 && ti.family == "Menlo" && ti.size == 12.5
                 && cr.family == nil && cr.size == 10 && cr.weight == .medium
+                && themes.first(where: { $0.id == "cream" })!.resolvedFont(role: .title).size == 13.5
         }()
         check("t6: G5 角色字体解析实测（contrast button 12/bold hint 11/medium；sunwarm title 14/semibold preview 12/medium meta 10/medium；forest body 13 Helvetica Neue hint 10.5/medium；morandi title 14/medium preview 11.5/medium；terminal body Menlo 12.5；cream hint 系统 10）", roleSizeOK)
         let weightBucketsOK = ThemeFontSpec.systemWeight(for: 349) == .regular

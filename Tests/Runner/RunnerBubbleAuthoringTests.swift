@@ -1069,9 +1069,19 @@ extension RunnerHarness {
                     } ?? true)
             }
             let roleIDs = Set(themes.filter { !$0.roleFonts.isEmpty }.map(\.id))
-            check("t6: G5 命名字体仅 Helvetica Neue(forest)/Menlo(terminal)、其余系统字、家族可命中、roleFonts 覆盖 4 套",
+            let titleHintResolved = themes.allSatisfy { s in
+                s.roleFonts["title"] != nil && s.roleFonts["hint"] != nil
+                    && s.resolvedFont(role: .title).size > 0 && s.resolvedFont(role: .hint).size > 0
+                    && InputBubbleThemeSpec.fontSizeClamp.contains(s.resolvedFont(role: .title).size)
+                    && InputBubbleThemeSpec.fontSizeClamp.contains(s.resolvedFont(role: .hint).size)
+                    && s.roleFonts.values.allSatisfy { spec in
+                        spec.family.map { InputBubbleThemeCatalog.isAvailableFontFamily($0) } ?? true
+                    }
+            }
+            check("t6: G5 命名字体仅 Helvetica Neue(forest)/Menlo(terminal)、其余系统字、家族可命中、roleFonts 覆盖 10 套且均含 title+hint",
                   named == ["Helvetica Neue", "Menlo"] && famAvail
-                  && roleIDs == Set(["contrast", "sunwarm", "forest", "morandi"])
+                  && roleIDs == Set(themes.map(\.id)) && themes.allSatisfy { $0.roleFonts.count >= 2 }
+                  && titleHintResolved
                   && themes.allSatisfy { $0.resolvedCodeFontFamily() == "Menlo" })
             let radiusOK = themes.allSatisfy { s in
                 s.cornerRadius == expectedRadius[s.id]
