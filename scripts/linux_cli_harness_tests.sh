@@ -349,6 +349,8 @@ grep -q "  FAIL" "$TH/consistency.out" && check "F3 无 FAIL 断言" 1 || check 
 grep -q "AgentApiEndpoint" "$TH/consistency.out" && grep -q "MCPProtocol.tools" "$TH/consistency.out" \
   && grep -q "CLI" "$TH/consistency.out" && check "F4 覆盖三通道映射（端点/MCP/CLI）" 0 || check "F4 覆盖三通道映射（端点/MCP/CLI）" 1
 grep -q "对比度审计" "$TH/consistency.out" && check "F5 覆盖内置 10 主题/6 样式对比度审计" 0 || check "F5 覆盖内置 10 主题/6 样式对比度审计" 1
+grep -q "G1 settings get/set" "$TH/consistency.out" && grep -q "G9 docs/design/2027-01-02-capability-coverage-matrix.md" "$TH/consistency.out" \
+  && check "F6 覆盖 T7 配置项/主题/样式能力矩阵（G1–G9 settings 写通道 + 矩阵文档）" 0 || check "F6 覆盖 T7 配置项/主题/样式能力矩阵（G1–G9 settings 写通道 + 矩阵文档）" 1
 
 echo ""
 echo "linux_cli_harness_tests: $((PASS+FAIL)) checks, $PASS passed, $FAIL failed"

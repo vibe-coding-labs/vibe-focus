@@ -73,6 +73,7 @@ extension RunnerHarness {
             let savedAppearance = InputBubblePreferences.appearanceOverride
             let savedTriggerStop = ClaudeHookPreferences.triggerOnStop
             let savedOverlay = ScreenOverlayManager.shared.preferences.isEnabled
+            let savedOverlayPosition = ScreenOverlayManager.shared.preferences.position
             let savedTitle = TitleEditorPreferences.isEnabled
             defer {
                 sound.updateSoundType(savedSound.soundType)
@@ -90,6 +91,7 @@ extension RunnerHarness {
                 InputBubblePreferences.appearanceOverride = savedAppearance
                 ClaudeHookPreferences.triggerOnStop = savedTriggerStop
                 ScreenOverlayManager.shared.setEnabled(savedOverlay)
+                ScreenOverlayManager.shared.updatePosition(savedOverlayPosition)
                 TitleEditorPreferences.isEnabled = savedTitle
             }
 
@@ -130,6 +132,16 @@ extension RunnerHarness {
             try? FileManager.default.removeItem(atPath: isolatedHome)
             check("catalog: voice.mode 写 none 读回", voice.preferences.mode == .none)
             check("catalog: overlay.enabled 读回", ScreenOverlayManager.shared.preferences.isEnabled == true)
+            // T7：readAll 三处补齐的读回字段（样值 apply 后经 GET /api/v1/settings data 可读回）
+            let t7All = AgentSettingsCatalog.readAll()
+            let t7Grid = t7All["grid"] as? [String: Any] ?? [:]
+            check("catalog: T7 readAll grid.gap 读回（样值 8）", (t7Grid["gap"] as? Double) == 8)
+            check("catalog: T7 readAll overlayPosition 读回（样值 topRight）",
+                  (t7All["overlayPosition"] as? String) == "topRight"
+                  && (t7All["overlayPosition"] as? String) == ScreenOverlayManager.shared.preferences.position.rawValue)
+            check("catalog: T7 readAll titleEditorEnabled 读回（样值 true）",
+                  (t7All["titleEditorEnabled"] as? Bool) == true
+                  && (t7All["titleEditorEnabled"] as? Bool) == TitleEditorPreferences.isEnabled)
 
             // 非法人属键与未知键
             check("catalog: 人属键 apply→settings_key_readonly",

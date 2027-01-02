@@ -460,6 +460,105 @@ private func auditSharedApi() {
                            true)
 }
 
+// MARK: - G. 配置项/主题/样式能力的 settings 写通道（T7）
+
+private let repoRootForG: String = {
+    // #filePath 可能是绝对路径（Runner 场景）或相对路径 "Tests/Linux/ConsistencyMain.swift"；
+    // 相对时删三级得到空串 → 回退当前工作目录（harness 已 cd 到仓库根）。
+    let file = (#filePath as NSString)
+    let root = (((file.deletingLastPathComponent as NSString).deletingLastPathComponent as NSString)
+        .deletingLastPathComponent)
+    return root.isEmpty ? FileManager.default.currentDirectoryPath : root
+}()
+
+private func sourceTextG(_ rel: String) -> String {
+    (try? String(contentsOfFile: repoRootForG + "/" + rel, encoding: .utf8)) ?? ""
+}
+
+private func auditSettingsChannel() {
+    // G1 settings get/set 解析 → 精确端点（方法分流，避免 suffix-first 恒匹配 GET）
+    ConsistencyCheck.check("G1 settings get/set 解析为 .settingsGet/.settingsSet 且 apiEndpoint 精确匹配 GET/POST /api/v1/settings",
+                           parsedCommand(["settings", "get"]) == .settingsGet
+                           && parsedCommand(["settings", "set", "--key", "bubble.theme", "--value", "sakura"])
+                               == .settingsSet(key: "bubble.theme", value: "sakura")
+                           && AgentCLICommand.settingsGet.apiEndpoint.map(apiKey) == "GET /api/v1/settings"
+                           && AgentCLICommand.settingsSet(key: "k", value: "v").apiEndpoint.map(apiKey) == "POST /api/v1/settings"
+                           && AgentCLICommand.settingsSet(key: "k", value: "v").apiEndpoint?.method == "POST")
+    // G2 apiBody(settingsSet) 的 key/value 与 parseCLIValue 五态
+    let body = AgentCLICommand.settingsSet(key: "grid.gap", value: "8").apiBody
+    ConsistencyCheck.check("G2 settingsSet apiBody 为 {key,value} 且 parseCLIValue 布尔/整数/小数/字符串五态正确",
+                           body["key"] as? String == "grid.gap"
+                           && (body["value"] as? Int) == 8
+                           && (AgentCLIRouter.parseCLIValue("true") as? Bool) == true
+                           && (AgentCLIRouter.parseCLIValue("false") as? Bool) == false
+                           && (AgentCLIRouter.parseCLIValue("-3") as? Int) == -3
+                           && (AgentCLIRouter.parseCLIValue("0.5") as? Double) == 0.5
+                           && (AgentCLIRouter.parseCLIValue("sakura") as? String) == "sakura")
+    // G3 bubble theme/style set 快捷命令解析 + apiBody 固定 key + 同端点
+    ConsistencyCheck.check("G3 bubble theme set/bubble style set 解析为快捷命令、apiEndpoint POST /api/v1/settings、apiBody 固定 bubble.theme/bubble.style",
+                           parsedCommand(["bubble", "theme", "set", "--id", "cream"]) == .bubbleThemeSet(id: "cream")
+                           && parsedCommand(["bubble", "style", "set", "--id", "compact"]) == .bubbleStyleSet(id: "compact")
+                           && AgentCLICommand.bubbleThemeSet(id: "cream").apiEndpoint.map(apiKey) == "POST /api/v1/settings"
+                           && AgentCLICommand.bubbleStyleSet(id: "compact").apiEndpoint.map(apiKey) == "POST /api/v1/settings"
+                           && AgentCLICommand.bubbleThemeSet(id: "cream").apiBody["key"] as? String == "bubble.theme"
+                           && AgentCLICommand.bubbleThemeSet(id: "cream").apiBody["value"] as? String == "cream"
+                           && AgentCLICommand.bubbleStyleSet(id: "compact").apiBody["key"] as? String == "bubble.style"
+                           && AgentCLICommand.bubbleStyleSet(id: "compact").apiBody["value"] as? String == "compact")
+    // G4 settings set 缺 --key/--value → invalid（用法错误，不误转发）
+    ConsistencyCheck.check("G4 settings set 缺 --key/--value → invalid 用法提示（不静默转发）",
+                           { if case .invalid(let msg) = AgentCLIRouter.parse(["settings", "set", "--key", "k"]) {
+                               return msg.contains("--key") && msg.contains("--value")
+                             }
+                             return false }()
+                           && { if case .invalid = AgentCLIRouter.parse(["settings", "get", "extra"]) { return true }; return false }())
+    // G5 MCP vibefocus_settings / vibefocus_settings_set 契约
+    let tools = MCPProtocol.tools
+    let getTool = tools.first { $0.name == "vibefocus_settings" }
+    let setTool = tools.first { $0.name == "vibefocus_settings_set" }
+    ConsistencyCheck.check("G5 MCP vibefocus_settings(GET settings, 无参) 与 vibefocus_settings_set(POST settings, required key/value, argKeys key/value)",
+                           getTool?.method == "GET" && getTool?.path == "/api/v1/settings"
+                           && getTool?.required.isEmpty == true && getTool?.argKeys.isEmpty == true
+                           && setTool?.method == "POST" && setTool?.path == "/api/v1/settings"
+                           && setTool?.required == ["key", "value"]
+                           && setTool?.argKeys == ["key", "value"]
+                           && setTool?.properties["key"] != nil && setTool?.properties["value"] != nil)
+    // G6 AgentApiEndpoint.all 含 GET+POST settings、tier .read（写授权由 handler 独立门控）、总数 23
+    let all = AgentApiEndpoint.all
+    ConsistencyCheck.check("G6 AgentApiEndpoint.all 含 GET/POST /api/v1/settings（tier .read）且共 23 条、无重复",
+                           all.count == 23
+                           && Set(all.map(apiKey)).count == 23
+                           && all.first { $0.method == "GET" && $0.path == "/api/v1/settings" }?.tier == .read
+                           && all.first { $0.method == "POST" && $0.path == "/api/v1/settings" }?.tier == .read
+                           && AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")?.method == "POST"
+                           && AgentApiEndpoint.match(method: "GET", path: "/api/v1/settings")?.method == "GET")
+    // G7 usage 文案含配置项写三通道说明
+    let usage = AgentCLIRouter.usage
+    ConsistencyCheck.check("G7 AgentCLIRouter.usage 含 settings get / settings set --key / bubble theme set --id / bubble style set --id / --remote 说明",
+                           ["settings get", "settings set --key", "bubble theme set --id",
+                            "bubble style set --id", "--remote 说明", "bubble theme|style list --remote"]
+                               .allSatisfy { usage.contains($0) })
+    // G8 HTTP 路由处理器锚点（source 文本）：GET/POST settings + handleSettingsWrite 的 allowSettingsWrite 门控
+    let apiSrc = sourceTextG("Sources/Hook/ClaudeHookServer+API.swift")
+    ConsistencyCheck.check("G8 ClaudeHookServer+API.swift 含 GET/POST settings 路由与 handleSettingsWrite 的 allowSettingsWrite 门控及 settings_write_disabled/settings_key_readonly",
+                           apiSrc.contains("AgentApiEndpoint.apiPrefix)/settings\" where method == \"GET\"")
+                           && apiSrc.contains("AgentApiEndpoint.apiPrefix)/settings\" where method == \"POST\"")
+                           && apiSrc.contains("AgentSettingsCatalog.readAll()")
+                           && apiSrc.contains("handleSettingsWrite(json:")
+                           && apiSrc.contains("AgentAccessPreferences.allowSettingsWrite")
+                           && apiSrc.contains("settings_write_disabled")
+                           && (apiSrc.contains("settings_key_readonly")
+                               || sourceTextG("Sources/Api/AgentSettingsCatalog.swift").contains("settings_key_readonly")))
+    // G9 矩阵文档落盘 + 关键锚点（与 Python 矩阵测试互为正反）
+    let doc = sourceTextG("docs/design/2027-01-02-capability-coverage-matrix.md")
+    ConsistencyCheck.check("G9 docs/design/2027-01-02-capability-coverage-matrix.md 落盘且含 32 键/26 只读/7+7 能力/无缺口结论/allowSettingsWrite/parseCLIValue",
+                           doc.contains("| 32 | `hook.notifyOnNotification` |")
+                           && doc.contains("| 26 | `voice.llmModel` |")
+                           && doc.contains("| TH7 |") && doc.contains("| ST7 |")
+                           && doc.contains("无缺口遗留")
+                           && doc.contains("allowSettingsWrite") && doc.contains("parseCLIValue")
+                           && doc.contains("grid.gap") && doc.contains("overlayPosition") && doc.contains("titleEditorEnabled"))
+}
+
 // MARK: - 入口
 
 @main
@@ -471,6 +570,7 @@ struct LinuxConsistencyMain {
         auditSchema()
         auditContrast()
         auditSharedApi()
+        auditSettingsChannel()
         exit(ConsistencyCheck.summary())
     }
 }

@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Capability coverage matrix across CLI, HTTP API and MCP (T7).**
+  `docs/design/2027-01-02-capability-coverage-matrix.md` maps 7 theme capabilities,
+  7 style capabilities, 32 writable settings and 26 read-only settings against the
+  three channels, with authorization gates (`allowSettingsWrite`), CLI exit codes
+  and HTTP response semantics. The audit found three settings whose writes had no
+  read-back field in `GET /api/v1/settings`; `AgentSettingsCatalog.readAll()` now
+  exposes `grid.gap`, `overlayPosition` and `titleEditorEnabled` (keeping
+  `overlayEnabled` for compatibility). Guarded by `scripts/test_capability_coverage_matrix.py`,
+  the consistency G section, `t7CapabilityCoverageTests` and the Runner T7 block.
+
 - **Bubble theme design guidelines and a full audit of the built-in assets.**
   `docs/design/2027-01-02-bubble-theme-design-guidelines.md` distills eight
   design guidelines (G1–G8: light/dark dual slots, body text contrast ≥ 4.5,

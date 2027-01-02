@@ -1237,5 +1237,53 @@ extension RunnerHarness {
                   && sStd.lineHeightMultiple <= rRel.lineHeightMultiple
                   && rRel.lineHeightMultiple < wWide.lineHeightMultiple)
         }
+
+        // MARK: T7 能力覆盖矩阵（主题/样式/配置项 × CLI/HTTP API/MCP）
+        MainActor.assumeIsolated {
+            let all = AgentSettingsCatalog.readAll()
+            let grid = all["grid"] as? [String: Any] ?? [:]
+            check("t7: readAll grid.gap 与 TerminalGridPreferences.gap 一致（T7 补齐读回字段）",
+                  (grid["gap"] as? Double) == TerminalGridPreferences.gap)
+            check("t7: readAll overlayPosition 与 ScreenOverlayManager.preferences.position.rawValue 一致（T7 补齐）",
+                  (all["overlayPosition"] as? String) == ScreenOverlayManager.shared.preferences.position.rawValue
+                  && all["overlayPosition"] is String)
+            check("t7: readAll titleEditorEnabled 与 TitleEditorPreferences.isEnabled 一致（T7 补齐）",
+                  (all["titleEditorEnabled"] as? Bool) == TitleEditorPreferences.isEnabled)
+            check("t7: readAll overlayEnabled 兼容保留且与 preferences.isEnabled 一致",
+                  (all["overlayEnabled"] as? Bool) == ScreenOverlayManager.shared.preferences.isEnabled)
+            let writable = all["writable"] as? [[String: Any]] ?? []
+            let readonly = all["readonly"] as? [String] ?? []
+            check("t7: readAll writable 32 项、readonly 26 项（与 AgentSettingsCatalog specs/readonlyKeys 一致）",
+                  writable.count == 32 && AgentSettingsCatalog.specs.count == 32
+                  && readonly.count == 26 && AgentSettingsCatalog.readonlyKeys.count == 26)
+            check("t7: readAll writable 键集 == specs 键集（无缺项无多项）",
+                  Set(writable.compactMap { $0["key"] as? String }) == Set(AgentSettingsCatalog.specs.map(\.key)))
+            // 矩阵文档落盘（#filePath 推导 repoRoot）
+            let file = (#filePath as NSString)
+            let rootPath = (((file.deletingLastPathComponent as NSString).deletingLastPathComponent as NSString)
+                .deletingLastPathComponent)
+            let docPath = rootPath + "/docs/design/2027-01-02-capability-coverage-matrix.md"
+            let doc = (try? String(contentsOfFile: docPath, encoding: .utf8)) ?? ""
+            check("t7: 能力覆盖矩阵文档存在且含 32 键/26 只读/7+7 能力/三处 readAll 修复/无缺口结论",
+                  doc.contains("| 32 | `hook.notifyOnNotification` |")
+                  && doc.contains("| 26 | `voice.llmModel` |")
+                  && (1...7).allSatisfy { doc.contains("| TH\($0) |") && doc.contains("| ST\($0) |") }
+                  && doc.contains("`grid.gap`") && doc.contains("`overlayPosition`")
+                  && doc.contains("`titleEditorEnabled`") && doc.contains("无缺口遗留"))
+            check("t7: 矩阵文档锚点齐全（allowSettingsWrite/settings_write_disabled/settings_key_readonly/parseCLIValue/vibefocus_settings_set）",
+                  doc.contains("allowSettingsWrite") && doc.contains("settings_write_disabled")
+                  && doc.contains("settings_key_readonly") && doc.contains("parseCLIValue")
+                  && doc.contains("vibefocus_settings_set"))
+            // 三通道写入口：MCP vibefocus_settings_set 契约 + themes/styles/validate/export/create 8 工具
+            let byName = Dictionary(uniqueKeysWithValues: MCPProtocol.tools.map { ($0.name, $0) })
+            check("t7: MCP vibefocus_settings_set 为 POST /api/v1/settings required key,value",
+                  byName["vibefocus_settings_set"]?.method == "POST"
+                  && byName["vibefocus_settings_set"]?.path == "/api/v1/settings"
+                  && byName["vibefocus_settings_set"]?.required == ["key", "value"])
+            check("t7: AgentApiEndpoint.all 含 GET/POST /api/v1/settings 且共 23 条",
+                  AgentApiEndpoint.all.count == 23
+                  && AgentApiEndpoint.match(method: "GET", path: "/api/v1/settings") != nil
+                  && AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings") != nil)
+        }
     }
 }

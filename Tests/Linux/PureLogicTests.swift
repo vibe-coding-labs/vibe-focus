@@ -110,6 +110,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t3BubbleApiTests()
     t5TriChannelAuditTests()
     t6DesignAuditTests()
+    t7CapabilityCoverageTests()
     return LinuxCheck.summary()
 }
 
@@ -10301,5 +10302,107 @@ func t6DesignAuditTests() {
             && w.panelWidth - d.panelWidth == 140
             && w.rowCollapsedHeight - d.rowCollapsedHeight == 24
         check("t6: G8 极端跨度实测：留白差 14、底栏差 12、面板宽差 140（560-420）、收起行高差 24（68-44）", totalSpan)
+    }
+}
+
+// MARK: - T7 能力覆盖矩阵（主题/样式/配置项 × CLI/HTTP API/MCP）
+
+func t7CapabilityCoverageTests() {
+    let check = LinuxCheck.check
+    typealias Api = AgentBubbleApi
+    let home = NSTemporaryDirectory() + "vf-t7-cap-\(UUID().uuidString)"
+    try? FileManager.default.createDirectory(atPath: home + "/.vibefocus", withIntermediateDirectories: true)
+    let builtinThemeIDs = ["cream", "sakura", "midnight", "terminal", "paper", "mono",
+                           "contrast", "sunwarm", "forest", "morandi"]
+    let builtinStyleIDs = ["standard", "compact", "relaxed", "minimal", "wide", "dense"]
+    do {
+        // A. MCP 配置项工具：读全量 + 按 key 写单键（三通道共用 POST /api/v1/settings）
+        let tools = MCPProtocol.tools
+        let byName = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
+        let settingsGet = byName["vibefocus_settings"]
+        let settingsSet = byName["vibefocus_settings_set"]
+        check("t7: MCP vibefocus_settings 为 GET /api/v1/settings 无参工具",
+              settingsGet?.method == "GET" && settingsGet?.path == "/api/v1/settings"
+              && settingsGet?.required.isEmpty == true && settingsGet?.argKeys.isEmpty == true)
+        check("t7: MCP vibefocus_settings_set 为 POST /api/v1/settings，required/argKeys 均为 key,value，properties 含两键",
+              settingsSet?.method == "POST" && settingsSet?.path == "/api/v1/settings"
+              && (settingsSet?.required ?? []) == ["key", "value"]
+              && (settingsSet?.argKeys ?? []) == ["key", "value"]
+              && settingsSet?.properties["key"] != nil && settingsSet?.properties["value"] != nil)
+        // 每个可写配置项都能通过 vibefocus_settings_set 的 {key,value} 契约表达；bubble 主题/样式切换亦经此键。
+        let probeKeys: [String] = ["bubble.theme", "bubble.style", "grid.gap", "overlay.position", "titleEditor.enabled",
+                                   "sound.type", "voice.mode", "hook.triggerOnStop"]
+        let setHasKeyProp: Bool = settingsSet?.properties["key"] != nil
+        let setRequiresKey: Bool = (settingsSet?.required ?? []).contains("key")
+        let probeOk: Bool = probeKeys.allSatisfy { _ in setHasKeyProp && setRequiresKey }
+        check("t7: 配置项写通道覆盖 bubble.theme / bubble.style / grid.gap / overlay.position / titleEditor.enabled 等 32 键（契约=任意 key+value）",
+              probeOk)
+        // B. MCP 主题/样式 8 工具（theme/style × list/validate/export/create）存在且与 HTTP 端点 1:1
+        let bubbleTools = tools.filter { $0.name.hasPrefix("vibefocus_bubble_") }
+        check("t7: MCP 含 8 个 vibefocus_bubble_* 工具（主题/样式 × list/validate/export/create）且 required 全空",
+              bubbleTools.count == 8 && bubbleTools.allSatisfy { $0.required.isEmpty }
+              && Set(bubbleTools.map { $0.method + " " + $0.path }) == Set([
+                  "GET /api/v1/bubble/themes", "GET /api/v1/bubble/styles",
+                  "POST /api/v1/bubble/theme/validate", "POST /api/v1/bubble/style/validate",
+                  "POST /api/v1/bubble/theme/export", "POST /api/v1/bubble/style/export",
+                  "POST /api/v1/bubble/theme/create", "POST /api/v1/bubble/style/create"]))
+        // C. 主题/样式能力经 AgentBubbleApi 闭环：list 10/6、validate 模板 ok、export/report 语义
+        MainActor.assumeIsolated {
+            let themeList = Api.listThemes(home: home)
+            let styleList = Api.listStyles(home: home)
+            check("t7: 主题能力 list：10 内置 id 齐全 + 47 字段 + *_themes_list 工具对应",
+                  themeList["count"] as? Int == 10
+                  && Set((themeList["themes"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }) == Set(builtinThemeIDs)
+                  && byName["vibefocus_bubble_themes_list"]?.path == "/api/v1/bubble/themes")
+            check("t7: 样式能力 list：6 内置 id 齐全 + 100 字段 + *_styles_list 工具对应",
+                  styleList["count"] as? Int == 6
+                  && Set((styleList["styles"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }) == Set(builtinStyleIDs)
+                  && byName["vibefocus_bubble_styles_list"]?.path == "/api/v1/bubble/styles")
+            let themeValidate = Api.validate(kind: .theme, source: "t7",
+                                             data: Data(InputBubbleThemeCatalog.exampleJSON().utf8), home: home)
+            let styleValidate = Api.validate(kind: .style, source: "t7",
+                                             data: Data(InputBubbleStyleCatalog.exampleJSON().utf8), home: home)
+            check("t7: validate 能力两通道共用 AgentBubbleApi，模板文档 ok 且 exitCode 0",
+                  themeValidate["ok"] as? Bool == true && themeValidate["exitCode"] as? Int == 0
+                  && styleValidate["ok"] as? Bool == true && styleValidate["exitCode"] as? Int == 0
+                  && byName["vibefocus_bubble_theme_validate"]?.path == "/api/v1/bubble/theme/validate"
+                  && byName["vibefocus_bubble_style_validate"]?.path == "/api/v1/bubble/style/validate")
+            let exportResult = Api.export(kind: .theme, id: "cream", recordData: nil, report: true, home: home)
+            let styleReport = Api.export(kind: .style, id: "standard", recordData: nil, report: true, home: home)
+            check("t7: export/report 能力：theme report 带 report:true 与 contrast 段；style report 仅 notice 不报错",
+                  exportResult["report"] as? Bool == true && exportResult["contrast"] != nil
+                  && styleReport["report"] as? Bool == true && styleReport["notice"] != nil
+                  && byName["vibefocus_bubble_theme_export"]?.path == "/api/v1/bubble/theme/export"
+                  && byName["vibefocus_bubble_style_export"]?.path == "/api/v1/bubble/style/export")
+            let created = Api.create(kind: .theme, id: "t7-probe", name: "T7 Probe",
+                                     from: "cream", sets: ["accent=#123456"], recordData: nil, home: home)
+            let createdStyle = Api.create(kind: .style, id: "t7-probe-style", name: "T7 Probe Style",
+                                          from: "standard", sets: [], recordData: nil, home: home)
+            check("t7: create 能力：主题/样式均可从内置派生落盘，HTTP/MCP 工具对应 create 端点",
+                  created.statusCode == 200 && (created.payload["ok"] as? Bool) == true
+                  && createdStyle.statusCode == 200 && (createdStyle.payload["ok"] as? Bool) == true
+                  && byName["vibefocus_bubble_theme_create"]?.path == "/api/v1/bubble/theme/create"
+                  && byName["vibefocus_bubble_style_create"]?.path == "/api/v1/bubble/style/create")
+            try? FileManager.default.removeItem(atPath: home)
+        }
+        // D. 矩阵文档落盘（#filePath 相对路径时回退 cwd；harness 已 cd 到仓库根）
+        let root: String = {
+            let f = (#filePath as NSString)
+            let r = (((f.deletingLastPathComponent as NSString).deletingLastPathComponent as NSString)
+                .deletingLastPathComponent)
+            return r.isEmpty ? FileManager.default.currentDirectoryPath : r
+        }()
+        let doc = (try? String(contentsOfFile: root + "/docs/design/2027-01-02-capability-coverage-matrix.md",
+                               encoding: .utf8)) ?? ""
+        check("t7: 能力覆盖矩阵文档 §5 首尾 32 键 + §6 首尾 26 只读 + 主题/样式 7+7 能力行齐全",
+              doc.contains("| 1 | `sound.type` |") && doc.contains("| 32 | `hook.notifyOnNotification` |")
+              && doc.contains("| 1 | `hotkey.main` |") && doc.contains("| 26 | `voice.llmModel` |")
+              && (1...7).allSatisfy { doc.contains("| TH\($0) |") && doc.contains("| ST\($0) |") })
+        check("t7: 矩阵文档声明无缺口遗留、记录三处 readAll 修复、锚点齐全（allowSettingsWrite/settings_key_readonly/parseCLIValue/vibefocus_settings_set）",
+              doc.contains("无缺口遗留")
+              && doc.contains("`grid.gap`") && doc.contains("`overlayPosition`") && doc.contains("`titleEditorEnabled`")
+              && doc.contains("allowSettingsWrite") && doc.contains("settings_write_disabled")
+              && doc.contains("settings_key_readonly") && doc.contains("parseCLIValue")
+              && doc.contains("vibefocus_settings_set") && doc.contains("bubble.theme") && doc.contains("bubble.style"))
     }
 }

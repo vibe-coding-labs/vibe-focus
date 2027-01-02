@@ -37,6 +37,12 @@
   10 套主题 × 47 字段与 6 套样式 × 100 字段实测表（含 T1 文档与源码差异校准：compact/relaxed
   面板沿用 460/1.15/300）；`t6DesignAuditTests`（47 条断言）+ Runner T6 块。
 
+- [2027-01-02 能力覆盖矩阵：主题/样式/配置项 × CLI/HTTP API/MCP（T7）](design/2027-01-02-capability-coverage-matrix.md)
+  — 主题 7 类 + 样式 7 类 + 可写配置项 32 项 + 只读配置项 26 项的三通道覆盖矩阵（每行标注
+  CLI/HTTP/MCP 可达性与授权门/退出码/响应语义）；审计并补齐 `readAll()` 三处读回缺口
+  （`grid.gap`、`overlayPosition`、`titleEditorEnabled`）；`test_capability_coverage_matrix.py`
+  + 一致性 G 段 + `t7CapabilityCoverageTests` + Runner T7 块四层自动校验，结论无缺口遗留。
+
 
 ## bug-patterns/
 

@@ -235,6 +235,7 @@ enum AgentSettingsCatalog {
             "grid": [
                 "rows": TerminalGridPreferences.rows,
                 "cols": TerminalGridPreferences.cols,
+                "gap": TerminalGridPreferences.gap,
                 "autoRestoreEnabled": TerminalGridPreferences.autoRestoreEnabled
             ],
             "sound": [
@@ -253,7 +254,11 @@ enum AgentSettingsCatalog {
                 "llmMaxChars": voice.llmMaxChars
             ],
             "bubble": bubble,
-            "overlayEnabled": ScreenOverlayManager.shared.preferences.isEnabled
+            // T7：overlayEnabled 保留（兼容既有断言）；overlay.position / titleEditor.enabled
+            // 此前写后无 GET 现值字段，补齐为与 32 项可写目录一一对应的读回路径。
+            "overlayEnabled": ScreenOverlayManager.shared.preferences.isEnabled,
+            "overlayPosition": ScreenOverlayManager.shared.preferences.position.rawValue,
+            "titleEditorEnabled": TitleEditorPreferences.isEnabled
         ]
         return data
     }

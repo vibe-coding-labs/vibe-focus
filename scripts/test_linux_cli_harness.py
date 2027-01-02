@@ -5,7 +5,7 @@ Guards the Linux real-sources CLI harness plumbing without requiring a Swift
 toolchain: the script, stub and shim files exist, the script references the
 real CLI sources, and the behavior-test script declares the expected chain
 assertions. The end-to-end assertions themselves live in
-scripts/linux_cli_harness_tests.sh (105 checks, run by validate).
+scripts/linux_cli_harness_tests.sh (106 checks, run by validate).
 """
 
 import unittest
@@ -94,7 +94,8 @@ class LinuxCliHarnessTests(unittest.TestCase):
                        "--remote", "bubble theme list --remote", "bubble style list --remote",
                        "remote create 缺 --id/--file/--stdin", "remote validate 重复 --remote",
                        "无运行中 App 退 3",
-                       "--consistency", "LinuxConsistency", "三通道", "对比度审计"]:
+                       "--consistency", "LinuxConsistency", "三通道", "对比度审计",
+                       "G1 settings get/set", "2027-01-02-capability-coverage-matrix.md"]:
             self.assertIn(marker, text, f"端到端断言缺少: {marker}")
 
 
