@@ -31,6 +31,12 @@
   （含 buttonLabel 口径实测：cream/sakura 4、midnight 3、terminal/mono 2、其余 0，合计 15）；
   `--consistency` 独立入口 + harness F 段 + 纯逻辑 + Runner 四层测试与口径说明。
 
+- [2027-01-02 气泡主题设计准则与内置资产全量审计（T6）](design/2027-01-02-bubble-theme-design-guidelines.md)
+  — 八条设计准则 G1~G8（亮暗双槽 / 正文对比度 ≥4.5 / 五件套面分级透明 / 按钮形四选一 /
+  字体家族克制 / 标题 1~6 级刻度 / 几何 token 落域与算术不变量 / 版式家族单调序）；
+  10 套主题 × 47 字段与 6 套样式 × 100 字段实测表（含 T1 文档与源码差异校准：compact/relaxed
+  面板沿用 460/1.15/300）；`t6DesignAuditTests`（47 条断言）+ Runner T6 块。
+
 
 ## bug-patterns/
 

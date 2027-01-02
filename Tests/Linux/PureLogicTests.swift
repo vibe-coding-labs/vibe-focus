@@ -109,6 +109,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t2ThemeContrastTests()
     t3BubbleApiTests()
     t5TriChannelAuditTests()
+    t6DesignAuditTests()
     return LinuxCheck.summary()
 }
 
@@ -9791,5 +9792,514 @@ func t5TriChannelAuditTests() {
         let totalLow = sorted.reduce(0) { $0 + (($1["lowCount"] as? Int) ?? 0) }
         check("t5: auditAll 按 id 升序 10 套且 lowCount 合计 == 15",
               sorted.count == 10 && ids == ids.sorted() && totalLow == 15)
+    }
+}
+
+
+// MARK: - 第六轮 T6：主题设计准则与内置资产全量审计（2027-01-02）
+
+// 对应文档 docs/design/2027-01-02-bubble-theme-design-guidelines.md（G1~G8 准则 + §3/§4 实测表）。
+// 与 T5/t5TriChannelAuditTests 的分工：T5 守三通道映射与审计结构/口径；T6 守设计准则
+// （双槽/字体/标题刻度/按钮形/圆角/单调序/clamp 域/算术不变量）与全量内置资产实测表。
+// Runner 侧对应块在 Tests/Runner/RunnerBubbleAuthoringTests.swift（T6 块）。
+func t6DesignAuditTests() {
+    let check = LinuxCheck.check
+    typealias Contrast = InputBubbleThemeContrast
+    typealias Pair = ThemeColorPair
+
+    let themes = InputBubbleThemeCatalog.builtins
+    let themeIDs = ["cream", "sakura", "midnight", "terminal", "paper", "mono",
+                    "contrast", "sunwarm", "forest", "morandi"]
+    let expectedLow: [String: Int] = [
+        "cream": 4, "sakura": 4, "midnight": 3, "terminal": 2, "mono": 2,
+        "paper": 0, "contrast": 0, "sunwarm": 0, "forest": 0, "morandi": 0
+    ]
+    let expectedStyleIDs = ["standard", "compact", "relaxed", "minimal", "wide", "dense"]
+
+    do {
+        // A. G1 亮暗双槽与内置主题集合
+        let knownThemeIDs = MainActor.assumeIsolated { InputBubbleThemeCatalog.knownThemeIDs }
+        check("t6: 10 套内置主题 id 顺序（cream…morandi）与 T1/T5 一致",
+              themes.map(\.id) == themeIDs && knownThemeIDs == themeIDs)
+        let allPairs: [(String, Pair)] = themes.flatMap { s in
+            [
+                ("\(s.id).background", s.background), ("\(s.id).border", s.border),
+                ("\(s.id).accent", s.accent), ("\(s.id).accentPeach", s.accentPeach),
+                ("\(s.id).text", s.text), ("\(s.id).dim", s.dim),
+                ("\(s.id).hint", s.hint), ("\(s.id).codeBackground", s.codeBackground),
+                ("\(s.id).draftBadge", s.draftBadge), ("\(s.id).rowFill", s.rowFill),
+                ("\(s.id).rowBorder", s.rowBorder), ("\(s.id).buttonText", s.buttonText)
+            ]
+        }
+        let pairsOK = allPairs.count == 120 && allPairs.allSatisfy { _, p in
+            p.light.hexString.hasPrefix("#") && p.light.hexString.count == 7
+                && p.dark.hexString.hasPrefix("#") && p.dark.hexString.count == 7
+        }
+        check("t6: G1 10 套 × 12 色槽（含 buttonText）均为亮/暗双槽非空 #RRGGBB（120 对）", pairsOK)
+        let sameLightDark = themes.filter { $0.background.light.hexString == $0.background.dark.hexString }
+            .map(\.id)
+        check("t6: G1 10 套内置背景亮暗 hex 全部不同（含 terminal #101410/#050805，双槽齐全）",
+              sameLightDark.isEmpty)
+        let lumDiff = themes.filter { $0.id != "terminal" }.allSatisfy { s in
+            let l = Contrast.relativeLuminance(s.background.light)
+            let d = Contrast.relativeLuminance(s.background.dark)
+            return abs(l - d) > 0.1
+        }
+        check("t6: G1 除 terminal 外 9 套背景亮暗相对亮度差 > 0.1（亮底/暗底分明）", lumDiff)
+        let rgbaOK = themes.allSatisfy { $0.backgroundAlpha >= 0.9 && $0.backgroundAlpha <= 1.0 }
+        check("t6: 背景 alpha ∈ 0.9...1.0（0.96~1.0 实测；不透明可读）", rgbaOK)
+    }
+    do {
+        // B. G2 正文对比度 >= 4.5；minTextRatio 实测表
+        let expectedMinText: [String: Double] = [
+            "cream": 10.48, "sakura": 10.87, "midnight": 13.49, "terminal": 14.45,
+            "paper": 16.57, "mono": 12.17, "contrast": 21.0, "sunwarm": 12.36,
+            "forest": 12.70, "morandi": 10.10
+        ]
+        var bad: [String] = []
+        var textOK = true
+        for s in themes {
+            let a = Contrast.audit(s)
+            let mt = (a["minTextRatio"] as? Double) ?? -1
+            if let e = expectedMinText[s.id], abs(mt - e) > 0.011 { bad.append("\(s.id)=\(mt)") }
+            guard let l = (a["light"] as? [String: Any])?["pairs"] as? [String: Any],
+                  let d = (a["dark"] as? [String: Any])?["pairs"] as? [String: Any],
+                  let lr = (l["text"] as? [String: Any])?["ratio"] as? Double,
+                  let dr = (d["text"] as? [String: Any])?["ratio"] as? Double else {
+                textOK = false; continue
+            }
+            if lr < 4.5 || dr < 4.5 || mt < 4.5 { textOK = false; bad.append("\(s.id) text=\(lr)/\(dr)") }
+        }
+        check("t6: G2 10 套 text 亮暗双槽 >= 4.5 且 minTextRatio 实测表吻合（偏差=\(bad)）", textOK && bad.isEmpty)
+        let globalMinText = themes.compactMap { Contrast.audit($0)["minTextRatio"] as? Double }.min() ?? 0
+        check("t6: G2 全库最低 minTextRatio == 10.10（morandi 亮槽），远高于 AA 正文门槛",
+              abs(globalMinText - 10.10) < 0.011)
+    }
+    do {
+        // C. §3.2 对比度实测表：五件套面 10 套 × 亮暗 × 5 = 100 个 ratio 与 buttonLabel 20 个 ratio
+        let core: [String: [String: [Double]]] = [
+            "cream": ["text": [10.48, 14.03], "dim": [2.04, 4.11], "hint": [3.65, 5.64], "accent": [3.46, 6.94], "draftBadge": [2.90, 8.63]],
+            "sakura": ["text": [10.87, 13.25], "dim": [2.43, 3.62], "hint": [3.83, 5.13], "accent": [4.02, 7.51], "draftBadge": [2.81, 9.40]],
+            "midnight": ["text": [13.49, 15.01], "dim": [2.76, 3.89], "hint": [4.35, 5.94], "accent": [3.63, 9.92], "draftBadge": [2.99, 11.40]],
+            "terminal": ["text": [14.45, 16.19], "dim": [3.11, 4.75], "hint": [3.89, 5.86], "accent": [7.62, 15.03], "draftBadge": [8.55, 17.59]],
+            "paper": ["text": [17.46, 16.57], "dim": [4.10, 5.60], "hint": [5.10, 6.59], "accent": [18.06, 18.10], "draftBadge": [8.08, 13.71]],
+            "mono": ["text": [12.17, 13.00], "dim": [2.73, 4.64], "hint": [3.42, 6.11], "accent": [6.78, 8.62], "draftBadge": [3.00, 7.31]],
+            "contrast": ["text": [21.00, 21.00], "dim": [16.48, 14.88], "hint": [14.35, 13.48], "accent": [8.95, 14.88], "draftBadge": [8.77, 14.88]],
+            "sunwarm": ["text": [12.36, 14.79], "dim": [6.27, 8.20], "hint": [5.37, 9.41], "accent": [4.51, 10.67], "draftBadge": [5.68, 10.67]],
+            "forest": ["text": [12.70, 15.13], "dim": [6.02, 8.14], "hint": [6.17, 9.56], "accent": [4.78, 9.39], "draftBadge": [5.95, 10.61]],
+            "morandi": ["text": [10.10, 13.14], "dim": [4.70, 6.10], "hint": [4.92, 7.03], "accent": [4.59, 7.37], "draftBadge": [5.10, 8.39]]
+        ]
+        let buttonLabel: [String: [Double]] = [
+            "cream": [2.19, 1.79], "sakura": [2.65, 1.67], "midnight": [3.96, 1.87],
+            "terminal": [2.44, 1.34], "paper": [18.06, 18.10], "mono": [7.60, 1.87],
+            "contrast": [8.95, 14.88], "sunwarm": [5.02, 8.29], "forest": [5.35, 9.39],
+            "morandi": [4.59, 7.37]
+        ]
+        let expectedMinCore: [String: Double] = [
+            "cream": 2.04, "sakura": 2.43, "midnight": 2.76, "terminal": 3.11, "paper": 4.10,
+            "mono": 2.73, "contrast": 8.77, "sunwarm": 4.51, "forest": 4.78, "morandi": 4.59
+        ]
+        let expectedMinRatio: [String: Double] = [
+            "cream": 1.79, "sakura": 1.67, "midnight": 1.87, "terminal": 1.34, "paper": 4.10,
+            "mono": 1.87, "contrast": 8.77, "sunwarm": 4.51, "forest": 4.78, "morandi": 4.59
+        ]
+        let expectedGrade: [String: String] = [
+            "cream": "偏低", "sakura": "偏低", "midnight": "偏低", "terminal": "AA大字",
+            "paper": "AA大字", "mono": "偏低", "contrast": "AAA", "sunwarm": "AA",
+            "forest": "AA", "morandi": "AA"
+        ]
+        var ratioBad: [String] = []
+        var minBad: [String] = []
+        var gradeBad: [String] = []
+        var ruleBad: [String] = []
+        for s in themes {
+            let a = Contrast.audit(s)
+            guard let l = a["light"] as? [String: Any],
+                  let d = a["dark"] as? [String: Any],
+                  let lp = l["pairs"] as? [String: Any],
+                  let dp = d["pairs"] as? [String: Any],
+                  let lb = l["buttonLabel"] as? [String: Any],
+                  let db = d["buttonLabel"] as? [String: Any] else { ratioBad.append(s.id); continue }
+            for name in Contrast.corePairNames {
+                guard let lr = (lp[name] as? [String: Any])?["ratio"] as? Double,
+                      let dr = (dp[name] as? [String: Any])?["ratio"] as? Double else {
+                    ratioBad.append("\(s.id).\(name)"); continue
+                }
+                if let e = core[s.id]?[name], abs(lr - e[0]) > 0.011 || abs(dr - e[1]) > 0.011 {
+                    ratioBad.append("\(s.id).\(name)=\(lr)/\(dr)")
+                }
+            }
+            if let lr = lb["ratio"] as? Double, let dr = db["ratio"] as? Double,
+               let e = buttonLabel[s.id], abs(lr - e[0]) > 0.011 || abs(dr - e[1]) > 0.011 {
+                ratioBad.append("\(s.id).btn=\(lr)/\(dr)")
+            }
+            let minCore = (a["minCoreRatio"] as? Double) ?? -1
+            let minR = (a["minRatio"] as? Double) ?? -1
+            if abs(minCore - (expectedMinCore[s.id] ?? -99)) > 0.011 { minBad.append("\(s.id).core=\(minCore)") }
+            if abs(minR - (expectedMinRatio[s.id] ?? -99)) > 0.011 { minBad.append("\(s.id).min=\(minR)") }
+            if (a["grade"] as? String) != expectedGrade[s.id] { gradeBad.append("\(s.id)=\(a["grade"] ?? "nil")") }
+            let expectedRule: String
+            switch s.buttonStyle {
+            case .gradientPill: expectedRule = "buttonText/accent+accentPeach(取最小)"
+            case .solidRounded, .square: expectedRule = "buttonText/accent"
+            case .outline: expectedRule = "accent/background"
+            }
+            if (lb["rule"] as? String) != expectedRule || (db["rule"] as? String) != expectedRule {
+                ruleBad.append("\(s.id)")
+            }
+        }
+        check("t6: §3.2 实测表 五件套 100 个 ratio + buttonLabel 20 个 ratio 全部吻合（偏差=\(ratioBad)）", ratioBad.isEmpty)
+        check("t6: minCoreRatio 与 minRatio 实测表 10 套吻合（偏差=\(minBad)）", minBad.isEmpty)
+        check("t6: G3 整体 grade 实测：偏低 4（cream/sakura/midnight/mono）/ AA大字 2（terminal/paper）/ AA 3（sunwarm/forest/morandi）/ AAA 1（contrast）（偏差=\(gradeBad)）", gradeBad.isEmpty)
+        check("t6: G4 buttonLabel rule 按 buttonStyle 分流（gradientPill 双端取最小 / solidRounded·square 用 buttonText/ accent / outline 用 accent/background）（偏差=\(ruleBad)）", ruleBad.isEmpty)
+    }
+    do {
+        // D. G3 低对比口径：lowCount 实测合计 15 与 lowPairs 逐条
+        var lowOK = true
+        var pairsOK = true
+        var detailBad: [String] = []
+        for s in themes {
+            let a = Contrast.audit(s)
+            let lc = (a["lowCount"] as? Int) ?? -1
+            if lc != expectedLow[s.id] { lowOK = false; detailBad.append("\(s.id)=\(lc)") }
+            let lowPairs = (a["lowPairs"] as? [[String: Any]]) ?? []
+            if lowPairs.count != lc { pairsOK = false }
+            for p in lowPairs {
+                if let r = p["ratio"] as? Double, r >= Contrast.lowWarningThreshold { pairsOK = false }
+                if (p["slot"] as? String) != "light" && (p["slot"] as? String) != "dark" { pairsOK = false }
+                if p["name"] as? String == nil { pairsOK = false }
+            }
+        }
+        let totalLow = themes.reduce(0) { $0 + ((Contrast.audit($1)["lowCount"] as? Int) ?? 0) }
+        check("t6: G3 10 套 lowCount 实测表吻合且合计 == 15（偏差=\(detailBad)）", lowOK && totalLow == 15)
+        check("t6: G3 lowPairs 条数 == lowCount 且每条 ratio < 3.0、slot/name 齐全", pairsOK)
+        let lowNames: Set<String> = Set(themes.flatMap { s in
+            ((Contrast.audit(s)["lowPairs"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }
+        })
+        check("t6: G3 低对比项只出现在 dim / draftBadge / buttonLabel（不含 text/hint/accent）",
+              lowNames == Set(["dim", "draftBadge", "buttonLabel"]))
+        let newZero = ["contrast", "sunwarm", "forest", "morandi"].allSatisfy {
+            expectedLow[$0] == 0
+        } && ["paper"].allSatisfy { expectedLow[$0] == 0 }
+        check("t6: G3 新 4 套 + paper/contrast 零低对比（lowCount 0）", newZero)
+        let lowSums = ["cream", "sakura", "midnight", "terminal", "mono"].reduce(0) { $0 + (expectedLow[$1] ?? 0) }
+        check("t6: G3 旧 5 套承担全部 15 条低对比（cream+sakura+midnight+terminal+mono）", lowSums == 15)
+    }
+    do {
+        // E. G4/G5 按钮形并集覆盖 4 种 + 字体家族 + 圆角谱系
+        let expectedStyle: [String: String] = [
+            "cream": "gradientPill", "sakura": "gradientPill", "sunwarm": "gradientPill",
+            "midnight": "solidRounded", "mono": "solidRounded", "forest": "solidRounded",
+            "paper": "outline", "morandi": "outline", "terminal": "square", "contrast": "square"
+        ]
+        let styleBad = themes.filter { expectedStyle[$0.id] != $0.buttonStyle.rawValue }.map(\.id)
+        let union = Set(themes.map(\.buttonStyle))
+        check("t6: G4 10 套 buttonStyle 实测表吻合且并集 == BubbleButtonStyle.allCases 4 种（偏差=\(styleBad)）",
+              styleBad.isEmpty && union == Set(BubbleButtonStyle.allCases) && union.count == 4)
+        check("t6: G4 按钮形分布 gradientPill 3 / solidRounded 3 / outline 2 / square 2",
+              themes.filter { $0.buttonStyle == .gradientPill }.count == 3
+              && themes.filter { $0.buttonStyle == .solidRounded }.count == 3
+              && themes.filter { $0.buttonStyle == .outline }.count == 2
+              && themes.filter { $0.buttonStyle == .square }.count == 2)
+
+        let original = InputBubbleThemeCatalog.injectedFontFamilies
+        InputBubbleThemeCatalog.injectedFontFamilies = ["Menlo", "Helvetica Neue", "SF Mono"]
+        defer { InputBubbleThemeCatalog.injectedFontFamilies = original }
+        let named = themes.compactMap { $0.font.family }.sorted()
+        check("t6: G5 命名全局字体仅 forest(Helvetica Neue) 与 terminal(Menlo)，其余 8 套系统字",
+              named == ["Helvetica Neue", "Menlo"])
+        let familyAvail = themes.allSatisfy { s in
+            (s.font.family.map { InputBubbleThemeCatalog.isAvailableFontFamily($0) } ?? true)
+                && s.resolvedFont(role: .body).family.map { InputBubbleThemeCatalog.isAvailableFontFamily($0) } ?? true
+        }
+        check("t6: G5 全部字体家族与 body 解析家族可在系统名单命中（无豆腐块回退）", familyAvail)
+        var roleFontsOK = true
+        for s in themes where s.font.family == nil {
+            if s.resolvedFont(role: .body).family != nil { roleFontsOK = false }
+        }
+        check("t6: G5 系统字主题 body 家族解析为 nil（回落系统字）", roleFontsOK)
+        let fourFontCoverage: Set<String> = ["contrast", "sunwarm", "forest", "morandi"]
+        let roleThemeIDs = Set(themes.filter { !$0.roleFonts.isEmpty }.map(\.id))
+        check("t6: G5 roleFonts 覆盖仅 contrast/sunwarm/forest/morandi 4 套且每套覆盖 ≥2 个角色",
+              roleThemeIDs == fourFontCoverage
+              && themes.filter { fourFontCoverage.contains($0.id) }.allSatisfy { $0.roleFonts.count >= 2 })
+        let codeFonts = Set(themes.map { $0.codeFontFamily ?? "nil" })
+        check("t6: G5 Markdown 等宽字体 10 套统一 Menlo（resolvedCodeFontFamily 全命中）",
+              codeFonts == ["Menlo"] && themes.allSatisfy { $0.resolvedCodeFontFamily() == "Menlo" })
+
+        let expectedRadius: [String: CGFloat] = [
+            "cream": 14, "sakura": 16, "midnight": 10, "terminal": 4, "paper": 6,
+            "mono": 9, "contrast": 0, "sunwarm": 14, "forest": 12, "morandi": 10
+        ]
+        let radiusOK = themes.allSatisfy { s in
+            s.cornerRadius == expectedRadius[s.id]
+                && InputBubbleThemeSpec.cornerRadiusClamp.contains(s.cornerRadius)
+        }
+        check("t6: 圆角 8 档谱系 0/4/6/9/10/12/14/16 实测吻合且全部落 cornerRadiusClamp 0...30", radiusOK)
+    }
+    do {
+        // F. G6 字体解析与标题 1~6 级刻度
+        let original = InputBubbleThemeCatalog.injectedFontFamilies
+        InputBubbleThemeCatalog.injectedFontFamilies = ["Menlo", "Helvetica Neue", "SF Mono"]
+        defer { InputBubbleThemeCatalog.injectedFontFamilies = original }
+        let defaultHeading: [CGFloat] = [20, 17, 15, 14, 13, 12]
+        let sunwarmHeading: [CGFloat] = [22, 18, 16, 14.5, 13.5, 12.5]
+        var headingOK = true
+        var headingMismatch: [String] = []
+        for s in themes {
+            let want = s.id == "sunwarm" ? sunwarmHeading : defaultHeading
+            for level in 1...6 {
+                let base = s.headingFontSizeBase(forLevel: level)
+                if base != want[level - 1] {
+                    headingOK = false; headingMismatch.append("\(s.id).h\(level)=\(base)")
+                }
+                if !InputBubbleThemeSpec.headingSizeClamp.contains(base) { headingOK = false }
+            }
+            if s.headingFontSizeBase(forLevel: 7) != 13 || s.headingFontSizeBase(forLevel: 0) != 13 {
+                headingOK = false
+            }
+        }
+        check("t6: G6 标题 1~6 级实测（默认 20/17/15/14/13/12，sunwarm 22/18/16/14.5/13.5/12.5）且单调递减、落 10...40、越界回落 13（偏差=\(headingMismatch)）",
+              headingOK)
+        let fontSizes = themes.compactMap { $0.font.size }
+        check("t6: G6 显式全局字号仅 midnight 13 / terminal 12.5 / contrast 15，均落 fontSizeClamp 8...32",
+              Set(fontSizes) == Set([13.0, 12.5, 15.0])
+              && fontSizes.allSatisfy { InputBubbleThemeSpec.fontSizeClamp.contains(CGFloat($0)) })
+        let boldAccent: [String: (Int, Int)] = [
+            "contrast": (4, 2), "sunwarm": (4, 2), "forest": (4, 3), "morandi": (5, 2)
+        ]
+        let defaultBA = (5, 3)
+        let baOK = themes.allSatisfy { s in
+            let want = boldAccent[s.id] ?? defaultBA
+            return s.headingBoldMinLevel == want.0 && s.headingAccentMaxLevel == want.1
+                && InputBubbleThemeSpec.headingBoldMinClamp.contains(s.headingBoldMinLevel)
+                && InputBubbleThemeSpec.headingAccentMaxClamp.contains(s.headingAccentMaxLevel)
+        }
+        check("t6: headingBoldMinLevel / headingAccentMaxLevel 实测（contrast·sunwarm·forest 4/2 或 4/3、morandi 5/2、其余 5/3）", baOK)
+        let roleSizeOK: Bool = {
+            guard let c = themes.first(where: { $0.id == "contrast" }),
+                  let sw = themes.first(where: { $0.id == "sunwarm" }),
+                  let f = themes.first(where: { $0.id == "forest" }),
+                  let m = themes.first(where: { $0.id == "morandi" }) else { return false }
+            let cb = c.resolvedFont(role: .button)
+            let ch = c.resolvedFont(role: .hint)
+            let st = sw.resolvedFont(role: .title)
+            let sp = sw.resolvedFont(role: .preview)
+            let sm = sw.resolvedFont(role: .meta)
+            let fb = f.resolvedFont(role: .body)
+            let fh = f.resolvedFont(role: .hint)
+            let mt = m.resolvedFont(role: .title)
+            let mp = m.resolvedFont(role: .preview)
+            let ti = themes.first(where: { $0.id == "terminal" })!.resolvedFont(role: .body)
+            let cr = themes.first(where: { $0.id == "cream" })!.resolvedFont(role: .hint)
+            // 注：systemWeight 分档为 <350 regular / <550 medium / <650 semibold / <750 bold / 其余 heavy，
+            // 因此 400 与 500 同落 medium、600 落 semibold、700 落 bold（源码口径，T6 只断言不改漂移）。
+            return cb.size == 12 && cb.weight == .bold
+                && ch.size == 11 && ch.weight == .medium
+                && st.size == 14 && st.weight == .semibold
+                && sp.size == 12 && sp.weight == .medium
+                && sm.size == 10 && sm.weight == .medium
+                && fb.family == "Helvetica Neue" && fb.size == 13 && fb.weight == .medium
+                && fh.family == "Helvetica Neue" && fh.size == 10.5 && fh.weight == .medium
+                && mt.size == 14 && mt.weight == .medium
+                && mp.size == 11.5 && mp.weight == .medium
+                && ti.family == "Menlo" && ti.size == 12.5
+                && cr.family == nil && cr.size == 10 && cr.weight == .medium
+        }()
+        check("t6: G5 角色字体解析实测（contrast button 12/bold hint 11/medium；sunwarm title 14/semibold preview 12/medium meta 10/medium；forest body 13 Helvetica Neue hint 10.5/medium；morandi title 14/medium preview 11.5/medium；terminal body Menlo 12.5；cream hint 系统 10）", roleSizeOK)
+        let weightBucketsOK = ThemeFontSpec.systemWeight(for: 349) == .regular
+            && ThemeFontSpec.systemWeight(for: 350) == .medium
+            && ThemeFontSpec.systemWeight(for: 400) == .medium
+            && ThemeFontSpec.systemWeight(for: 450) == .medium
+            && ThemeFontSpec.systemWeight(for: 500) == .medium
+            && ThemeFontSpec.systemWeight(for: 549) == .medium
+            && ThemeFontSpec.systemWeight(for: 550) == .semibold
+            && ThemeFontSpec.systemWeight(for: 600) == .semibold
+            && ThemeFontSpec.systemWeight(for: 650) == .bold
+            && ThemeFontSpec.systemWeight(for: 700) == .bold
+            && ThemeFontSpec.systemWeight(for: 750) == .heavy
+            && ThemeFontSpec.systemWeight(for: 800) == .heavy
+        check("t6: G5 系统字重分档 <350/regular、<550/medium、<650/semibold、<750/bold、其余/heavy（400/500→medium、600→semibold、700→bold）", weightBucketsOK)
+        let rolesCovered = ThemeFontRole.allCases.count == 6
+            && ThemeFontRole.allCases.allSatisfy { $0.defaultSize > 0 }
+        check("t6: G5 ThemeFontRole 6 角色（body/hint/button/title/preview/meta）各有正默认字号", rolesCovered)
+    }
+    do {
+        // G. G1/G3 审计结构对全部 10 套可解析 themeEntry 且无 nil 漏字段
+        let themeFields = InputBubbleSpecFieldCatalog.themeFields
+        let entryOK = themes.allSatisfy { s in
+            let entry = InputBubbleSpecReport.themeEntry(s)
+            return entry.count == 47 && Set(entry.keys) == Set(themeFields)
+                && Contrast.audit(themeEntry: entry) != nil
+                && (Contrast.audit(themeEntry: entry)?["lowCount"] as? Int) == expectedLow[s.id]
+        }
+        check("t6: 10 套 themeEntry 47 字段可经 audit(themeEntry:) 回读且 lowCount 与 audit(spec) 一致", entryOK)
+        let lowHeader = Contrast.lowContrastWarnings(for: Contrast.audit(themes.first { $0.id == "paper" }!))
+        let lowCream = Contrast.lowContrastWarnings(for: Contrast.audit(themes.first { $0.id == "cream" }!))
+        check("t6: G3 warnings 实测：paper 空、cream 4 条且前缀「对比度偏低：」",
+              lowHeader.isEmpty && lowCream.count == 4
+              && lowCream.allSatisfy { $0.hasPrefix("对比度偏低：") })
+    }
+    do {
+        // H. G7/G8 内置样式 6 套：核心字段实测表
+        let styles = InputBubbleStyleCatalog.builtins
+        let knownStyleIDs = MainActor.assumeIsolated { InputBubbleStyleCatalog.knownStyleIDs }
+        let defaultStyleID = MainActor.assumeIsolated { InputBubbleStyleCatalog.defaultStyleID }
+        let builtinFlagsOK = styles.allSatisfy { $0.isBuiltin && $0.baseID == $0.id }
+        check("t6: G7 内置样式 6 套 id 顺序与 defaultStyleID standard",
+              styles.map(\.id) == expectedStyleIDs && knownStyleIDs == expectedStyleIDs
+              && defaultStyleID == "standard" && builtinFlagsOK)
+
+        struct Row {
+            let id: String
+            let inset: CGFloat, topGap: CGFloat, bar: CGFloat, barInset: CGFloat, gap: CGFloat
+            let hint: Bool, history: Bool, grip: Bool
+            let tx: CGFloat, pad: CGFloat, lhm: CGFloat, border: CGFloat, shadow: Bool
+            let panelW: CGFloat, ratio: CGFloat, panelMin: CGFloat
+            let header: CGFloat, collapsed: CGFloat, extra: CGFloat, spacing: CGFloat
+        }
+        let rows: [Row] = [
+            Row(id: "standard", inset: 12, topGap: 14, bar: 26, barInset: 10, gap: 5,
+                hint: true, history: true, grip: true, tx: 5, pad: 5, lhm: 1.0, border: 1.0, shadow: true,
+                panelW: 460, ratio: 1.15, panelMin: 300, header: 56, collapsed: 56, extra: 230, spacing: 6),
+            Row(id: "compact", inset: 8, topGap: 10, bar: 22, barInset: 8, gap: 4,
+                hint: false, history: true, grip: true, tx: 3, pad: 3, lhm: 1.0, border: 1.0, shadow: true,
+                panelW: 460, ratio: 1.15, panelMin: 300, header: 56, collapsed: 56, extra: 230, spacing: 6),
+            Row(id: "relaxed", inset: 16, topGap: 18, bar: 30, barInset: 12, gap: 6,
+                hint: true, history: true, grip: true, tx: 6, pad: 6, lhm: 1.2, border: 1.0, shadow: true,
+                panelW: 460, ratio: 1.15, panelMin: 300, header: 56, collapsed: 56, extra: 230, spacing: 6),
+            Row(id: "minimal", inset: 10, topGap: 12, bar: 24, barInset: 10, gap: 5,
+                hint: false, history: false, grip: false, tx: 4, pad: 4, lhm: 1.0, border: 0, shadow: false,
+                panelW: 460, ratio: 1.15, panelMin: 300, header: 56, collapsed: 56, extra: 230, spacing: 6),
+            Row(id: "wide", inset: 20, topGap: 20, bar: 32, barInset: 14, gap: 8,
+                hint: true, history: true, grip: true, tx: 7, pad: 7, lhm: 1.3, border: 1.0, shadow: true,
+                panelW: 560, ratio: 1.25, panelMin: 360, header: 64, collapsed: 68, extra: 260, spacing: 10),
+            Row(id: "dense", inset: 6, topGap: 8, bar: 20, barInset: 6, gap: 3,
+                hint: false, history: true, grip: true, tx: 2, pad: 2, lhm: 0.95, border: 1.0, shadow: false,
+                panelW: 420, ratio: 1.1, panelMin: 260, header: 48, collapsed: 44, extra: 200, spacing: 2)
+        ]
+        var styleBad: [String] = []
+        for r in rows {
+            guard let s = InputBubbleStyleCatalog.builtinsByID[r.id] else { styleBad.append(r.id); continue }
+            let ok = s.contentInsetX == r.inset && s.contentTopGap == r.topGap
+                && s.barHeight == r.bar && s.barInsetX == r.barInset && s.controlGap == r.gap
+                && s.showHint == r.hint && s.showHistoryButton == r.history && s.showResizeGrip == r.grip
+                && s.textInsetX == r.tx && s.textInsetY == r.tx && s.lineFragmentPadding == r.pad
+                && s.lineHeightMultiple == r.lhm && s.borderWidth == r.border && s.hasShadow == r.shadow
+                && s.panelWidth == r.panelW && s.panelHeightRatio == r.ratio && s.panelHeightMin == r.panelMin
+                && s.headerHeight == r.header && s.rowCollapsedHeight == r.collapsed
+                && s.rowExpandedExtraHeight == r.extra && s.rowSpacing == r.spacing
+            if !ok { styleBad.append(r.id) }
+        }
+        check("t6: §4.1 6 套样式 21 个核心字段实测表全吻合（偏差=\(styleBad)）", styleBad.isEmpty)
+        let minimal = InputBubbleStyleCatalog.builtinsByID["minimal"]!
+        check("t6: §4.3 minimal 是唯一关闭 showHistory/showGrip/border/shadow 的极简端",
+              !minimal.showHistoryButton && !minimal.showResizeGrip
+              && minimal.borderWidth == 0 && !minimal.hasShadow
+              && styles.filter { $0.id != "minimal" }.allSatisfy { $0.showHistoryButton && $0.showResizeGrip && $0.borderWidth > 0 })
+        let hintOff = Set(styles.filter { !$0.showHint }.map(\.id))
+        check("t6: §4.3 showHint 关闭集 == compact/minimal/dense", hintOff == Set(["compact", "minimal", "dense"]))
+        check("t6: §4.3 hasShadow 关闭集 == minimal/dense；needsLineHeightOverride 集 == relaxed/wide/dense",
+              Set(styles.filter { !$0.hasShadow }.map(\.id)) == Set(["minimal", "dense"])
+              && Set(styles.filter { $0.needsLineHeightOverride }.map(\.id)) == Set(["relaxed", "wide", "dense"]))
+    }
+    do {
+        // I. G7 clamp 域全扫（6 套 × 21 项）
+        let styles = InputBubbleStyleCatalog.builtins
+        let clampOK: Bool = styles.allSatisfy { s in
+            let flags: [Bool] = [
+                InputBubbleStyleSpec.contentInsetXClamp.contains(s.contentInsetX),
+                InputBubbleStyleSpec.contentTopGapClamp.contains(s.contentTopGap),
+                InputBubbleStyleSpec.barHeightClamp.contains(s.barHeight),
+                InputBubbleStyleSpec.barInsetXClamp.contains(s.barInsetX),
+                InputBubbleStyleSpec.controlGapClamp.contains(s.controlGap),
+                InputBubbleStyleSpec.textInsetClamp.contains(s.textInsetX),
+                InputBubbleStyleSpec.textInsetClamp.contains(s.textInsetY),
+                InputBubbleStyleSpec.lineFragmentPaddingClamp.contains(s.lineFragmentPadding),
+                InputBubbleStyleSpec.lineHeightMultipleClamp.contains(s.lineHeightMultiple),
+                InputBubbleStyleSpec.borderWidthClamp.contains(s.borderWidth),
+                InputBubbleStyleSpec.panelWidthClamp.contains(s.panelWidth),
+                InputBubbleStyleSpec.panelHeightRatioClamp.contains(s.panelHeightRatio),
+                InputBubbleStyleSpec.panelHeightMinClamp.contains(s.panelHeightMin),
+                InputBubbleStyleSpec.geometryClamp.contains(s.headerHeight),
+                InputBubbleStyleSpec.rowCollapsedClamp.contains(s.rowCollapsedHeight),
+                InputBubbleStyleSpec.rowExpandedClamp.contains(s.rowExpandedExtraHeight),
+                InputBubbleStyleSpec.rowSpacingClamp.contains(s.rowSpacing),
+                InputBubbleStyleSpec.gripSideClamp.contains(s.gripSide),
+                InputBubbleStyleSpec.closeSideClamp.contains(s.closeSide),
+                InputBubbleStyleSpec.buttonWidthClamp.contains(s.buttonWidth)
+            ]
+            return flags.allSatisfy { $0 }
+        }
+        check("t6: G7 6 套样式全 20 项关键字段落在对应 clamp 域（留白/底栏/行距/描边/面板/行高/握把/关闭钮/按钮宽）", clampOK)
+        let panelSpan = Set(styles.map { "\($0.panelWidth)/\($0.panelHeightRatio)/\($0.panelHeightMin)" })
+        check("t6: G7 面板几何 3 档实测 460/1.15/300（standard·compact·relaxed·minimal）、560/1.25/360（wide）、420/1.1/260（dense）",
+              panelSpan == Set(["460.0/1.15/300.0", "560.0/1.25/360.0", "420.0/1.1/260.0"]))
+    }
+    do {
+        // J. G7 header 不越界 + 底栏/滚动区算术不变量（6 套 × 320~720 面板宽）
+        let styles = InputBubbleStyleCatalog.builtins
+        let headerOK: Bool = styles.allSatisfy { s in
+            let flags: [Bool] = [
+                s.searchX + s.searchTrailing < s.panelWidth,
+                s.segmentedX + s.segmentedWidth <= s.searchX - 4,
+                s.countX + s.countWidth <= s.searchX,
+                s.closeTrailing >= s.closeButtonWidth,
+                s.clearTrailing >= s.clearButtonWidth,
+                s.segmentedYInset + s.segmentedHeight <= s.panelHeightMin,
+                s.countYInset + s.countHeight <= s.panelHeightMin,
+                s.scrollY + s.headerHeight + s.scrollBottomGap < s.panelHeightMin
+            ]
+            return flags.allSatisfy { $0 }
+        }
+        check("t6: G7 6 套 header 控件不越界（分段/计数/搜索/关闭/清空钮 + header 底部 < panelHeightMin）", headerOK)
+        func bottomBarOK(_ s: InputBubbleStyleSpec, width: CGFloat) -> Bool {
+            let gripMinX: CGFloat = width - s.gripSide - s.gripTrailing
+            let buttonMinX: CGFloat = gripMinX - s.buttonGripGap - s.buttonWidth
+            let hintX: CGFloat = s.showHistoryButton
+                ? s.barInsetX + s.historyWidth + s.controlGap : s.barInsetX
+            let hintW: CGFloat = buttonMinX - hintX - s.hintRightGap
+            let scrollW: CGFloat = width - 2 * s.contentInsetX
+            return hintW >= 0 && scrollW > 0 && gripMinX >= buttonMinX
+        }
+        var widthsOK = true
+        for w in stride(from: 320, through: 720, by: 40) {
+            for s in styles where !bottomBarOK(s, width: CGFloat(w)) { widthsOK = false }
+        }
+        check("t6: G7 6 套 × 320~720 面板宽 stride 40：hintW >= 0、scrollW > 0、gripMinX >= buttonMinX 全真", widthsOK)
+        let wide320 = bottomBarOK(InputBubbleStyleCatalog.builtinsByID["wide"]!, width: 320)
+        check("t6: G7 wide（最大留白 20 + 最大控件）在 320 最窄面板宽仍满足底栏不变量", wide320)
+    }
+    do {
+        // K. G8 单调序：wide > relaxed，dense < compact，dense < compact < standard < relaxed < wide（6 维链）
+        let byID = InputBubbleStyleCatalog.builtinsByID
+        let s = byID["standard"]!, c = byID["compact"]!, r = byID["relaxed"]!
+        let m = byID["minimal"]!, w = byID["wide"]!, d = byID["dense"]!
+        check("t6: G8 wide 在留白/顶距/底栏/行距/面板宽/行高 6 维严格 > relaxed",
+              w.contentInsetX > r.contentInsetX && w.contentTopGap > r.contentTopGap
+              && w.barHeight > r.barHeight && w.lineHeightMultiple > r.lineHeightMultiple
+              && w.panelWidth > r.panelWidth && w.rowCollapsedHeight > r.rowCollapsedHeight)
+        check("t6: G8 dense 在留白/顶距/底栏/行距/面板宽/行高 6 维严格 < compact",
+              d.contentInsetX < c.contentInsetX && d.contentTopGap < c.contentTopGap
+              && d.barHeight < c.barHeight && d.lineHeightMultiple < c.lineHeightMultiple
+              && d.panelWidth < c.panelWidth && d.rowCollapsedHeight < c.rowCollapsedHeight)
+        let insetChain = d.contentInsetX < c.contentInsetX && c.contentInsetX < s.contentInsetX
+            && s.contentInsetX < r.contentInsetX && r.contentInsetX < w.contentInsetX
+            && d.contentTopGap < c.contentTopGap && c.contentTopGap < s.contentTopGap
+            && s.contentTopGap < r.contentTopGap && r.contentTopGap < w.contentTopGap
+            && d.barHeight < c.barHeight && c.barHeight < s.barHeight
+            && s.barHeight < r.barHeight && r.barHeight < w.barHeight
+        check("t6: G8 留白链 dense 6 < compact 8 < standard 12 < relaxed 16 < wide 20（顶距/底栏同链）", insetChain)
+        let lhm = d.lineHeightMultiple < c.lineHeightMultiple
+            && c.lineHeightMultiple <= s.lineHeightMultiple
+            && s.lineHeightMultiple <= m.lineHeightMultiple
+            && m.lineHeightMultiple <= r.lineHeightMultiple
+            && r.lineHeightMultiple < w.lineHeightMultiple
+        check("t6: G8 行距链 dense 0.95 < compact 1.0 == standard/minimal 1.0 < relaxed 1.2 < wide 1.3", lhm)
+        let totalSpan = w.contentInsetX - d.contentInsetX == 14
+            && w.barHeight - d.barHeight == 12
+            && w.panelWidth - d.panelWidth == 140
+            && w.rowCollapsedHeight - d.rowCollapsedHeight == 24
+        check("t6: G8 极端跨度实测：留白差 14、底栏差 12、面板宽差 140（560-420）、收起行高差 24（68-44）", totalSpan)
     }
 }

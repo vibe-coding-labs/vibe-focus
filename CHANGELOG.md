@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Bubble theme design guidelines and a full audit of the built-in assets.**
+  `docs/design/2027-01-02-bubble-theme-design-guidelines.md` distills eight
+  design guidelines (G1–G8: light/dark dual slots, body text contrast ≥ 4.5,
+  graded transparency on the five surfaces, one of four button shapes,
+  restrained font families, heading scale 1–6, geometry tokens within their
+  clamps plus arithmetic invariants, and monotonic spacing/row families) and
+  pins every built-in asset with measured tables (10 themes × 47 fields,
+  6 styles × 100 fields). `t6DesignAuditTests` (47 assertions in the Linux
+  pure-logic suite) and the matching `t6:` block in `RunnerBubbleAuthoringTests`
+  lock those values so later iterations can't drift silently.
+
 - **Bubble theming reaches agents through all three channels and is regression-guarded.**
   The built-in catalog now ships **10 themes** (`cream`, `sakura`, `midnight`,
   `terminal`, `paper`, `mono`, `contrast`, `sunwarm`, `forest`, `morandi`) and
