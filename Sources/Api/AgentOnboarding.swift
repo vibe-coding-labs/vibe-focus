@@ -83,6 +83,7 @@ enum AgentOnboarding {
         VibeFocusHotkeys bubble theme|style export [--id <id>] [--file <路径>|--stdin]  # 导出 token 清单与解析结果（本地）
         VibeFocusHotkeys bubble theme|style create [--id <id>] [--name <名>] [--from <parent>] [--set k=v]... [--file <路径>|--stdin]
                                             # 创建/更新一条自定义主题或样式（本地，0600 原子写）
+        VibeFocusHotkeys bubble theme report [--id <id>] [--file <路径>|--stdin]  # 对比度审计报告（WCAG 相对亮度/分级/低对比 warnings，本地）
         VibeFocusHotkeys help                   # 全部命令与参数一览
         VibeFocusHotkeys skill list [--host claude|codex|both]
         VibeFocusHotkeys skill install [--host claude|codex|both]
@@ -136,6 +137,11 @@ enum AgentOnboarding {
            `Resources/schema/bubble-theme.schema.json`。
            可选：`settings set --key bubble.appearance --value dark|light|system` 选外观槽。
            解析告警会出现在 `bubble theme validate` / `bubble theme list` 的 warnings 字段，照此自检即可。
+           对比度审计（WCAG 2.x）：`bubble theme report`（或 `export` 的 contrast 段、`validate` 的
+           contrast 数组、`list` 每行的 quality 元数据）输出亮/暗双槽 text / dim / hint / accent /
+           draftBadge 对 background 的对比度与分级（AAA≥7 / AA≥4.5 / AA大字≥3 / 偏低<3）；
+           五件套面低于 3.0 会给「对比度偏低：…」结构化 warnings，但不阻止写入（exitCode 0）。
+           新建主题时把 text 对亮/暗底都调到 ≥4.5，其余五件套面 ≥3.0。
 
         ## 给输入气泡定制版式（与主题独立，可任意组合）
         主题管配色，版式管排布：留白、底栏高度、提示/历史钮/握把显隐、行距、描边与历史面板几何。

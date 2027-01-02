@@ -247,6 +247,10 @@ enum InputBubbleSpecReport {
                 resolved = themeEntry(theme, home: home)
             }
             payload["resolved"] = resolved
+            if let entry = resolved as? [String: Any],
+               let contrast = InputBubbleThemeContrast.audit(themeEntry: entry) {
+                payload["contrast"] = contrast
+            }
         } else {
             let resolved: Any
             if let override = resolvedOverride {

@@ -119,3 +119,4 @@ Sources/Bubble/InputBubbleStyleCatalog.swift
 Sources/Bubble/InputBubbleSpecChain.swift
 Sources/Bubble/InputBubbleSpecAuthoring.swift
 Sources/Bubble/InputBubbleSpecReport.swift
+Sources/Bubble/InputBubbleThemeContrast.swift

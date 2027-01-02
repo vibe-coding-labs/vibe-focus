@@ -76,7 +76,8 @@ class LinuxCliHarnessTests(unittest.TestCase):
                        "VIBEFOCUS_MCP_BINARY", "不是合法 JSON",
                        "bubble theme create", "bubble theme validate", "bubble theme template",
                        "bubble theme export", "bubble style create", "bubble style validate",
-                       "bubble style export", "--set", "0600", "拒绝覆盖"]:
+                       "bubble style export", "bubble theme report", "contrast",
+                       "对比度偏低", "--set", "0600", "拒绝覆盖"]:
             self.assertIn(marker, text, f"端到端断言缺少: {marker}")
 
 

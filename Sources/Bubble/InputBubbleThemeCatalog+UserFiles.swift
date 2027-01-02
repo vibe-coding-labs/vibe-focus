@@ -137,7 +137,8 @@ extension InputBubbleThemeCatalog {
             "颜色写作 \"#RRGGBB\" 或 {\"light\": \"#……\", \"dark\": \"#……\"}；也接受 \"#RGB\"。",
             "parent 填内置 id（cream/sakura/midnight/terminal/paper/mono/contrast/sunwarm/forest/morandi）或另一套自定义主题 id；parents 为多 parent 回退链（parent 优先，parents 顺延），version 缺省 1。",
             "组合 profile：styleRef 引用一套样式 id（内置或 bubble-styles.json 用户样式）；styleParent 指定内联 style 的基底（缺省 standard）；内联 style 对象写样式字段（如 barHeight/rowSpacing）。",
-            "完整字段规范见 bubble theme list（fields/spec）、bubble theme export 与 Resources/schema/bubble-theme.schema.json；也可用 bubble theme template/create/validate 命令行自建。",
+            "完整字段规范见 bubble theme list（fields/spec）、bubble theme export 与 Resources/schema/bubble-theme.schema.json；也可用 bubble theme template/create/validate/report 命令行自建。",
+            "bubble theme report 会对每套主题做 WCAG 对比度审计（亮/暗双槽 text/dim/hint/accent/draftBadge 对 background 与按钮标签），低于 3.0 给结构化 warnings 但不阻止保存；示例三套已调到五件套面亮暗全过 3.0。",
             "保存后在「设置 > 输入气泡 > 主题」点「刷新自定义主题」即生效。"
         ]
         let readmeJSON: String
@@ -157,8 +158,12 @@ extension InputBubbleThemeCatalog {
             "parent": "cream",
             "parents": ["cream", "paper"],
             "accent": { "light": "#1E7FC2", "dark": "#63B3ED" },
+            "accentPeach": { "light": "#B45309", "dark": "#FFB07A" },
             "background": { "light": "#EEF4FA", "dark": "#10202E" },
-            "buttonText": "#FFFFFF",
+            "dim": { "light": "#666C72", "dark": "#8A7B68" },
+            "hint": { "light": "#7A6C5B", "dark": "#A29380" },
+            "draftBadge": { "light": "#A0560D", "dark": "#E8B04A" },
+            "buttonText": { "light": "#FFFFFF", "dark": "#0B1A26" },
             "closeAlpha": 0.9,
             "codeFontFamily": "Menlo",
             "headingBoldMinLevel": 5,
@@ -181,6 +186,10 @@ extension InputBubbleThemeCatalog {
             "id": "ink-frame",
             "name": "墨框",
             "parent": "mono",
+            "dim": { "light": "#646A70", "dark": "#858A90" },
+            "hint": { "light": "#62686E", "dark": "#9AA0A6" },
+            "draftBadge": { "light": "#925F10", "dark": "#D9A64F" },
+            "buttonText": { "dark": "#1F2124" },
             "styleRef": "dense-hint"
           }
         ]

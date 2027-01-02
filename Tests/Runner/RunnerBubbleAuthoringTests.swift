@@ -59,6 +59,19 @@ extension RunnerHarness {
                   && invalid(AgentCLIRouter.parse(["bubble", "theme", "export", "--id", "--stdin"]))
                   && invalid(AgentCLIRouter.parse(["bubble", "theme", "export", "--badflag"]))
                   && invalid(AgentCLIRouter.parse(["bubble", "style", "export", "--file", "a", "--file", "b"])))
+            check("t4: bubble theme report --id / --file / --stdin 及非法组合 invalid",
+                  AgentCLIRouter.parse(["bubble", "theme", "report"])
+                      == .command(.bubbleThemeReport(id: nil, file: nil, stdin: false))
+                  && AgentCLIRouter.parse(["bubble", "theme", "report", "--id", "morandi"])
+                      == .command(.bubbleThemeReport(id: "morandi", file: nil, stdin: false))
+                  && AgentCLIRouter.parse(["bubble", "theme", "report", "--file", "/tmp/t.json"])
+                      == .command(.bubbleThemeReport(id: nil, file: "/tmp/t.json", stdin: false))
+                  && AgentCLIRouter.parse(["bubble", "theme", "report", "--id", "x", "--stdin"])
+                      == .command(.bubbleThemeReport(id: "x", file: nil, stdin: true))
+                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "report", "--file", "a", "--stdin"]))
+                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "report", "--id"]))
+                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "report", "--badflag"]))
+                  && invalid(AgentCLIRouter.parse(["bubble", "style", "report"])))
             check("t4: bubble theme create 完整参数解析",
                   AgentCLIRouter.parse(["bubble", "theme", "create", "--id", "t1"])
                       == .command(.bubbleThemeCreate(id: "t1", name: nil, from: nil, sets: [],
@@ -97,7 +110,8 @@ extension RunnerHarness {
                   && AgentCLIRouter.usage.contains("bubble style template")
                   && AgentCLIRouter.usage.contains("bubble style validate")
                   && AgentCLIRouter.usage.contains("bubble style export")
-                  && AgentCLIRouter.usage.contains("bubble style create"))
+                  && AgentCLIRouter.usage.contains("bubble style create")
+                  && AgentCLIRouter.usage.contains("bubble theme report"))
             check("t4: 8 个新命令均为本地执行（apiEndpoint nil）",
                   AgentCLICommand.bubbleThemeTemplate.apiEndpoint == nil
                   && AgentCLICommand.bubbleThemeValidate(file: nil, stdin: false).apiEndpoint == nil
@@ -108,7 +122,8 @@ extension RunnerHarness {
                   && AgentCLICommand.bubbleStyleValidate(file: nil, stdin: false).apiEndpoint == nil
                   && AgentCLICommand.bubbleStyleExport(id: nil, file: nil, stdin: false).apiEndpoint == nil
                   && AgentCLICommand.bubbleStyleCreate(id: "x", name: nil, from: nil, sets: [],
-                                                       file: nil, stdin: false).apiEndpoint == nil)
+                                                       file: nil, stdin: false).apiEndpoint == nil
+                  && AgentCLICommand.bubbleThemeReport(id: nil, file: nil, stdin: false).apiEndpoint == nil)
         }
 
         // MARK: T4-2. 本地执行：template / list fields / create（原子写 0600 / 未知键保留 / 冲突拒绝）/ validate / export
@@ -393,6 +408,75 @@ extension RunnerHarness {
                   && (seObj["effective"] as? [String: Any]) != nil
                   && seObj["exitCode"] as? Int == 0)
 
+            // T2 对比度审计：export/report 带 contrast 段；list 每行 quality；validate contrast 数组；
+            // 低对比软 warnings 不阻止（exitCode 0）
+            let (eMorCode, eMorObj) = runCapture(AgentCLICommand.bubbleThemeExport(id: "morandi", file: nil, stdin: false))
+            let eMorContrast = eMorObj["contrast"] as? [String: Any]
+            check("t2: theme export --id morandi → contrast 段（light/dark pairs + buttonLabel + lowCount 0 + minTextRatio>=4.5 + warnings 空）",
+                  eMorCode == AgentCLIExitCode.ok && eMorObj["ok"] as? Bool == true
+                  && eMorContrast?["id"] as? String == "morandi"
+                  && (eMorContrast?["lowCount"] as? Int) == 0
+                  && (eMorContrast?["minTextRatio"] as? Double ?? 0) >= 4.5
+                  && ((eMorContrast?["light"] as? [String: Any])?["pairs"] as? [String: Any])?["text"] is [String: Any]
+                  && ((eMorContrast?["dark"] as? [String: Any])?["pairs"] as? [String: Any])?["text"] is [String: Any]
+                  && (eMorContrast?["light"] as? [String: Any])?["buttonLabel"] is [String: Any]
+                  && (eMorObj["warnings"] as? [String])?.isEmpty == true
+                  && eMorObj["exitCode"] as? Int == 0)
+            let (eCreamCode, eCreamObj) = runCapture(AgentCLICommand.bubbleThemeExport(id: "cream", file: nil, stdin: false))
+            let eCreamContrast = eCreamObj["contrast"] as? [String: Any]
+            check("t2: theme export --id cream → contrast.lowCount>0 + warnings 含「对比度偏低：」且退 0 不阻止",
+                  eCreamCode == AgentCLIExitCode.ok && eCreamObj["ok"] as? Bool == true
+                  && (eCreamContrast?["lowCount"] as? Int ?? 0) > 0
+                  && (eCreamObj["warnings"] as? [String])?.contains { $0.hasPrefix("对比度偏低：") } == true
+                  && (eCreamObj["errors"] as? [String])?.isEmpty == true
+                  && eCreamObj["exitCode"] as? Int == 0)
+            let (se2Code, se2Obj) = runCapture(AgentCLICommand.bubbleStyleExport(id: "compact", file: nil, stdin: false))
+            check("t2: style export 不含 contrast 段",
+                  se2Code == AgentCLIExitCode.ok && se2Obj["contrast"] == nil)
+            let (rpMorCode, rpMorObj) = runCapture(AgentCLICommand.bubbleThemeReport(id: "morandi", file: nil, stdin: false))
+            check("t2: theme report --id morandi → report=true / contrast.id=morandi / lowCount 0 / warnings 空",
+                  rpMorCode == AgentCLIExitCode.ok && rpMorObj["report"] as? Bool == true
+                  && (rpMorObj["contrast"] as? [String: Any])?["id"] as? String == "morandi"
+                  && (rpMorObj["contrast"] as? [String: Any])?["lowCount"] as? Int == 0
+                  && (rpMorObj["warnings"] as? [String])?.isEmpty == true
+                  && (rpMorObj["errors"] as? [String])?.isEmpty == true)
+            let (rpCreamCode, rpCreamObj) = runCapture(AgentCLICommand.bubbleThemeReport(id: "cream", file: nil, stdin: false))
+            check("t2: theme report --id cream → report=true / lowCount>0 / warnings 含「对比度偏低」且退 0",
+                  rpCreamCode == AgentCLIExitCode.ok && rpCreamObj["report"] as? Bool == true
+                  && ((rpCreamObj["contrast"] as? [String: Any])?["lowCount"] as? Int ?? 0) > 0
+                  && (rpCreamObj["warnings"] as? [String])?.contains { $0.contains("对比度偏低") } == true
+                  && (rpCreamObj["errors"] as? [String])?.isEmpty == true)
+            let reportFile = isoHome + "/report-entry.json"
+            writeFile(reportFile, ##"{"id":"r-report","parent":"morandi"}"##)
+            let (rpFileCode, rpFileObj) = runCapture(AgentCLICommand.bubbleThemeReport(id: nil, file: reportFile, stdin: false))
+            check("t2: theme report --file 单条 morandi 子主题 → contrast.id=r-report / lowCount 0 / minTextRatio>=4.5 / warnings 空",
+                  rpFileCode == AgentCLIExitCode.ok && rpFileObj["report"] as? Bool == true
+                  && (rpFileObj["contrast"] as? [String: Any])?["id"] as? String == "r-report"
+                  && (rpFileObj["contrast"] as? [String: Any])?["lowCount"] as? Int == 0
+                  && ((rpFileObj["contrast"] as? [String: Any])?["minTextRatio"] as? Double ?? 0) >= 4.5
+                  && (rpFileObj["warnings"] as? [String])?.isEmpty == true)
+            let rpMultiCode = AgentCLICommand.bubbleThemeReport(id: nil, file: validFile, stdin: false)
+            let (rpMultiRet, rpMultiObj) = runCapture(rpMultiCode)
+            check("t2: theme report --file 模板多条目 → 退 6 errors 含「恰好包含 1 条」",
+                  rpMultiRet == AgentCLIExitCode.operationFailed
+                  && (rpMultiObj["errors"] as? [String])?.contains { $0.contains("恰好包含 1 条") } == true)
+            let (vFile2Code, vFile2Obj) = runCapture(AgentCLICommand.bubbleThemeValidate(file: validFile, stdin: false))
+            let vContrasts = vFile2Obj["contrast"] as? [[String: Any]] ?? []
+            check("t2: theme validate --file 模板 → contrast 数组 3 套全 lowCount 0 且 contrastWarnings 空 / warnings 空",
+                  vFile2Code == AgentCLIExitCode.ok && vContrasts.count == 3
+                  && vContrasts.allSatisfy { ($0["lowCount"] as? Int) == 0 }
+                  && (vFile2Obj["contrastWarnings"] as? [String])?.isEmpty == true
+                  && (vFile2Obj["warnings"] as? [String])?.isEmpty == true)
+            let (tl2Code, tl2Obj) = runCapture(.bubbleThemeList)
+            let tl2Rows = tl2Obj["themes"] as? [[String: Any]] ?? []
+            check("t2: bubble theme list 每行带 quality 元数据（10 内置 minTextRatio>=4.5 / grade / lowCount）",
+                  tl2Code == AgentCLIExitCode.ok && tl2Rows.count >= 10
+                  && tl2Rows.allSatisfy { row in
+                      guard let q = row["quality"] as? [String: Any] else { return false }
+                      return (q["minTextRatio"] as? Double ?? 0) >= 4.5
+                          && (q["grade"] as? String)?.isEmpty == false
+                          && q["lowCount"] is Int
+                  })
             // style create --file 已有条目（顶层数组形态）
             let styleInFile = isoHome + "/style-in.json"
             writeFile(styleInFile, ##"[{"id":"r-s-file","parent":"relaxed","rowSpacing":9}]"##)
@@ -433,6 +517,10 @@ extension RunnerHarness {
                   && body.contains("bubble theme validate") && body.contains("bubble theme export")
                   && body.contains("bubble style template") && body.contains("bubble style create")
                   && body.contains("bubble style validate") && body.contains("bubble style export"))
+            check("t2: AgentOnboarding 命令面/说明含 bubble theme report 与对比度审计（WCAG/五件套面 warnings 不阻止）",
+                  body.contains("bubble theme report") && body.contains("对比度审计")
+                  && body.contains("WCAG") && body.contains("对比度偏低")
+                  && skill.contains("bubble theme report"))
             check("t4: AgentOnboarding 字段表/模板/3 步流（47 / 100 / version / parents / styleRef / styleParent）",
                   body.contains("47") && body.contains("100")
                   && body.contains("version") && body.contains("parents")

@@ -84,6 +84,8 @@ public enum AgentCLI {
             return runOnMain { runBubbleValidate(kind: .style, file: file, stdin: stdin, home: home) }
         case .bubbleThemeExport(let id, let file, let stdin):
             return runOnMain { runBubbleExport(kind: .theme, id: id, file: file, stdin: stdin, home: home) }
+        case .bubbleThemeReport(let id, let file, let stdin):
+            return runOnMain { runBubbleExport(kind: .theme, id: id, file: file, stdin: stdin, home: home, report: true) }
         case .bubbleStyleExport(let id, let file, let stdin):
             return runOnMain { runBubbleExport(kind: .style, id: id, file: file, stdin: stdin, home: home) }
         case .bubbleThemeCreate(let id, let name, let from, let sets, let file, let stdin):
@@ -236,12 +238,14 @@ public enum AgentCLI {
         // 第四十八轮 T1 修复：文件缺失 → 空集零告警（旧实现 Data() 喂解析器误报非法 JSON）
         let result = InputBubbleThemeCatalog.parseUserThemesFile(home: home)
         var rows: [[String: Any]] = InputBubbleThemeCatalog.builtins.map {
-            ["id": $0.id, "name": $0.name, "builtin": true]
+            ["id": $0.id, "name": $0.name, "builtin": true,
+             "quality": InputBubbleThemeContrast.qualityRow(for: $0)]
         }
         for id in result.themes.keys.sorted() {
             guard let theme = result.themes[id] else { continue }
             rows.append(["id": theme.id, "name": theme.name, "builtin": false,
-                         "parent": theme.baseID])
+                         "parent": theme.baseID,
+                         "quality": InputBubbleThemeContrast.qualityRow(for: theme)])
         }
         var payload: [String: Any] = [
             "count": rows.count, "themes": rows,
@@ -392,22 +396,30 @@ public enum AgentCLI {
         }
         let rawWarnings: [String]
         let ids: [String]
+        var themeAudits: [[String: Any]] = []
+        var contrastWarnings: [String] = []
         if kind == .theme {
             let result = InputBubbleThemeCatalog.parseUserThemes(data: data, home: home)
             rawWarnings = result.warnings
             ids = result.themes.keys.sorted()
+            themeAudits = InputBubbleThemeContrast.auditAll(Array(result.themes.values))
+            contrastWarnings = themeAudits.flatMap { InputBubbleThemeContrast.lowContrastWarnings(for: $0) }
         } else {
             let result = InputBubbleStyleCatalog.parseUserStyles(data: data)
             rawWarnings = result.warnings
             ids = result.styles.keys.sorted()
         }
-        let split = InputBubbleSpecAuthoring.classify(kind: kind, warnings: rawWarnings)
+        let split = InputBubbleSpecAuthoring.classify(kind: kind, warnings: rawWarnings + contrastWarnings)
         let code = split.errors.isEmpty ? AgentCLIExitCode.ok : AgentCLIExitCode.operationFailed
         var payload: [String: Any] = [
             "ok": split.errors.isEmpty, "kind": kind.rawValue, "source": source,
             "count": ids.count, "entries": ids,
             "errors": split.errors, "warnings": split.warnings, "exitCode": Int(code)
         ]
+        if kind == .theme {
+            payload["contrast"] = themeAudits
+            payload["contrastWarnings"] = contrastWarnings
+        }
         if let pathShown { payload["path"] = pathShown }
         printJSON(payload)
         return code
@@ -437,7 +449,8 @@ public enum AgentCLI {
         id: String?,
         file: String?,
         stdin: Bool,
-        home: String
+        home: String,
+        report: Bool = false
     ) -> Int32 {
         let homeWarningsRaw: [String]
         if kind == .theme {
@@ -510,11 +523,40 @@ public enum AgentCLI {
                 extraWarnings.append("id（\(id)）不存在，回落默认\(kind == .theme ? "主题" : "样式")")
             }
         }
-        let split = InputBubbleSpecAuthoring.classify(kind: kind, warnings: rawWarnings + extraWarnings)
-        let payload = InputBubbleSpecReport.exportPayload(
+        var mergedWarnings = rawWarnings + extraWarnings
+        var presetContrast: [String: Any]?
+        if kind == .theme {
+            // 对比度审计：resolve 出有效主题（--file/--stdin 的已解析条目，或 --id / 当前生效），
+            // 算 contrast 段；低对比走结构化软 warnings（不阻止 exitCode 仍 0）。
+            let entry: [String: Any]?
+            if let resolvedOverride = resolvedOverride as? [String: Any] {
+                entry = resolvedOverride
+            } else {
+                let theme = InputBubbleThemeCatalog.activeTheme(id: id ?? InputBubblePreferences.themeID)
+                entry = InputBubbleSpecReport.themeEntry(theme, home: home)
+            }
+            if let entry, let contrast = InputBubbleThemeContrast.audit(themeEntry: entry) {
+                presetContrast = contrast
+                mergedWarnings.append(contentsOf: InputBubbleThemeContrast.lowContrastWarnings(for: contrast))
+            }
+        }
+        let split = InputBubbleSpecAuthoring.classify(kind: kind, warnings: mergedWarnings)
+        var payload = InputBubbleSpecReport.exportPayload(
             kind: kind, home: home, id: id,
             resolvedOverride: resolvedOverride, effectiveOverride: effectiveOverride,
             warnings: split.warnings, errors: split.errors)
+        if report {
+            payload["report"] = true
+            if kind == .theme {
+                if let presetContrast {
+                    payload["contrast"] = presetContrast
+                } else if payload["contrast"] == nil {
+                    payload["contrast"] = [String: Any]()
+                }
+            } else {
+                payload["notice"] = "bubble style report 仅支持 theme；样式无颜色对比度审计"
+            }
+        }
         printJSON(payload)
         return split.errors.isEmpty ? AgentCLIExitCode.ok : AgentCLIExitCode.operationFailed
     }

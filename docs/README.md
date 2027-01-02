@@ -14,6 +14,9 @@
 - [2027-01-02 内置主题 10 套 / 内置样式 6 套扩充（T1）](design/2027-01-02-bubble-builtin-themes-styles-expansion.md)
   — 新增 contrast/sunwarm/forest/morandi 4 套主题与 wide/dense 2 套样式：亮暗双槽、4 种按钮形、
   字体家族/字重/字号组合、roleFonts/headingFontSizes 补全与旧 6 主题/standard 零漂移契约。
+- [2027-01-02 主题对比度审计与设计质量报告（T2）](design/2027-01-02-bubble-theme-contrast-audit.md)
+  — WCAG 2.x 相对亮度/对比度纯逻辑、五件套面分级与低对比 warnings（不阻止）、export/report
+  contrast 段、validate contrast 数组、list quality 元数据、模板三套覆写与 10 套内置实测表。
 
 
 ## bug-patterns/

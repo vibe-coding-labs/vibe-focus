@@ -36,6 +36,7 @@ public enum AgentCLICommand: Equatable, Sendable {
     case bubbleThemeTemplate
     case bubbleThemeValidate(file: String?, stdin: Bool)
     case bubbleThemeExport(id: String?, file: String?, stdin: Bool)
+    case bubbleThemeReport(id: String?, file: String?, stdin: Bool)
     case bubbleThemeCreate(id: String?, name: String?, from: String?, sets: [String], file: String?, stdin: Bool)
     case bubbleStyleTemplate
     case bubbleStyleValidate(file: String?, stdin: Bool)
@@ -84,8 +85,9 @@ public enum AgentCLICommand: Equatable, Sendable {
         case .bubbleThemeList, .bubbleStyleList, .windowsList, .sessionsList,
              .help, .skillList, .skillInstall, .skillUninstall,
              .mcpStatus, .mcpRegister, .mcpUnregister,
-             .bubbleThemeTemplate, .bubbleThemeValidate, .bubbleThemeExport, .bubbleThemeCreate,
-             .bubbleStyleTemplate, .bubbleStyleValidate, .bubbleStyleExport, .bubbleStyleCreate:
+             .bubbleThemeTemplate, .bubbleThemeValidate, .bubbleThemeExport, .bubbleThemeReport,
+             .bubbleThemeCreate, .bubbleStyleTemplate, .bubbleStyleValidate, .bubbleStyleExport,
+             .bubbleStyleCreate:
             return nil
         case .bubbleThemeSet, .bubbleStyleSet:
             return AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
@@ -123,8 +125,9 @@ public enum AgentCLICommand: Equatable, Sendable {
              .bubbleThemeList, .bubbleStyleList, .help,
              .skillList, .skillInstall, .skillUninstall,
              .mcpStatus, .mcpRegister, .mcpUnregister,
-             .bubbleThemeTemplate, .bubbleThemeValidate, .bubbleThemeExport, .bubbleThemeCreate,
-             .bubbleStyleTemplate, .bubbleStyleValidate, .bubbleStyleExport, .bubbleStyleCreate:
+             .bubbleThemeTemplate, .bubbleThemeValidate, .bubbleThemeExport, .bubbleThemeReport,
+             .bubbleThemeCreate, .bubbleStyleTemplate, .bubbleStyleValidate, .bubbleStyleExport,
+             .bubbleStyleCreate:
             return [:]
         }
     }

@@ -63,8 +63,8 @@ mrun mcp register --host both | python3 -c 'import json,sys; d=json.load(sys.std
 mrun mcp unregister --host both >/dev/null 2>&1 && ! grep -q "vibefocus" "$TH/.codex/config.toml" && check "C6 unregister 摘除 codex 标记块" 0 || check "C6 unregister 摘除 codex 标记块" 1
 TH="$TH" python3 -c 'import json,os,sys; d=json.load(open(os.environ["TH"]+"/.claude.json")); sys.exit(0 if "vibefocus" not in d.get("mcpServers",{}) else 1)' 2>/dev/null && check "C7 unregister 移除 claude mcpServers.vibefocus" 0 || check "C7 unregister 移除 claude mcpServers.vibefocus" 1
 
-# ---- D. 气泡主题/样式 list（缺失/合法/损坏三态） ----
-run bubble theme list | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["count"]==10 and "warnings" not in d else 1)' && check "D1 缺失主题文件 → 10 内置零告警" 0 || check "D1 缺失主题文件 → 10 内置零告警" 1
+# ---- D. 气泡主题/样式 list（缺失/合法/损坏三态） + T2 质量元数据 ----
+run bubble theme list | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["count"]==10 and "warnings" not in d and all(isinstance(t.get("quality"),dict) and t["quality"].get("minTextRatio",0)>=4.5 and "grade" in t["quality"] and "lowCount" in t["quality"] for t in d["themes"]) else 1)' && check "D1 缺失主题文件 → 10 内置零告警 + 每行 quality 元数据" 0 || check "D1 缺失主题文件 → 10 内置零告警 + 每行 quality 元数据" 1
 run bubble style list | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["count"]==6 and "warnings" not in d else 1)' && check "D2 缺失样式文件 → 6 内置零告警" 0 || check "D2 缺失样式文件 → 6 内置零告警" 1
 echo '{"themes":[{"id":"e2e-ocean","name":"海盐蓝","parent":"cream","accent":"#1E7FC2"}]}' > "$TH/.vibefocus/bubble-themes.json"
 echo '{"styles":[{"id":"e2e-dense","parent":"compact","barHeight":24}]}' > "$TH/.vibefocus/bubble-styles.json"
@@ -211,6 +211,36 @@ RC=$(erun "$TH/e8sf.json" bubble style export --file "$TH/style-in.json")
 echeck "E8 style export --file → resolved.id=e2e-sfile / rowSpacing=9" "$RC" "$TH/e8sf.json" \
   'd["ok"] is True and d["resolved"]["id"]=="e2e-sfile" and d["resolved"]["rowSpacing"]==9'
 
+# E8b T2 contrast/report：export 带 contrast 段；report 本地子命令；低对比软 warnings 不阻止；模板零告警
+RC=$(erun "$TH/e8ct.json" bubble theme export --id morandi)
+echeck "E8b theme export --id morandi 带 contrast 段且 lowCount==0" "$RC" "$TH/e8ct.json" \
+  'd["ok"] is True and isinstance(d.get("contrast"),dict) and d["contrast"]["id"]=="morandi" and d["contrast"]["lowCount"]==0 and d["contrast"]["minTextRatio"]>=4.5 and isinstance(d["contrast"]["light"]["pairs"],dict) and isinstance(d["contrast"]["dark"]["pairs"],dict) and "buttonLabel" in d["contrast"]["light"]'
+RC=$(erun "$TH/e8cc.json" bubble theme export --id cream)
+echeck "E8b theme export --id cream 带 contrast 低对比 warnings（退 0 不阻止）" "$RC" "$TH/e8cc.json" \
+  'd["ok"] is True and d["exitCode"]==0 and d["contrast"]["lowCount"]>0 and any(w.startswith("对比度偏低：") for w in d["warnings"]) and d["errors"]==[]'
+RC=$(erun "$TH/e8cs.json" bubble style export --id compact)
+echeck "E8b style export 不含 contrast 段" "$RC" "$TH/e8cs.json" \
+  'd["ok"] is True and "contrast" not in d'
+RC=$(erun "$TH/e8rp.json" bubble theme report --id morandi)
+echeck "E8b theme report --id morandi → report=true / contrast 段 / warnings 空" "$RC" "$TH/e8rp.json" \
+  'd["ok"] is True and d["report"] is True and d["contrast"]["id"]=="morandi" and d["contrast"]["lowCount"]==0 and d["warnings"]==[] and d["errors"]==[]'
+RC=$(erun "$TH/e8rc.json" bubble theme report --id cream)
+echeck "E8b theme report --id cream → 低对比 warnings 含「对比度偏低」且退 0" "$RC" "$TH/e8rc.json" \
+  'd["ok"] is True and d["report"] is True and d["contrast"]["lowCount"]>0 and any("对比度偏低" in w for w in d["warnings"]) and d["errors"]==[]'
+printf '%s' '{"id":"e2e-rptok","parent":"morandi"}' > "$TH/rpt-in.json"
+RC=$(erun "$TH/e8rt.json" bubble theme report --file "$TH/rpt-in.json")
+echeck "E8b theme report --file 单条 morandi 子主题 → contrast.id / 零低对比 / warnings 空" "$RC" "$TH/e8rt.json" \
+  'd["ok"] is True and d["report"] is True and isinstance(d.get("contrast"),dict) and d["contrast"]["id"]=="e2e-rptok" and d["contrast"]["lowCount"]==0 and d["contrast"]["minTextRatio"]>=4.5 and d["warnings"]==[] and d["errors"]==[]'
+RC=$(erun "$TH/e8rtp.json" bubble theme report --file "$TH/e1t.json")
+echeck "E8b theme report --file 模板多条目 → 退 6 / 报错恰好 1 条" "$RC" "$TH/e8rtp.json" \
+  'd["ok"] is False and d["exitCode"]==6 and any("恰好包含 1 条" in e for e in d["errors"])' 6
+set +e; printf '%s' '{"themes":[{"id":"e2e-rpt","parent":"sakura","dim":{"light":"#FFDDDD","dark":"#FFDDDD"}}]}' | VIBEFOCUS_CLI_HOME="$TH" "$BIN" bubble theme report --stdin > "$TH/e8rs.json" 2>"$TH/e8rs.err"; RC=$?; set -e
+echeck "E8b theme report --stdin 低对比主题 → contrast.lowCount>0 / warnings 前缀" "$RC" "$TH/e8rs.json" \
+  'd["ok"] is True and d["report"] is True and d["contrast"]["id"]=="e2e-rpt" and d["contrast"]["lowCount"]>0 and any(w.startswith("对比度偏低：") for w in d["warnings"])'
+RC=$(erun "$TH/e8rv.json" bubble theme validate --file "$TH/e1t.json")
+echeck "E8b theme validate 模板 → contrast 数组 3 套 / contrastWarnings 空 / warnings 空" "$RC" "$TH/e8rv.json" \
+  'd["ok"] is True and len(d["contrast"])==3 and d["contrastWarnings"]==[] and d["warnings"]==[] and d["errors"]==[] and all(c["lowCount"]==0 for c in d["contrast"])'
+
 # E9 用法错误退 2（invalid）
 set +e
 run bubble theme create >/dev/null 2>&1; RC=$?
@@ -239,6 +269,15 @@ set -e; [ "$RC" -eq 2 ] && check "E9 validate --file 缺值退 2" 0 || check "E9
 set +e
 run bubble theme bogus >/dev/null 2>&1; RC=$?
 set -e; [ "$RC" -eq 2 ] && check "E9 未知子命令退 2" 0 || check "E9 未知子命令退 2" 1
+set +e
+run bubble theme report --file "$TH/e1t.json" --stdin >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 report --file 与 --stdin 互斥退 2" 0 || check "E9 report --file 与 --stdin 互斥退 2" 1
+set +e
+run bubble theme report --badflag >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 report 未知参数退 2" 0 || check "E9 report 未知参数退 2" 1
+set +e
+run bubble style report --id compact >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 style report 不支持退 2" 0 || check "E9 style report 不支持退 2" 1
 
 # E10 内置 id 冲突 + 坏用户文件拒绝覆盖（原文件不变）
 BEFORE_HASH=$(sha256sum "$TH/.vibefocus/bubble-themes.json" | cut -d' ' -f1)

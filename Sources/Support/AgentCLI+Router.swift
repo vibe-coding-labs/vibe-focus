@@ -37,6 +37,7 @@ public enum AgentCLIRouter {
       bubble theme|style template          输出可照抄的完整模板 JSON（本地）
       bubble theme|style validate [--file <路径>|--stdin]   校验用户文件/输入（本地）
       bubble theme|style export [--id <id>] [--file <路径>|--stdin]  导出 token 清单与解析结果（本地）
+      bubble theme report [--id <id>] [--file <路径>|--stdin]  对比度审计报告（WCAG 相对亮度/分级/低对比 warnings，本地）
       bubble theme|style create [--id <id>] [--name <名>] [--from <parent>] [--set k=v]... [--file <路径>|--stdin]
                                           创建/更新一条自定义主题或样式到 ~/.vibefocus（0600 原子写）
       help                                打印本用法（本地直读）
@@ -197,10 +198,12 @@ public enum AgentCLIRouter {
             return parseBubbleValidate(Array(sub.dropFirst()), kind: "theme", isStyle: false)
         case "export":
             return parseBubbleExport(Array(sub.dropFirst()), kind: "theme", isStyle: false)
+        case "report":
+            return parseBubbleExport(Array(sub.dropFirst()), kind: "theme", isStyle: false, report: true)
         case "create":
             return parseBubbleCreate(Array(sub.dropFirst()), kind: "theme", isStyle: false)
         default:
-            return .invalid("用法: bubble theme list | set --id | template | validate | export | create")
+            return .invalid("用法: bubble theme list | set --id | template | validate | export | report | create")
         }
     }
 
@@ -259,7 +262,9 @@ public enum AgentCLIRouter {
     }
 
     /// export：[--id <id>] [--file <路径>|--stdin]；无参允许（读本地用户文件/当前生效值）。
-    private static func parseBubbleExport(_ args: [String], kind: String, isStyle: Bool) -> AgentCLIParseOutcome {
+    private static func parseBubbleExport(_ args: [String], kind: String, isStyle: Bool, report: Bool = false) -> AgentCLIParseOutcome {
+        let verb = report ? "report" : "export"
+        let usage = "用法: bubble \(kind) \(verb) [--id <id>] [--file <路径>|--stdin]"
         var id: String?
         var file: String?
         var stdin = false
@@ -267,34 +272,27 @@ public enum AgentCLIRouter {
         while i < args.count {
             switch args[i] {
             case "--id":
-                guard id == nil, i + 1 < args.count else {
-                    return .invalid("用法: bubble \(kind) export [--id <id>] [--file <路径>|--stdin]")
-                }
+                guard id == nil, i + 1 < args.count else { return .invalid(usage) }
                 let value = args[i + 1].trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !value.isEmpty, !value.hasPrefix("--") else {
-                    return .invalid("用法: bubble \(kind) export [--id <id>] [--file <路径>|--stdin]")
-                }
+                guard !value.isEmpty, !value.hasPrefix("--") else { return .invalid(usage) }
                 id = value
                 i += 2
             case "--file":
-                guard file == nil, i + 1 < args.count else {
-                    return .invalid("用法: bubble \(kind) export [--id <id>] [--file <路径>|--stdin]")
-                }
+                guard file == nil, i + 1 < args.count else { return .invalid(usage) }
                 let value = args[i + 1].trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !value.isEmpty, !value.hasPrefix("--") else {
-                    return .invalid("用法: bubble \(kind) export [--id <id>] [--file <路径>|--stdin]")
-                }
+                guard !value.isEmpty, !value.hasPrefix("--") else { return .invalid(usage) }
                 file = value
                 i += 2
             case "--stdin":
-                guard !stdin else { return .invalid("用法: bubble \(kind) export [--id <id>] [--file <路径>|--stdin]") }
+                guard !stdin else { return .invalid(usage) }
                 stdin = true
                 i += 1
             default:
-                return .invalid("用法: bubble \(kind) export [--id <id>] [--file <路径>|--stdin]")
+                return .invalid(usage)
             }
         }
         if file != nil && stdin { return .invalid("--file 与 --stdin 不能同时使用") }
+        if report { return .command(.bubbleThemeReport(id: id, file: file, stdin: stdin)) }
         return isStyle ? .command(.bubbleStyleExport(id: id, file: file, stdin: stdin))
                        : .command(.bubbleThemeExport(id: id, file: file, stdin: stdin))
     }

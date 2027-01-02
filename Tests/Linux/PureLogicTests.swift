@@ -106,6 +106,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t1BuiltinStyleExpansionTests()
     t13BubbleFrameworkTests()
     t14BubbleAuthoringTests()
+    t2ThemeContrastTests()
     return LinuxCheck.summary()
 }
 
@@ -7733,7 +7734,11 @@ func t12BubbleTokenizationTests() {
         }
         check("t12: theme exampleJSON 新字段样例零告警",
               lex.warnings.isEmpty
-              && lex.themes["ocean"]?.buttonText == ThemeColorPair.both(ThemeHexColor(red: 255, green: 255, blue: 255))
+              && lex.themes["ocean"]?.buttonText.light == ThemeHexColor(red: 255, green: 255, blue: 255)
+              && lex.themes["ocean"]?.buttonText.dark == ThemeHexColor(red: 0x0B, green: 0x1A, blue: 0x26)
+              && lex.themes["ocean"]?.dim.light == ThemeHexColor(red: 0x66, green: 0x6C, blue: 0x72)
+              && lex.themes["ocean"]?.draftBadge.light == ThemeHexColor(red: 0xA0, green: 0x56, blue: 0x0D)
+              && lex.themes["ink-frame"]?.dim.light == ThemeHexColor(red: 0x64, green: 0x6A, blue: 0x70)
               && lex.themes["ocean"]?.closeAlpha == 0.9
               && lex.themes["ocean"]?.codeFontFamily == "Menlo"
               && lex.themes["ocean"]?.roleFonts["title"] == ThemeFontSpec(family: nil, size: 15, weight: nil)
@@ -9013,5 +9018,179 @@ func t14BubbleAuthoringTests() {
         check("t14: exportPayload 有 errors → ok=false / exitCode=6",
               exportedFail["ok"] as? Bool == false && exportedFail["exitCode"] as? Int == 6
               && (exportedFail["errors"] as? [String]) == ["坏了"])
+    }
+}
+
+// MARK: - T2：主题对比度审计（WCAG 2.x 相对亮度/对比度/alpha 混合/分级/内置主题/模板/导出）
+
+func t2ThemeContrastTests() {
+    typealias Contrast = InputBubbleThemeContrast
+    let black = ThemeHexColor(red: 0, green: 0, blue: 0)
+    let white = ThemeHexColor(red: 255, green: 255, blue: 255)
+    do {
+        // A. WCAG 公式边界：黑/白=21、同色=1、对称、线性化端点
+        check("t2c: 黑/白对比度 = 21",
+              abs(Contrast.contrastRatio(black, white) - 21.0) < 0.01)
+        check("t2c: 同色对比度 = 1（任意色）",
+              abs(Contrast.contrastRatio(white, white) - 1.0) < 1e-9
+              && abs(Contrast.contrastRatio(black, black) - 1.0) < 1e-9
+              && abs(Contrast.contrastRatio(ThemeHexColor(red: 0x40, green: 0x36, blue: 0x2B),
+                                            ThemeHexColor(red: 0x40, green: 0x36, blue: 0x2B)) - 1.0) < 1e-9)
+        check("t2c: 对比度与参数顺序无关",
+              abs(Contrast.contrastRatio(black, white) - Contrast.contrastRatio(white, black)) < 1e-9)
+        check("t2c: relativeLuminance 黑=0 / 白=1",
+              abs(Contrast.relativeLuminance(black)) < 1e-9
+              && abs(Contrast.relativeLuminance(white) - 1.0) < 1e-3)
+        check("t2c: linearize 低段/高段端点",
+              abs(Contrast.linearize(0) - 0.0) < 1e-9
+              && abs(Contrast.linearize(10) - (10.0 / 255.0) / 12.92) < 1e-9
+              && abs(Contrast.linearize(255) - 1.0) < 1e-9
+              && Contrast.linearize(200) > 0.5)
+    }
+    do {
+        // B. alpha 合成 over：alpha=1→fg、alpha=0→bg、0.5 取整、越界夹取
+        let fg = ThemeHexColor(red: 0, green: 100, blue: 200)
+        let bg = ThemeHexColor(red: 255, green: 255, blue: 255)
+        let full = Contrast.over(fg, on: bg, alpha: 1.0)
+        let zero = Contrast.over(fg, on: bg, alpha: 0.0)
+        let half = Contrast.over(fg, on: bg, alpha: 0.5)
+        check("t2c: over alpha=1 → 前景色 / alpha=0 → 背景色",
+              full == fg && zero == bg)
+        check("t2c: over alpha=0.5 四舍五入混合（0→128、100→178、200→228）",
+              half.red == 128 && half.green == 178 && half.blue == 228)
+        check("t2c: over alpha 越界夹取（<0 按 0、>1 按 1）",
+              Contrast.over(fg, on: bg, alpha: -0.5) == bg
+              && Contrast.over(fg, on: bg, alpha: 1.5) == fg)
+        let ratioHalf = Contrast.contrastRatio(half, bg)
+        check("t2c: 半透明合成后对比度介于原 fg 与 bg 之间",
+              ratioHalf >= 1.0 && ratioHalf < Contrast.contrastRatio(fg, bg))
+    }
+    do {
+        // C. 分级阈值边界：7.0→AAA、4.5→AA、3.0→AA大字、<3.0→偏低
+        check("t2c: grade 阈值 AAA>=7 / AA>=4.5 / AA大字>=3 / 偏低<3",
+              Contrast.grade(for: 21.0) == .aaa
+              && Contrast.grade(for: 7.0) == .aaa
+              && Contrast.grade(for: 6.99) == .aa
+              && Contrast.grade(for: 4.5) == .aa
+              && Contrast.grade(for: 4.49) == .aaLarge
+              && Contrast.grade(for: 3.0) == .aaLarge
+              && Contrast.grade(for: 2.99) == .low
+              && Contrast.grade(for: 1.0) == .low)
+        check("t2c: Grade.label 中文名",
+              Contrast.Grade.aaa.label == "AAA" && Contrast.Grade.aa.label == "AA"
+              && Contrast.Grade.aaLarge.label == "AA大字" && Contrast.Grade.low.label == "偏低")
+    }
+    do {
+        // D. 内置 10 套：text 亮/暗槽 >= 4.5；audit 结构字段齐全；minTextRatio 匹配
+        let builtins = InputBubbleThemeCatalog.builtins
+        check("t2c: 内置主题 10 套", builtins.count == 10)
+        var allTextOK = true
+        var structureOK = true
+        var ids: [String] = []
+        for spec in builtins {
+            ids.append(spec.id)
+            let a = Contrast.audit(spec)
+            guard let minText = a["minTextRatio"] as? Double,
+                  let light = a["light"] as? [String: Any],
+                  let dark = a["dark"] as? [String: Any],
+                  let lp = light["pairs"] as? [String: Any],
+                  let dp = dark["pairs"] as? [String: Any],
+                  let lt = lp["text"] as? [String: Any],
+                  let dt = dp["text"] as? [String: Any],
+                  let lr = lt["ratio"] as? Double,
+                  let dr = dt["ratio"] as? Double else {
+                structureOK = false; continue }
+            if lr < 4.5 || dr < 4.5 { allTextOK = false }
+            if minText < 4.5 - 1e-9 || abs(minText - min(lr, dr)) > 0.02 {
+                structureOK = false
+            }
+            let lowPairsOK = (a["lowPairs"] as? [[String: Any]]) != nil
+            let summary = a["summary"] as? [String: Int]
+            let summaryOK = summary != nil && summary?["AAA"] != nil && summary?["AA"] != nil
+                && summary?["AA大字"] != nil && summary?["偏低"] != nil
+            if a["id"] as? String != spec.id || !lowPairsOK || !summaryOK
+                || a["grade"] as? String == nil || a["gradeLabel"] as? String == nil {
+                structureOK = false
+            }
+        }
+        check("t2c: 全部 10 套内置 text 亮/暗槽对比度 >= 4.5", allTextOK)
+        check("t2c: audit 输出结构（id/light/dark/pairs/minTextRatio/lowPairs/summary/grade）", structureOK)
+        check("t2c: 内置主题 id 集含 10 套", Set(ids).count == 10)
+    }
+    do {
+        // E. 低对比主题样例：cream 亮槽 dim/draftBadge < 3.0 → lowPairs 命中 + 结构化 warnings
+        let cream = InputBubbleThemeCatalog.builtinsByID["cream"]!
+        let a = Contrast.audit(cream)
+        let lows = (a["lowPairs"] as? [[String: Any]]) ?? []
+        let lowKeys = Set(lows.compactMap { item -> String? in
+            guard let slot = item["slot"] as? String, let name = item["name"] as? String else { return nil }
+            return "\(slot):\(name)"
+        })
+        check("t2c: cream 亮槽 dim/draftBadge 低对比被列入 lowPairs",
+              lowKeys.contains("light:dim") && lowKeys.contains("light:draftBadge"))
+        check("t2c: cream lowCount == lowPairs.count 且 grade == 偏低",
+              (a["lowCount"] as? Int) == lows.count
+              && a["grade"] as? String == "偏低"
+              && (a["minCoreRatio"] as? Double ?? 99) < 3.0)
+        let warns = Contrast.lowContrastWarnings(for: a)
+        check("t2c: lowContrastWarnings 文案前缀「对比度偏低：」且条数等于 lowCount",
+              warns.count == lows.count
+              && warns.allSatisfy { $0.hasPrefix("对比度偏低：") }
+              && warns.contains { $0.contains("cream 亮槽 dim") && $0.contains("低于 3.0") })
+        let split = InputBubbleSpecAuthoring.classify(kind: .theme, warnings: warns)
+        check("t2c: 低对比 warnings 经 classify 归 warnings 不归 errors（exitCode 不受阻）",
+              split.errors.isEmpty && split.warnings.count == warns.count)
+        let morandi = InputBubbleThemeCatalog.builtinsByID["morandi"]!
+        check("t2c: morandi 五件套面零低对比（lowCount == 0）",
+              (Contrast.audit(morandi)["lowCount"] as? Int) == 0
+              && Contrast.lowContrastWarnings(for: Contrast.audit(morandi)).isEmpty)
+        let q = Contrast.qualityRow(for: cream)
+        check("t2c: qualityRow 含 id/minTextRatio/minCoreRatio/minRatio/grade/gradeLabel/lowCount",
+              q["id"] as? String == "cream" && q["minTextRatio"] is Double
+              && q["minCoreRatio"] is Double && q["minRatio"] is Double
+              && q["grade"] is String && q["gradeLabel"] is String && q["lowCount"] is Int)
+    }
+    do {
+        // F. audit(themeEntry:) 与 audit(spec) 一致；exportPayload 带 contrast 段
+        let mono = InputBubbleThemeCatalog.builtinsByID["mono"]!
+        let entry = InputBubbleSpecReport.themeEntry(mono)
+        let viaEntry = Contrast.audit(themeEntry: entry)
+        let viaSpec = Contrast.audit(mono)
+        check("t2c: audit(themeEntry:) 非 nil 且 minTextRatio/minCoreRatio/grade 与 spec 一致",
+              viaEntry != nil
+              && abs((viaEntry?["minTextRatio"] as? Double ?? -1) - (viaSpec["minTextRatio"] as? Double ?? -2)) < 0.011
+              && abs((viaEntry?["minCoreRatio"] as? Double ?? -1) - (viaSpec["minCoreRatio"] as? Double ?? -2)) < 0.011
+              && viaEntry?["grade"] as? String == viaSpec["grade"] as? String
+              && (viaEntry?["lowCount"] as? Int) == (viaSpec["lowCount"] as? Int))
+        check("t2c: audit(themeEntry:) 缺必需色字段 → nil（不破坏既有 payload）",
+              Contrast.audit(themeEntry: ["id": "broken"]) == nil)
+        let home = tmpDir("t2c-home")
+        let payload = MainActor.assumeIsolated { InputBubbleSpecReport.exportPayload(kind: .theme, home: home) }
+        check("t2c: exportPayload theme 带 contrast 段（light/dark/minTextRatio/grade）",
+              (payload["contrast"] as? [String: Any])?["light"] is [String: Any]
+              && (payload["contrast"] as? [String: Any])?["dark"] is [String: Any]
+              && (payload["contrast"] as? [String: Any])?["minTextRatio"] is Double
+              && (payload["contrast"] as? [String: Any])?["grade"] is String)
+        let stylePayload = MainActor.assumeIsolated { InputBubbleSpecReport.exportPayload(kind: .style, home: home) }
+        check("t2c: exportPayload style 不含 contrast 段", stylePayload["contrast"] == nil)
+    }
+    do {
+        // G. 模板三套解析后 contrast 零低对比；auditAll 排序
+        let original = InputBubbleThemeCatalog.injectedFontFamilies
+        InputBubbleThemeCatalog.injectedFontFamilies = ["Menlo", "Helvetica Neue"]
+        defer { InputBubbleThemeCatalog.injectedFontFamilies = original }
+        let lex = MainActor.assumeIsolated {
+            InputBubbleThemeCatalog.parseUserThemes(data: Data(InputBubbleThemeCatalog.exampleJSON().utf8))
+        }
+        var allClean = lex.themes.count == 3 && lex.warnings.isEmpty
+        for (_, spec) in lex.themes {
+            let a = Contrast.audit(spec)
+            if (a["lowCount"] as? Int) != 0 || !Contrast.lowContrastWarnings(for: a).isEmpty { allClean = false }
+        }
+        check("t2c: 模板三套解析后（ocean/my-paper/ink-frame）contrast 零低对比", allClean)
+        let sorted = Contrast.auditAll(Array(InputBubbleThemeCatalog.builtinsByID.values))
+        check("t2c: auditAll 按 id 升序且长度 == 内置 10 套",
+              sorted.count == 10 && (sorted.compactMap { $0["id"] as? String }
+                  == sorted.compactMap { $0["id"] as? String }.sorted()))
     }
 }
