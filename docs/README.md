@@ -38,6 +38,12 @@
   440/1.12/280 与 500/1.2/330，7 维严格链 dense < compact < standard < relaxed < wide）；
   `roleFonts` 覆盖 10 套（T3 补齐旧 6 套 title+hint）；`t6DesignAuditTests`（50 条断言）+ Runner T6 块。
 
+- [2027-01-02 主题设计与内置样式迭代实录（T1–T3）](design/2027-01-02-bubble-theme-iteration.md)
+  — T1 旧 5 套低对比治理（`lowCount` 15 → 0、`dim`/`draftBadge` 色值与对比度、`buttonText` 成对）、
+  T2 compact/relaxed 面板几何分化（7 维 `dense < compact < standard < relaxed < wide` 严格链）、
+  T3 `roleFonts` 覆盖 10 套 title+hint 的改进前后实测对比表；G1~G8 准则复检全通过、
+  10 主题 / 6 样式审计全通过与五件套门禁实测输出。
+
 - [2027-01-02 能力覆盖矩阵：主题/样式/配置项 × CLI/HTTP API/MCP（T4 模板三通道补齐）](design/2027-01-02-capability-coverage-matrix.md)
   — 主题 7 类 + 样式 7 类 + 可写配置项 32 项 + 只读配置项 26 项的三通道覆盖矩阵（每行标注
   CLI/HTTP/MCP 可达性与授权门/退出码/响应语义）；审计并补齐 `readAll()` 三处读回缺口
