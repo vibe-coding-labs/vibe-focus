@@ -119,6 +119,27 @@ extension ClaudeHookServer {
             return await handleGridCreate(json: json)
         case "\(AgentApiEndpoint.apiPrefix)/snapshots/restore":
             return await handleSnapshotRestore(json: json)
+        // MARK: 气泡主题/样式自建·校验·导出·列表（T3，与 CLI/MCP 三通道共用 AgentBubbleApi）
+        case "\(AgentApiEndpoint.apiPrefix)/bubble/themes" where method == "GET":
+            return (200, AgentApiResponseBuilder.body(
+                ok: true, code: "ok", message: "",
+                data: AgentBubbleApi.listThemes(home: Self.bubbleHome())))
+        case "\(AgentApiEndpoint.apiPrefix)/bubble/styles" where method == "GET":
+            return (200, AgentApiResponseBuilder.body(
+                ok: true, code: "ok", message: "",
+                data: AgentBubbleApi.listStyles(home: Self.bubbleHome())))
+        case "\(AgentApiEndpoint.apiPrefix)/bubble/theme/validate" where method == "POST":
+            return Self.handleBubbleValidate(kind: .theme, json: json)
+        case "\(AgentApiEndpoint.apiPrefix)/bubble/style/validate" where method == "POST":
+            return Self.handleBubbleValidate(kind: .style, json: json)
+        case "\(AgentApiEndpoint.apiPrefix)/bubble/theme/export" where method == "POST":
+            return Self.handleBubbleExport(kind: .theme, json: json)
+        case "\(AgentApiEndpoint.apiPrefix)/bubble/style/export" where method == "POST":
+            return Self.handleBubbleExport(kind: .style, json: json)
+        case "\(AgentApiEndpoint.apiPrefix)/bubble/theme/create" where method == "POST":
+            return Self.handleBubbleCreate(kind: .theme, json: json)
+        case "\(AgentApiEndpoint.apiPrefix)/bubble/style/create" where method == "POST":
+            return Self.handleBubbleCreate(kind: .style, json: json)
         default:
             return (404, AgentApiResponseBuilder.body(ok: false, code: "not_found", message: "Unknown API endpoint"))
         }
@@ -408,5 +429,99 @@ extension ClaudeHookServer {
             return (200, AgentApiResponseBuilder.body(ok: true, code: "restored", message: result.message))
         }
         return (409, AgentApiResponseBuilder.body(ok: false, code: "restore_failed", message: result.message))
+    }
+
+    // MARK: - 气泡主题/样式 HTTP 壳（T3）
+
+    /// 气泡用户文件根目录：测试接缝 homeOverride 优先（主题/样式任一设置即生效）。
+    static func bubbleHome() -> String {
+        InputBubbleThemeFiles.homeOverride ?? InputBubbleStyleFiles.homeOverride ?? NSHomeDirectory()
+    }
+
+    /// 写类端点共用授权门（与 handleSettingsWrite 同文案同 code）。
+    static func bubbleWriteDisabledResponse() -> (Int, Data) {
+        (403, AgentApiResponseBuilder.body(
+            ok: false, code: "settings_write_disabled",
+            message: "「允许 Agent 修改设置」开关未开启（设置页 Agent 接入）"))
+    }
+
+    /// 能力层 payload 的业务成败 → HTTP 状态码（errors 非空或 ok=false 回 400 validation_failed）。
+    static func bubblePayloadResponse(status: Int, payload: [String: Any]) -> (Int, Data) {
+        let errors = payload["errors"] as? [String] ?? []
+        let okFlag = payload["ok"] as? Bool ?? true
+        if status >= 400 || !okFlag || !errors.isEmpty {
+            return (status >= 400 ? status : 400, AgentApiResponseBuilder.body(
+                ok: false, code: "validation_failed",
+                message: errors.first ?? "气泡文档校验未通过", data: payload))
+        }
+        return (200, AgentApiResponseBuilder.body(
+            ok: true, code: "ok", message: "", data: payload))
+    }
+
+    /// POST /api/v1/bubble/theme|style/validate
+    static func handleBubbleValidate(
+        kind: InputBubbleSpecAuthoring.Kind,
+        json: [String: Any]
+    ) -> (Int, Data) {
+        guard AgentAccessPreferences.allowSettingsWrite else { return bubbleWriteDisabledResponse() }
+        let home = bubbleHome()
+        let decoded = AgentBubbleRequestDecoder.validateRecordData(json)
+        guard decoded.ok else {
+            return (400, AgentApiResponseBuilder.body(
+                ok: false, code: "bad_request",
+                message: "record/document 必须是 JSON 对象或数组"))
+        }
+        let payload: [String: Any]
+        if decoded.present, let data = decoded.data {
+            payload = AgentBubbleApi.validate(kind: kind, source: "api", data: data, home: home)
+        } else {
+            payload = AgentBubbleApi.validateUserFile(kind: kind, source: "api", home: home)
+        }
+        return bubblePayloadResponse(status: 200, payload: payload)
+    }
+
+    /// POST /api/v1/bubble/theme|style/export
+    static func handleBubbleExport(
+        kind: InputBubbleSpecAuthoring.Kind,
+        json: [String: Any]
+    ) -> (Int, Data) {
+        guard AgentAccessPreferences.allowSettingsWrite else { return bubbleWriteDisabledResponse() }
+        let home = bubbleHome()
+        let idDecoded = AgentBubbleRequestDecoder.string(json, "id")
+        let reportDecoded = AgentBubbleRequestDecoder.bool(json, "report", defaultValue: false)
+        let recordDecoded = AgentBubbleRequestDecoder.exportRecordData(json)
+        guard idDecoded.ok, reportDecoded.ok, recordDecoded.ok else {
+            return (400, AgentApiResponseBuilder.body(
+                ok: false, code: "bad_request",
+                message: "参数形态非法：id 需为非空字符串、report 需为布尔、record 需为对象或数组"))
+        }
+        let payload = AgentBubbleApi.export(
+            kind: kind, id: idDecoded.value, recordData: recordDecoded.data,
+            report: reportDecoded.value, home: home)
+        return bubblePayloadResponse(status: 200, payload: payload)
+    }
+
+    /// POST /api/v1/bubble/theme|style/create
+    static func handleBubbleCreate(
+        kind: InputBubbleSpecAuthoring.Kind,
+        json: [String: Any]
+    ) -> (Int, Data) {
+        guard AgentAccessPreferences.allowSettingsWrite else { return bubbleWriteDisabledResponse() }
+        let home = bubbleHome()
+        let idDecoded = AgentBubbleRequestDecoder.string(json, "id")
+        let nameDecoded = AgentBubbleRequestDecoder.string(json, "name")
+        let fromDecoded = AgentBubbleRequestDecoder.string(json, "from")
+        let setsDecoded = AgentBubbleRequestDecoder.sets(json)
+        let recordDecoded = AgentBubbleRequestDecoder.createRecordData(json)
+        guard idDecoded.ok, nameDecoded.ok, fromDecoded.ok, setsDecoded.ok, recordDecoded.ok else {
+            return (400, AgentApiResponseBuilder.body(
+                ok: false, code: "bad_request",
+                message: "参数形态非法：id/name/from 需为字符串、sets 需为字符串数组、record 需为对象或数组"))
+        }
+        let result = AgentBubbleApi.create(
+            kind: kind, id: idDecoded.value, name: nameDecoded.value,
+            from: fromDecoded.value, sets: setsDecoded.value,
+            recordData: recordDecoded.data, home: home)
+        return bubblePayloadResponse(status: result.statusCode, payload: result.payload)
     }
 }

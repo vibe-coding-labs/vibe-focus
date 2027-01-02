@@ -107,6 +107,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t13BubbleFrameworkTests()
     t14BubbleAuthoringTests()
     t2ThemeContrastTests()
+    t3BubbleApiTests()
     return LinuxCheck.summary()
 }
 
@@ -9192,5 +9193,359 @@ func t2ThemeContrastTests() {
         check("t2c: auditAll 按 id 升序且长度 == 内置 10 套",
               sorted.count == 10 && (sorted.compactMap { $0["id"] as? String }
                   == sorted.compactMap { $0["id"] as? String }.sorted()))
+    }
+}
+
+// MARK: - T3（2027-01-02）：气泡能力 HTTP API / MCP 工具的纯逻辑层 AgentBubbleApi
+
+func t3BubbleApiTests() {
+    let check = LinuxCheck.check
+    typealias Api = AgentBubbleApi
+    typealias Decoder = AgentBubbleRequestDecoder
+    typealias Authoring = InputBubbleSpecAuthoring
+
+    // A. 请求体解码（非 MainActor，纯函数）
+    do {
+        let empty = Decoder.validateRecordData([:])
+        check("t3api: validate 空 body → 不 present（走用户文件校验）",
+              !empty.present && empty.data == nil && empty.ok)
+        let explicit = Decoder.validateRecordData(["record": ["id": "x", "parent": "cream"]])
+        check("t3api: validate 显式 record / document 键优先",
+              explicit.present && explicit.ok
+              && (explicit.data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["id"] as? String) == "x"
+              && Decoder.validateRecordData(["document": ["id": "d"]]).present)
+        let rawBody = Decoder.validateRecordData(["id": "raw", "parent": "cream"])
+        check("t3api: validate 无显式键 → 整个 body 为文档",
+              rawBody.present && rawBody.ok
+              && (rawBody.data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["id"] as? String) == "raw")
+        check("t3api: validate 显式 record 非容器（字符串）→ ok=false",
+              Decoder.validateRecordData(["record": "str"]).ok == false)
+        check("t3api: validate record=NSNull → 不 present 且 ok",
+              Decoder.validateRecordData(["record": NSNull()]) == (present: false, data: nil, ok: true))
+        let arrRecord = Decoder.validateRecordData(["record": [["id": "a"]]])
+        check("t3api: validate record 单元素数组可编码", arrRecord.present && arrRecord.ok && arrRecord.data != nil)
+
+        let expCtrl = Decoder.exportRecordData(["id": "m", "report": true])
+        check("t3api: export 仅控制键 → 不 present", !expCtrl.present && expCtrl.ok)
+        let expRest = Decoder.exportRecordData(["id": "m", "accent": "#1E7FC2", "report": false])
+        let expRestObj = expRest.data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        check("t3api: export 剩余键为条目（剔除 id/report）",
+              expRest.present && expRest.ok
+              && expRestObj?["accent"] as? String == "#1E7FC2"
+              && expRestObj?["id"] == nil && expRestObj?["report"] == nil)
+        check("t3api: export 显式 record 优先",
+              Decoder.exportRecordData(["record": ["id": "r"], "accent": "x"]).present)
+
+        check("t3api: create 仅控制键 → 不 present",
+              Decoder.createRecordData(["id": "a", "name": "n", "from": "cream", "sets": ["x=1"]]) == (present: false, data: nil, ok: true))
+        let crRecord = Decoder.createRecordData(["record": ["id": "a", "parent": "paper"]])
+        let crObj = crRecord.data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        check("t3api: create 显式 record", crRecord.present && crRecord.ok && crObj?["id"] as? String == "a")
+        let crRest = Decoder.createRecordData(["id": "a", "parent": "paper", "barHeight": 24])
+        let crRestObj = crRest.data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        check("t3api: create 剩余键为底稿（剔除控制键）",
+              crRest.present && crRestObj?["parent"] as? String == "paper"
+              && crRestObj?["id"] == nil && crRestObj?["barHeight"] as? Int == 24)
+
+        check("t3api: string 非字符串 → ok=false；空/空白 → nil",
+              Decoder.string(["id": 1], "id") == (value: nil, ok: false)
+              && Decoder.string(["id": "  "], "id") == (value: nil, ok: true)
+              && Decoder.string(["id": " x "], "id") == (value: "x", ok: true)
+              && Decoder.string([:], "id") == (value: nil, ok: true))
+        check("t3api: bool 非 Bool → ok=false；缺省 → defaultValue",
+              Decoder.bool(["report": "yes"], "report").ok == false
+              && Decoder.bool([:], "report", defaultValue: true) == (value: true, ok: true)
+              && Decoder.bool(["report": true], "report") == (value: true, ok: true)
+              && Decoder.bool(["report": 1], "report").ok == false)
+        check("t3api: sets 非数组/含非字符串 → ok=false；数组 → 原样",
+              Decoder.sets(["sets": 1]).ok == false
+              && Decoder.sets(["sets": ["a=1", 2]]).ok == false
+              && Decoder.sets(["sets": ["a=1", "b=2"]]) == (value: ["a=1", "b=2"], ok: true)
+              && Decoder.sets([:]) == (value: [], ok: true))
+    }
+
+    MainActor.assumeIsolated {
+        // B. 列表（用户文件直读；内置 10 / 6 + fields 47 / 100 + spec）
+        let listHome = tmpDir("t3api-list")
+        defer {
+            try? FileManager.default.removeItem(atPath: listHome)
+            InputBubbleThemeFiles.homeOverride = nil
+            InputBubbleStyleFiles.homeOverride = nil
+        }
+        let baseThemes = Api.listThemes(home: listHome)
+        let themeRows = baseThemes["themes"] as? [[String: Any]] ?? []
+        let themeFields = baseThemes["fields"] as? [String] ?? []
+        let themeSpec = baseThemes["spec"] as? [String: Any] ?? [:]
+        check("t3api: listThemes 内置 10 套 / fields 47 / spec 47",
+              (baseThemes["count"] as? Int) == 10 && themeRows.count == 10
+              && themeFields.count == 47 && themeSpec.count == 47)
+        let builtinRow = themeRows.first { ($0["id"] as? String) == "cream" }
+        check("t3api: listThemes 内置行含 builtin=true 与 quality",
+              (builtinRow?["builtin"] as? Bool) == true && builtinRow?["quality"] != nil)
+
+        let userDir = (listHome as NSString).appendingPathComponent(".vibefocus")
+        try? FileManager.default.createDirectory(atPath: userDir, withIntermediateDirectories: true)
+        let userThemes = Data(##"{"themes":[{"id":"api-u","parent":"cream","accent":"#1E7FC2"}]}"##.utf8)
+        let themesPath = InputBubbleThemeFiles.themesPath(home: listHome)
+        try? userThemes.write(to: URL(fileURLWithPath: themesPath))
+        let withUser = Api.listThemes(home: listHome)
+        let rows2 = withUser["themes"] as? [[String: Any]] ?? []
+        let userRow = rows2.first { ($0["id"] as? String) == "api-u" }
+        check("t3api: listThemes 含用户条目（count 11，builtin=false，parent=cream）",
+              (withUser["count"] as? Int) == 11
+              && (userRow?["builtin"] as? Bool) == false
+              && (userRow?["parent"] as? String) == "cream"
+              && userRow?["quality"] != nil)
+
+        let baseStyles = Api.listStyles(home: listHome)
+        check("t3api: listStyles 内置 6 套 / fields 100 / spec 100",
+              (baseStyles["count"] as? Int) == 6
+              && (baseStyles["styles"] as? [[String: Any]])?.count == 6
+              && (baseStyles["fields"] as? [String])?.count == 100
+              && (baseStyles["spec"] as? [String: Any])?.count == 100)
+        let stylesPath = InputBubbleStyleFiles.stylesPath(home: listHome)
+        try? Data(#"{"styles":[{"id":"api-s","parent":"compact","barHeight":24}]}"#.utf8)
+            .write(to: URL(fileURLWithPath: stylesPath))
+        let withUserStyle = Api.listStyles(home: listHome)
+        let styleRows2 = withUserStyle["styles"] as? [[String: Any]] ?? []
+        check("t3api: listStyles 含用户条目（count 7）",
+              (withUserStyle["count"] as? Int) == 7
+              && styleRows2.contains { ($0["id"] as? String) == "api-s" && ($0["builtin"] as? Bool) == false })
+
+        // C. 校验（record）
+        let goodTheme = Data(##"{"id":"api-x","parent":"cream","accent":"#1E7FC2"}"##.utf8)
+        let vGood = Api.validate(kind: .theme, source: "api", data: goodTheme, home: listHome)
+        check("t3api: validate 合法主题 → ok / exitCode 0 / source api / entries 含 api-x",
+              (vGood["ok"] as? Bool) == true && (vGood["exitCode"] as? Int) == 0
+              && (vGood["source"] as? String) == "api"
+              && (vGood["entries"] as? [String])?.contains("api-x") == true
+              && (vGood["errors"] as? [String])?.isEmpty == true
+              && vGood["contrast"] != nil)
+        let badJSON = Api.validate(kind: .theme, source: "cli", data: Data("not-json".utf8), home: listHome)
+        check("t3api: validate 非法 JSON → ok=false / exitCode 6 / errors 非空",
+              (badJSON["ok"] as? Bool) == false
+              && (badJSON["exitCode"] as? Int) == 6
+              && !((badJSON["errors"] as? [String]) ?? []).isEmpty)
+        let badColor = Api.validate(kind: .theme, source: "api",
+                                    data: Data(#"{"id":"api-bad","parent":"cream","accent":"zzz"}"#.utf8),
+                                    home: listHome)
+        check("t3api: validate 非法色值 → errors 含「色值非法」/ ok=false",
+              (badColor["ok"] as? Bool) == false
+              && ((badColor["errors"] as? [String]) ?? []).contains { $0.contains("色值非法") })
+        // 低对比告警为宽容 warning（不阻断 ok）
+        let lowContrast = Api.validate(kind: .theme, source: "api",
+                                       data: Data(##"{"id":"api-low","parent":"cream","text":{"light":"#FFFFFF","dark":"#F0F0F0"}}"##.utf8),
+                                       home: listHome)
+        let lowCW = lowContrast["contrastWarnings"] as? [String] ?? []
+        check("t3api: validate 低对比只进 warnings/contrastWarnings（ok 仍 true）",
+              (lowContrast["ok"] as? Bool) == true
+              && lowCW.contains { $0.contains("对比度偏低") }
+              && (lowContrast["warnings"] as? [String])?.contains { $0.contains("对比度偏低") } == true)
+
+        let styleGood = Api.validate(kind: .style, source: "api",
+                                     data: Data(#"{"id":"api-st","parent":"compact","barHeight":24}"#.utf8),
+                                     home: listHome)
+        check("t3api: validate 合法样式 → ok / entries 含 api-st / 不含 contrast",
+              (styleGood["ok"] as? Bool) == true
+              && (styleGood["entries"] as? [String])?.contains("api-st") == true
+              && styleGood["contrast"] == nil
+              && (styleGood["fields"] == nil))
+        let styleBad = Api.validate(kind: .style, source: "api",
+                                    data: Data(#"{"id":"api-st2","parent":"ghost"}"#.utf8), home: listHome)
+        check("t3api: validate 样式 parent 不存在 → errors 非空 / exitCode 6",
+              (styleBad["ok"] as? Bool) == false && (styleBad["exitCode"] as? Int) == 6
+              && !((styleBad["errors"] as? [String]) ?? []).isEmpty)
+
+        // D. validateUserFile（文件缺失 → 空集 ok；存在 → 读文件校验）
+        let noneHome = tmpDir("t3api-none")
+        defer {
+            try? FileManager.default.removeItem(atPath: noneHome)
+            try? FileManager.default.removeItem(atPath: listHome + "-only")
+            _ = InputBubbleThemeCatalog.reloadUserThemes(home: listHome)
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: listHome)
+            _ = InputBubbleThemeCatalog.reloadUserThemes(home: noneHome)
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: noneHome)
+        }
+        let missing = Api.validateUserFile(kind: .theme, source: "api", home: noneHome)
+        check("t3api: validateUserFile 文件缺失 → ok / count 0 / exitCode 0",
+              (missing["ok"] as? Bool) == true && (missing["count"] as? Int) == 0
+              && (missing["exitCode"] as? Int) == 0
+              && (missing["path"] as? String)?.hasSuffix("bubble-themes.json") == true)
+        let existing = Api.validateUserFile(kind: .theme, source: "api", home: listHome)
+        check("t3api: validateUserFile 文件存在 → 校验并带 path（api-u 合法）",
+              (existing["ok"] as? Bool) == true
+              && (existing["entries"] as? [String])?.contains("api-u") == true
+              && existing["path"] != nil)
+        let missingStyle = Api.validateUserFile(kind: .style, source: "api", home: noneHome)
+        check("t3api: validateUserFile 样式文件缺失 → ok / count 0",
+              (missingStyle["ok"] as? Bool) == true && (missingStyle["count"] as? Int) == 0)
+
+        // E. export（id 当前值 / record 试算不落盘 / report 段）
+        let expHome = tmpDir("t3api-export")
+        defer {
+            try? FileManager.default.removeItem(atPath: expHome)
+            _ = InputBubbleThemeCatalog.reloadUserThemes(home: expHome)
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: expHome)
+        }
+        let expMorandi = Api.export(kind: .theme, id: "morandi", recordData: nil, report: true, home: expHome)
+        let contrastMorandi = expMorandi["contrast"] as? [String: Any]
+        check("t3api: export theme id=morandi report=true → contrast.lowCount 0 / report=true / resolved.id",
+              (expMorandi["ok"] as? Bool) == true
+              && (contrastMorandi?["lowCount"] as? Int) == 0
+              && (expMorandi["report"] as? Bool) == true
+              && (expMorandi["resolved"] as? [String: Any])?["id"] as? String == "morandi"
+              && (expMorandi["fields"] as? [String])?.count == 47)
+        let expStyleReport = Api.export(kind: .style, id: "compact", recordData: nil, report: true, home: expHome)
+        check("t3api: export style report=true → notice 说明仅支持 theme / resolved.id=compact / fields 100",
+              (expStyleReport["ok"] as? Bool) == true
+              && ((expStyleReport["notice"] as? String) ?? "").contains("仅支持 theme")
+              && (expStyleReport["resolved"] as? [String: Any])?["id"] as? String == "compact"
+              && (expStyleReport["fields"] as? [String])?.count == 100)
+        let expMissing = Api.export(kind: .theme, id: "no-such-id", recordData: nil, report: false, home: expHome)
+        check("t3api: export id 不存在 → warnings 含「不存在」并回落默认",
+              (expMissing["ok"] as? Bool) == true
+              && ((expMissing["warnings"] as? [String]) ?? []).contains { $0.contains("不存在") })
+        let recordTheme = Data(##"{"id":"api-file","parent":"cream","accent":"#1E7FC2"}"##.utf8)
+        let expRecord = Api.export(kind: .theme, id: nil, recordData: recordTheme, report: false, home: expHome)
+        let userFile = InputBubbleThemeFiles.themesPath(home: expHome)
+        check("t3api: export record 试算 → resolved.id=api-file 且不落盘",
+              (expRecord["ok"] as? Bool) == true
+              && (expRecord["resolved"] as? [String: Any])?["id"] as? String == "api-file"
+              && !FileManager.default.fileExists(atPath: userFile))
+        let expRecordStyle = Api.export(kind: .style, id: nil,
+                                        recordData: Data(#"{"id":"api-bf","parent":"compact","barHeight":26}"#.utf8),
+                                        report: false, home: expHome)
+        check("t3api: export style record 试算 → resolved.id=api-bf / effective 存在 / 不落盘",
+              (expRecordStyle["ok"] as? Bool) == true
+              && (expRecordStyle["resolved"] as? [String: Any])?["id"] as? String == "api-bf"
+              && expRecordStyle["effective"] != nil
+              && !FileManager.default.fileExists(atPath: InputBubbleStyleFiles.stylesPath(home: expHome)))
+        let expBadRecord = Api.export(kind: .theme, id: nil, recordData: Data("junk".utf8), report: false, home: expHome)
+        check("t3api: export 非法 record JSON → ok=false / errors 非空",
+              (expBadRecord["ok"] as? Bool) == false
+              && !((expBadRecord["errors"] as? [String]) ?? []).isEmpty)
+
+        // F. create（构建 → 合并 → 解析校验 → 原子写 0600 → 重载缓存）
+        let crHome = tmpDir("t3api-create")
+        defer {
+            try? FileManager.default.removeItem(atPath: crHome)
+            _ = InputBubbleThemeCatalog.reloadUserThemes(home: crHome)
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: crHome)
+        }
+        let created = Api.create(kind: .theme, id: "api-ink", name: nil, from: "cream",
+                                 sets: ["accent=#1E7FC2", "background.light=#FFFFFF", "background.dark=#101418"],
+                                 recordData: nil, home: crHome)
+        let createdPayload = created.payload
+        let inkPath = InputBubbleThemeFiles.themesPath(home: crHome)
+        let inkAttrs = try? FileManager.default.attributesOfItem(atPath: inkPath)
+        let perms = (inkAttrs?[.posixPermissions] as? NSNumber)?.intValue ?? 0
+        check("t3api: create theme → 200 / ok / action=created / 文件存在 0600 / resolved.id=api-ink",
+              created.statusCode == 200 && (createdPayload["ok"] as? Bool) == true
+              && (createdPayload["action"] as? String) == "created"
+              && (createdPayload["id"] as? String) == "api-ink"
+              && FileManager.default.fileExists(atPath: inkPath)
+              && perms == 0o600
+              && (createdPayload["resolved"] as? [String: Any])?["id"] as? String == "api-ink")
+        let updated = Api.create(kind: .theme, id: "api-ink", name: "墨蓝", from: "cream",
+                                 sets: ["accent=#0B5CAD"], recordData: nil, home: crHome)
+        check("t3api: create 二次同 id → action=updated / name 更新",
+              updated.statusCode == 200
+              && (updated.payload["action"] as? String) == "updated"
+              && (updated.payload["resolved"] as? [String: Any])?["name"] as? String == "墨蓝")
+        let conflict = Api.create(kind: .theme, id: "cream", name: nil, from: "paper",
+                                  sets: [], recordData: nil, home: crHome)
+        check("t3api: create 内置 id 冲突 → 400 / errors 含「冲突」",
+              conflict.statusCode == 400 && (conflict.payload["ok"] as? Bool) == false
+              && ((conflict.payload["errors"] as? [String]) ?? []).contains { $0.contains("冲突") })
+        let noID = Api.create(kind: .theme, id: nil, name: nil, from: "cream",
+                              sets: [], recordData: nil, home: crHome)
+        check("t3api: create 缺少 id → 400 / errors 含「缺少 id」",
+              noID.statusCode == 400
+              && ((noID.payload["errors"] as? [String]) ?? []).contains { $0.contains("缺少 id") })
+        let recCreate = Api.create(kind: .theme, id: nil, name: nil, from: nil, sets: ["accent=#336699"],
+                                   recordData: Data(#"{"id":"api-rec","parent":"paper"}"#.utf8), home: crHome)
+        check("t3api: create 用 record 内 id + --set 叠加 → 200 / action=created",
+              recCreate.statusCode == 200
+              && (recCreate.payload["action"] as? String) == "created"
+              && (recCreate.payload["id"] as? String) == "api-rec")
+        let badSet = Api.create(kind: .theme, id: "api-badset", name: nil, from: "cream",
+                                sets: ["no-equals"], recordData: nil, home: crHome)
+        check("t3api: create 非法 --set → 400 / errors 含「缺少等号」",
+              badSet.statusCode == 400
+              && ((badSet.payload["errors"] as? [String]) ?? []).contains { $0.contains("缺少等号") })
+        let styleCreated = Api.create(kind: .style, id: "api-style", name: nil, from: "compact",
+                                      sets: ["barHeight=24"], recordData: nil, home: crHome)
+        check("t3api: create style → 200 / action=created / resolved.id=api-style",
+              styleCreated.statusCode == 200
+              && (styleCreated.payload["action"] as? String) == "created"
+              && (styleCreated.payload["resolved"] as? [String: Any])?["id"] as? String == "api-style"
+              && FileManager.default.fileExists(atPath: InputBubbleStyleFiles.stylesPath(home: crHome)))
+        let badRecordCreate = Api.create(kind: .theme, id: "x", name: nil, from: "cream", sets: [],
+                                         recordData: Data("junk".utf8), home: crHome)
+        check("t3api: create 非法 record JSON → 400",
+              badRecordCreate.statusCode == 400 && (badRecordCreate.payload["ok"] as? Bool) == false)
+    }
+
+    // G. MCP 工具表：23 工具、8 个 vibefocus_bubble_*、path 1:1、白名单透传
+    do {
+        let tools = MCPProtocol.tools
+        check("t3api: MCPProtocol.tools 共 23 个工具", tools.count == 23)
+        let bubbleTools = tools.filter { $0.name.hasPrefix("vibefocus_bubble_") }
+        check("t3api: MCP 含 8 个 vibefocus_bubble_* 工具", bubbleTools.count == 8)
+        let expected: [(String, String, String)] = [
+            ("vibefocus_bubble_themes_list", "GET", "/api/v1/bubble/themes"),
+            ("vibefocus_bubble_styles_list", "GET", "/api/v1/bubble/styles"),
+            ("vibefocus_bubble_theme_validate", "POST", "/api/v1/bubble/theme/validate"),
+            ("vibefocus_bubble_style_validate", "POST", "/api/v1/bubble/style/validate"),
+            ("vibefocus_bubble_theme_export", "POST", "/api/v1/bubble/theme/export"),
+            ("vibefocus_bubble_style_export", "POST", "/api/v1/bubble/style/export"),
+            ("vibefocus_bubble_theme_create", "POST", "/api/v1/bubble/theme/create"),
+            ("vibefocus_bubble_style_create", "POST", "/api/v1/bubble/style/create")
+        ]
+        var mappingOK = true
+        for (name, method, path) in expected {
+            guard let tool = bubbleTools.first(where: { $0.name == name }),
+                  tool.method == method, tool.path == path, tool.required.isEmpty else {
+                mappingOK = false; continue
+            }
+        }
+        check("t3api: 8 个 bubble 工具 name/method/path 1:1 映射", mappingOK)
+        let combos = tools.map { "\($0.method) \($0.path)" }
+        check("t3api: MCP 工具 method+path 无重复", Set(combos).count == combos.count)
+
+        var capturedMethod = ""
+        var capturedPath = ""
+        var capturedBody: Data?
+        let spy: (String, String, Data?) -> (Int, Data) = { method, path, body in
+            capturedMethod = method; capturedPath = path; capturedBody = body
+            return (200, Data(#"{"ok":true,"code":"ok","message":""}"#.utf8))
+        }
+        let validateCall = MCPProtocol.handleToolCall(
+            params: ["name": "vibefocus_bubble_theme_validate",
+                     "arguments": ["record": ["id": "m", "parent": "cream"], "extra": 1]],
+            performAPI: spy)
+        let validateBody = capturedBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        check("t3api: MCP theme_validate 指向 /bubble/theme/validate，只透传 record（滤掉 extra）",
+              !validateCall.isError && capturedMethod == "POST"
+              && capturedPath == "/api/v1/bubble/theme/validate"
+              && validateBody?["record"] != nil && validateBody?["extra"] == nil)
+        let createCall = MCPProtocol.handleToolCall(
+            params: ["name": "vibefocus_bubble_theme_create",
+                     "arguments": ["id": "api-e2e", "from": "cream", "sets": ["accent=#1E7FC2"], "junk": 1]],
+            performAPI: spy)
+        let createBody = capturedBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        check("t3api: MCP theme_create 指向 /bubble/theme/create，白名单透传（id/from/sets，无 junk）",
+              !createCall.isError && capturedPath == "/api/v1/bubble/theme/create"
+              && createBody?["id"] as? String == "api-e2e" && createBody?["from"] as? String == "cream"
+              && createBody?["junk"] == nil)
+        let listCall = MCPProtocol.handleToolCall(
+            params: ["name": "vibefocus_bubble_themes_list", "arguments": ["ignored": 1]], performAPI: spy)
+        check("t3api: MCP themes_list → GET /bubble/themes 无 body、非 error",
+              !listCall.isError && capturedMethod == "GET"
+              && capturedPath == "/api/v1/bubble/themes" && capturedBody == nil)
+        let denied = MCPProtocol.handleToolCall(
+            params: ["name": "vibefocus_bubble_style_create", "arguments": ["id": "s"]],
+            performAPI: { _, _, _ in (403, Data(#"{"ok":false,"code":"settings_write_disabled","message":"denied"}"#.utf8)) })
+        check("t3api: MCP 工具遇 403 → isError=true", denied.isError == true)
     }
 }

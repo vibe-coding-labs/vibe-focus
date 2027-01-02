@@ -35,17 +35,34 @@ extension RunnerHarness {
 
         // ===== B. 端点路由表与分级语义 =====
         do {
-            check("routes: 共 15 端点", AgentApiEndpoint.all.count == 15)
+            check("routes: 共 23 端点", AgentApiEndpoint.all.count == 23)
             let combos = AgentApiEndpoint.all.map { "\($0.method) \($0.path)" }
             check("routes: 无重复 method+path", Set(combos).count == combos.count)
             check("routes: 全部走 /api/v1 前缀", AgentApiEndpoint.all.allSatisfy { $0.path.hasPrefix("/api/v1/") })
             let gets = AgentApiEndpoint.all.filter { $0.method == "GET" }
-            check("routes: GET 全为 L0 读", gets.count == 5 && gets.allSatisfy { $0.tier == .read })
+            check("routes: GET 全为 L0 读", gets.count == 7 && gets.allSatisfy { $0.tier == .read })
             let l2paths = AgentApiEndpoint.all.filter { $0.tier == .createWindows }.map(\.path)
             check("routes: L2 恰为 grid/create 与 snapshots/restore", Set(l2paths) == ["/api/v1/grid/create", "/api/v1/snapshots/restore"])
             check("routes: 其余 POST 全为 L1", AgentApiEndpoint.all.filter { $0.method == "POST" && $0.tier == .windowOps }.count == 7)
             check("routes: POST settings 独立授权（tier=read 走总开关门，写授权在 handler）",
                   AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")?.tier == .read)
+            // T3 气泡能力端点：GET 两列表为 L0 读；6 个 POST 参数校验类 tier=read（写授权在 handler）
+            let bubbleGETs = ["/api/v1/bubble/themes", "/api/v1/bubble/styles"]
+            let bubbleGETOK = bubbleGETs.allSatisfy {
+                AgentApiEndpoint.match(method: "GET", path: $0)?.tier == .read
+            }
+            check("routes: bubble GET themes/styles 均入表且为 L0 读", bubbleGETOK)
+            let bubblePOSTs = ["/api/v1/bubble/theme/validate", "/api/v1/bubble/style/validate",
+                               "/api/v1/bubble/theme/export", "/api/v1/bubble/style/export",
+                               "/api/v1/bubble/theme/create", "/api/v1/bubble/style/create"]
+            let bubblePOSTOK = bubblePOSTs.allSatisfy { path in
+                guard let ep = AgentApiEndpoint.match(method: "POST", path: path) else { return false }
+                return ep.tier == .read
+            }
+            check("routes: 6 个 bubble POST 入表且 tier=read（allowSettingsWrite 由 handler 门控）", bubblePOSTOK)
+            check("routes: bubble 端点方法不匹配不命中",
+                  AgentApiEndpoint.match(method: "GET", path: "/api/v1/bubble/theme/validate") == nil
+                  && AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/themes") == nil)
             // Bug#1 回归锁：/settings 有 GET+POST 两条，suffix-first 曾恒匹配 GET
             // 致 CLI 改设置静默无效果（返回目录、退出码 0）
             check("routes: CLI settings set→POST（回归锁）",
@@ -187,7 +204,28 @@ extension RunnerHarness {
             check("mcp: initialized 通知不回包", MCPProtocol.handleMessage(Data("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}".utf8), performAPI: fakeAPI) == nil)
             let listResp = jsonDict(MCPProtocol.handleMessage(Data("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}".utf8), performAPI: fakeAPI))
             let tools = (listResp["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []
-            check("mcp: tools/list 15 个工具", tools.count == 15)
+            check("mcp: tools/list 23 个工具", tools.count == 23)
+            let bubbleNames: [String] = [
+                "vibefocus_bubble_themes_list", "vibefocus_bubble_styles_list",
+                "vibefocus_bubble_theme_validate", "vibefocus_bubble_style_validate",
+                "vibefocus_bubble_theme_export", "vibefocus_bubble_style_export",
+                "vibefocus_bubble_theme_create", "vibefocus_bubble_style_create",
+            ]
+            let listedNames = Set(tools.compactMap { $0["name"] as? String })
+            check("mcp: 8 个 vibefocus_bubble_* 工具全部注册",
+                  bubbleNames.allSatisfy { listedNames.contains($0) })
+            let listedPaths = Set(MCPProtocol.tools.map { "\($0.method) \($0.path)" })
+            let bubblePaths = Set([
+                "GET /api/v1/bubble/themes", "GET /api/v1/bubble/styles",
+                "POST /api/v1/bubble/theme/validate", "POST /api/v1/bubble/style/validate",
+                "POST /api/v1/bubble/theme/export", "POST /api/v1/bubble/style/export",
+                "POST /api/v1/bubble/theme/create", "POST /api/v1/bubble/style/create",
+            ])
+            check("mcp: 8 个 bubble 工具 path 与 AgentApiEndpoint 1:1 映射",
+                  bubblePaths.isSubset(of: listedPaths))
+            check("mcp: bubble 工具无必填参数（record 等均可省略）",
+                  MCPProtocol.tools.filter { $0.name.hasPrefix("vibefocus_bubble_") }
+                      .allSatisfy { $0.required.isEmpty })
             check("mcp: 工具 schema 含 name/description/inputSchema", tools.allSatisfy { $0["name"] != nil && $0["description"] != nil && $0["inputSchema"] != nil })
             check("mcp: ping 回空 result", jsonDict(MCPProtocol.handleMessage(Data("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}".utf8), performAPI: fakeAPI))["result"] != nil)
             check("mcp: 未知方法→methodNotFound", (jsonDict(MCPProtocol.handleMessage(Data("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"evil\"}".utf8), performAPI: fakeAPI))["error"] as? [String: Any])?["code"] as? Int == -32601)
@@ -224,6 +262,19 @@ extension RunnerHarness {
             let okCall = MCPProtocol.handleToolCall(params: ["name": "vibefocus_window_move_main", "arguments": ["windowId": 9, "extra": "x"]], performAPI: spyAPI)
             check("mcp: 合法调用指向正确端点", capturedPath == "/api/v1/windows/move-main" && !okCall.isError)
             check("mcp: 参数白名单透传（多余键被滤）", (jsonDict(capturedBody!)["windowId"] as? Int) == 9 && jsonDict(capturedBody!)["extra"] == nil)
+            _ = MCPProtocol.handleToolCall(
+                params: ["name": "vibefocus_bubble_theme_validate",
+                         "arguments": ["record": ["id": "m", "parent": "cream"], "extra": 1]],
+                performAPI: spyAPI)
+            let bubbleCapBody = capturedBody.flatMap { jsonDict($0) }
+            check("mcp: bubble theme_validate 白名单仅透传 record（滤掉 extra）",
+                  capturedPath == "/api/v1/bubble/theme/validate"
+                  && bubbleCapBody?["record"] != nil && bubbleCapBody?["extra"] == nil)
+            _ = MCPProtocol.handleToolCall(
+                params: ["name": "vibefocus_bubble_themes_list", "arguments": ["junk": 1]],
+                performAPI: spyAPI)
+            check("mcp: bubble themes_list → GET 无 body", capturedPath == "/api/v1/bubble/themes"
+                  && capturedBody == nil)
             var deniedStatus = 0
             let deniedAPI: (String, String, Data?) -> (Int, Data) = { _, _, _ in
                 deniedStatus += 1

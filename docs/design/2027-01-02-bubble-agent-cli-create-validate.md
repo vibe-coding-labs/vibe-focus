@@ -189,7 +189,7 @@ Linux 侧通过 `InputBubbleSpecReport` 纯逻辑测试 + `linux_cli_api_e2e_tes
    - `validate`：合法（无 errors 退 0）、非法 JSON（errors 非空退 6）、非法色（errors 含 `色值非法`）、越界（warnings 含 `越界` 退 0）、未知 buttonStyle（errors 含 `buttonStyle 未知` 退 6）、parent 缺失（errors 含 `parent` 退 6）、成环（errors 含 `成环` 退 6）；`--file` / `--stdin` / 无参 三源；
    - `export`：`ok:true`、`fields` 47/100、`resolved` 存在；
    - 用法错（缺 `--id`、非法 `--set`、未知 flag、`--file`+`--stdin`）退 2。
-4. `scripts/linux_cli_api_e2e_tests.sh`：mock_app 的 `SETTINGS` 增加 `themeTokens`/`styleTokens`/`resolvedTheme`/`resolvedStyle` 等键；MCP `vibefocus_settings` 回读断言包含 `themeTokens` 47 项与 `resolvedTheme`；B2 `len(d)==15` 不变。
+4. `scripts/linux_cli_api_e2e_tests.sh`：mock_app 的 `SETTINGS` 增加 `themeTokens`/`styleTokens`/`resolvedTheme`/`resolvedStyle` 等键；MCP `vibefocus_settings` 回读断言包含 `themeTokens` 47 项与 `resolvedTheme`；B2 在 T3 后改为 `len(d)==23`（新增 8 个 `vibefocus_bubble_*` 工具），并新增 D1–D14 气泡端点用例。
 5. `scripts/test_linux_cli_harness.py` 追加 marker 断言（新子命令、`template`、`validate`、`buildDocument` 关键字在脚本中存在）。
 6. Runner 新断言（登记在已有域或新 `Tests/Runner/RunnerBubbleAuthoringTests.swift` 并在 `Tests/Runner/main.swift` 登记）：
    - AgentCLI parse 矩阵（8 子命令、非法参数退 2 契约）；

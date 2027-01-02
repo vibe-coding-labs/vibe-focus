@@ -17,6 +17,10 @@
 - [2027-01-02 主题对比度审计与设计质量报告（T2）](design/2027-01-02-bubble-theme-contrast-audit.md)
   — WCAG 2.x 相对亮度/对比度纯逻辑、五件套面分级与低对比 warnings（不阻止）、export/report
   contrast 段、validate contrast 数组、list quality 元数据、模板三套覆写与 10 套内置实测表。
+- [2027-01-02 气泡主题/样式能力暴露为 HTTP API 与 MCP 工具（T3）](design/2027-01-02-bubble-http-api-mcp-tools.md)
+  — AgentApiEndpoint.all 新增 8 个 bubble 端点（2 GET 列表 L0 + 6 POST 写类走 allowSettingsWrite 门控与写限流）、
+  MCPProtocol.tools 1:1 新增 8 个 vibefocus_bubble_* 工具；纯逻辑 AgentBubbleApi（list/validate/export/create）、
+  响应语义 200/400 validation_failed/400 bad_request/403 settings_write_disabled/429 rate_limited 与五件套面测试覆盖。
 
 
 ## bug-patterns/

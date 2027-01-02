@@ -26,12 +26,20 @@ extension RunnerHarness {
         let savedWindowOps = AgentAccessPreferences.allowWindowOps
         let savedCreate = AgentAccessPreferences.allowCreateWindows
         let savedSettingsWrite = AgentAccessPreferences.allowSettingsWrite
+        let savedThemeHome = InputBubbleThemeFiles.homeOverride
+        let savedStyleHome = InputBubbleStyleFiles.homeOverride
         defer {
             AgentAccessPreferences.isEnabled = savedEnabled
             AgentAccessPreferences.allowWindowOps = savedWindowOps
             AgentAccessPreferences.allowCreateWindows = savedCreate
             AgentAccessPreferences.allowSettingsWrite = savedSettingsWrite
             AgentWriteRateLimiter.resetForTesting()
+            InputBubbleThemeFiles.homeOverride = savedThemeHome
+            InputBubbleStyleFiles.homeOverride = savedStyleHome
+            let cleanup = NSTemporaryDirectory() + "apiDispatch-bubble-\(getpid())"
+            _ = InputBubbleThemeCatalog.reloadUserThemes(home: cleanup)
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: cleanup)
+            try? FileManager.default.removeItem(atPath: cleanup)
         }
         AgentWriteRateLimiter.resetForTesting()
 
@@ -193,6 +201,106 @@ extension RunnerHarness {
             let unknownRow = (unknownResults?["results"] as? [[String: Any]])?.first
             check("apiDispatch: settings 目录外键→400 settings_key_unknown（实际 \(unknownKey.status)/\((unknownRow?["error"] as? String) ?? "-")）",
                   unknownKey.status == 400 && unknownRow?["error"] as? String == "settings_key_unknown")
+        }
+
+        // MARK: §7 气泡主题/样式 HTTP API（T3）：GET 列表 L0 只读、6 个 POST 由 allowSettingsWrite 门控
+        do {
+            AgentAccessPreferences.isEnabled = true
+            AgentAccessPreferences.allowWindowOps = false
+            AgentAccessPreferences.allowCreateWindows = false
+            let home = NSTemporaryDirectory() + "apiDispatch-bubble-\(getpid())"
+            try? FileManager.default.removeItem(atPath: home)
+            try? FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+            InputBubbleThemeFiles.homeOverride = home
+            InputBubbleStyleFiles.homeOverride = home
+            _ = InputBubbleThemeCatalog.reloadUserThemes(home: home)
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: home)
+            AgentWriteRateLimiter.resetForTesting()
+
+            let writeEndpoints: [(path: String, body: [String: Any])] = [
+                ("/api/v1/bubble/theme/validate", ["record": ["id": "x", "parent": "cream"]]),
+                ("/api/v1/bubble/style/validate", ["record": ["id": "x", "parent": "compact"]]),
+                ("/api/v1/bubble/theme/export", ["id": "cream"]),
+                ("/api/v1/bubble/style/export", ["id": "compact"]),
+                ("/api/v1/bubble/theme/create", ["id": "api-x"]),
+                ("/api/v1/bubble/style/create", ["id": "api-x"]),
+            ]
+
+            // 7a. 写开关关：6 个 POST 返回 403 settings_write_disabled；GET 列表仍 200
+            AgentAccessPreferences.allowSettingsWrite = false
+            for item in writeEndpoints {
+                let r = call("POST", item.path, body: item.body)
+                check("apiDispatch: bubble 写开关关 POST \(item.path)→403 settings_write_disabled（实际 \(r.status)/\(code(r.json))）",
+                      r.status == 403 && code(r.json) == "settings_write_disabled")
+            }
+            let themesOff = call("GET", "/api/v1/bubble/themes")
+            let themesOffData = themesOff.json["data"] as? [String: Any]
+            check("apiDispatch: bubble 写开关关时 GET themes→200 count 10 / fields 47（实际 \(themesOff.status)/\(themesOffData?["count"] ?? "-")）",
+                  themesOff.status == 200 && (themesOffData?["count"] as? Int) == 10
+                  && (themesOffData?["fields"] as? [String])?.count == 47)
+            let stylesOff = call("GET", "/api/v1/bubble/styles")
+            let stylesOffData = stylesOff.json["data"] as? [String: Any]
+            check("apiDispatch: GET styles→200 count 6 / fields 100",
+                  stylesOff.status == 200 && (stylesOffData?["count"] as? Int) == 6
+                  && (stylesOffData?["fields"] as? [String])?.count == 100)
+            AgentWriteRateLimiter.resetForTesting()
+
+            // 7b. 开写开关：validate / export / create 全链路
+            AgentAccessPreferences.allowSettingsWrite = true
+            let badValidate = call("POST", "/api/v1/bubble/theme/validate",
+                                   body: ["record": ["id": "x", "parent": "cream", "accent": "zzz"]])
+            let badValidateData = badValidate.json["data"] as? [String: Any]
+            check("apiDispatch: theme validate 非法色→400 validation_failed + errors 含色值非法（实际 \(badValidate.status)/\(code(badValidate.json))）",
+                  badValidate.status == 400 && code(badValidate.json) == "validation_failed"
+                  && ((badValidateData?["errors"] as? [String]) ?? []).contains { $0.contains("色值非法") })
+            let goodValidate = call("POST", "/api/v1/bubble/theme/validate",
+                                    body: ["record": ["id": "x", "parent": "cream", "accent": "#1E7FC2"]])
+            let goodValidateData = goodValidate.json["data"] as? [String: Any]
+            check("apiDispatch: theme validate 合法→200 data.ok=true / entries 含 x（实际 \(goodValidate.status)/\(code(goodValidate.json))）",
+                  goodValidate.status == 200 && code(goodValidate.json) == "ok"
+                  && (goodValidateData?["ok"] as? Bool) == true
+                  && (goodValidateData?["entries"] as? [String])?.contains("x") == true)
+            let emptyValidate = call("POST", "/api/v1/bubble/theme/validate", body: [:])
+            let emptyValidateData = emptyValidate.json["data"] as? [String: Any]
+            check("apiDispatch: theme validate 空 body→200 走用户文件校验（ok true / count 0）",
+                  emptyValidate.status == 200 && (emptyValidateData?["ok"] as? Bool) == true
+                  && (emptyValidateData?["count"] as? Int) == 0)
+            let styleValidate = call("POST", "/api/v1/bubble/style/validate",
+                                     body: ["record": ["id": "s", "parent": "compact", "barHeight": 24]])
+            let styleValidateData = styleValidate.json["data"] as? [String: Any]
+            check("apiDispatch: style validate 合法→200 data.ok=true",
+                  styleValidate.status == 200 && (styleValidateData?["ok"] as? Bool) == true)
+            let exportReport = call("POST", "/api/v1/bubble/theme/export",
+                                    body: ["id": "morandi", "report": true])
+            let exportReportData = exportReport.json["data"] as? [String: Any]
+            let exportContrast = exportReportData?["contrast"] as? [String: Any]
+            check("apiDispatch: theme export id=morandi report=true→200 contrast.lowCount 0 / report=true",
+                  exportReport.status == 200
+                  && (exportContrast?["lowCount"] as? Int) == 0
+                  && (exportReportData?["report"] as? Bool) == true)
+            let create1 = call("POST", "/api/v1/bubble/theme/create",
+                               body: ["id": "api-ink", "from": "cream", "sets": ["accent=#1E7FC2"]])
+            let create1Data = create1.json["data"] as? [String: Any]
+            let createPath = InputBubbleThemeFiles.themesPath(home: home)
+            let createPerrms = ((try? FileManager.default.attributesOfItem(atPath: createPath))?[.posixPermissions] as? NSNumber)?.intValue ?? 0
+            check("apiDispatch: theme create api-ink→200 action=created / 文件 0600（实际 \(create1.status)/\(create1Data?["action"] ?? "-")）",
+                  create1.status == 200 && (create1Data?["action"] as? String) == "created"
+                  && FileManager.default.fileExists(atPath: createPath) && createPerrms == 0o600)
+            let create2 = call("POST", "/api/v1/bubble/theme/create",
+                               body: ["id": "api-ink", "from": "cream", "sets": ["accent=#0B5CAD"]])
+            let create2Data = create2.json["data"] as? [String: Any]
+            check("apiDispatch: theme create 二次同 id→200 action=updated",
+                  create2.status == 200 && (create2Data?["action"] as? String) == "updated")
+            let createConflict = call("POST", "/api/v1/bubble/theme/create",
+                                      body: ["id": "cream", "from": "paper"])
+            let createConflictData = createConflict.json["data"] as? [String: Any]
+            check("apiDispatch: theme create 内置 id 冲突→400 validation_failed",
+                  createConflict.status == 400 && code(createConflict.json) == "validation_failed"
+                  && ((createConflictData?["errors"] as? [String]) ?? []).contains { $0.contains("冲突") })
+            let createBadShape = call("POST", "/api/v1/bubble/theme/create", body: ["sets": 1])
+            check("apiDispatch: theme create 参数形态非法（sets:1）→400 bad_request（实际 \(createBadShape.status)/\(code(createBadShape.json))）",
+                  createBadShape.status == 400 && code(createBadShape.json) == "bad_request")
+            AgentWriteRateLimiter.resetForTesting()
         }
     }
 }

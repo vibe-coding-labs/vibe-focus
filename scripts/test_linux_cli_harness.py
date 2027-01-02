@@ -64,7 +64,10 @@ class LinuxCliHarnessTests(unittest.TestCase):
         text = API_E2E.read_text(encoding="utf-8")
         for marker in ["mock_app.py", "127.0.0.1", "X-VibeFocus-Token",
                        "linux_mcp_harness", "jsonrpc", "tools/call", "vibefocus_settings",
-                       "themeTokens", "styleTokens", "themeSchema", "resolvedTheme", "themeBinding"]:
+                       "themeTokens", "styleTokens", "themeSchema", "resolvedTheme", "themeBinding",
+                       "vibefocus_bubble_themes_list", "vibefocus_bubble_theme_validate",
+                       "vibefocus_bubble_theme_create", "/api/v1/bubble/themes",
+                       "settings_write_disabled", "bubble_themes_list"]:
             self.assertIn(marker, text, f"API E2E 脚本缺少: {marker}")
         # 防「默认 0.0.0.0 监听」红线：仅绑 127.0.0.1
         self.assertNotIn("0.0.0.0", text)

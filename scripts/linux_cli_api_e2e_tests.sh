@@ -66,6 +66,70 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "code": "ok", "message": "settings", "data": SETTINGS})
         if self.path == "/api/v1/status":
             return self._send(200, {"ok": True, "code": "ok", "message": "status", "data": {"version": "0.1.5"}})
+        if self.path == "/api/v1/bubble/themes":
+            return self._send(200, {"ok": True, "code": "ok", "message": "", "data": {
+                "count": 10, "themes": [{"id": "cream", "name": "奶油", "builtin": True}],
+                "fields": ["id"] + [f"tf{i}" for i in range(46)], "spec": {"id": {"type": "string"}}}})
+        if self.path == "/api/v1/bubble/styles":
+            return self._send(200, {"ok": True, "code": "ok", "message": "", "data": {
+                "count": 6, "styles": [{"id": "standard", "name": "标准", "builtin": True}],
+                "fields": ["id"] + [f"sf{i}" for i in range(99)], "spec": {"id": {"type": "string"}}}})
+        return self._send(404, {"ok": False, "code": "not_found", "message": "unknown"})
+    def _bubble_post(self, body):
+        parts = self.path.split("/api/v1/", 1)[1].split("/")
+        kind = parts[1] if len(parts) > 2 else ""
+        action = parts[2] if len(parts) > 2 else ""
+        if action == "validate":
+            rec = body.get("record", body.get("document", body))
+            raw = json.dumps(rec)
+            entry_id = rec.get("id", "") if isinstance(rec, dict) else ""
+            if "zzz" in raw or (kind == "style" and isinstance(rec, dict) and rec.get("parent") == "ghost"):
+                if "zzz" in raw:
+                    msg = "accent.light 色值非法（zzz），回落继承值"
+                else:
+                    msg = f"用户样式 {entry_id} 的 parent（ghost）不存在，回落 standard"
+                return self._send(400, {"ok": False, "code": "validation_failed", "message": msg,
+                    "data": {"ok": False, "kind": kind, "source": "api", "count": 1, "entries": [entry_id],
+                             "errors": [msg], "warnings": [], "exitCode": 6}})
+            data = {"ok": True, "kind": kind, "source": "api", "count": 1 if entry_id else 0,
+                    "entries": [entry_id] if entry_id else [], "errors": [], "warnings": [], "exitCode": 0}
+            if kind == "theme":
+                data["contrast"] = []
+            return self._send(200, {"ok": True, "code": "ok", "message": "", "data": data})
+        if action == "export":
+            rid = body.get("id") or "cream"
+            data = {"ok": True, "kind": kind, "fields": ["id"] * (47 if kind == "theme" else 100),
+                    "resolved": {"id": rid}, "warnings": [], "errors": [], "exitCode": 0}
+            if kind == "theme":
+                data["contrast"] = {"lowCount": 0}
+                if body.get("report") is True: data["report"] = True
+            else:
+                data["effective"] = {"id": rid}
+                if body.get("report") is True:
+                    data["report"] = True
+                    data["notice"] = "bubble style report 仅支持 theme；样式无颜色对比度审计"
+            return self._send(200, {"ok": True, "code": "ok", "message": "", "data": data})
+        if action == "create":
+            if body.get("id") == "locked":
+                return self._send(403, {"ok": False, "code": "settings_write_disabled",
+                    "message": "「允许 Agent 修改设置」开关未开启（设置页 Agent 接入）"})
+            if not isinstance(body.get("sets", []), list):
+                return self._send(400, {"ok": False, "code": "bad_request", "message": "参数形态非法：sets 需为字符串数组"})
+            rid = body.get("id")
+            rec = body.get("record")
+            if not rid and isinstance(rec, dict):
+                rid = rec.get("id")
+            if not rid:
+                msg = "缺少 id（用 id 参数指定，或在 record 条目内写 id）"
+                return self._send(400, {"ok": False, "code": "validation_failed", "message": msg,
+                    "data": {"ok": False, "errors": [msg], "warnings": [], "exitCode": 6}})
+            if rid in ("cream", "standard", "compact", "morandi"):
+                msg = f"id（{rid}）与内置{'主题' if kind == 'theme' else '样式'}冲突，请换一个 id"
+                return self._send(400, {"ok": False, "code": "validation_failed", "message": msg,
+                    "data": {"ok": False, "errors": [msg], "warnings": [], "exitCode": 6}})
+            return self._send(200, {"ok": True, "code": "ok", "message": "", "data": {
+                "ok": True, "kind": kind, "path": "/tmp/mock", "id": rid, "action": "created",
+                "resolved": {"id": rid}, "warnings": [], "errors": [], "exitCode": 0}})
         return self._send(404, {"ok": False, "code": "not_found", "message": "unknown"})
     def do_POST(self):
         if self.headers.get("X-VibeFocus-Token") != TOKEN:
@@ -83,6 +147,12 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._send(400, {"ok": False, "code": "bad_request", "message": "unknown key"})
         if self.path == "/api/v1/notify":
             return self._send(200, {"ok": True, "code": "notified", "message": "ok"})
+        if self.path.startswith("/api/v1/bubble/"):
+            try:
+                parsed = json.loads(raw) if raw else {}
+            except Exception:
+                parsed = {}
+            return self._bubble_post(parsed if isinstance(parsed, dict) else {})
         return self._send(404, {"ok": False, "code": "not_found", "message": "unknown"})
 http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
 PY
@@ -124,8 +194,10 @@ INIT=$(mcp_call '{"jsonrpc":"2.0","id":1,"method":"initialize"}')
 echo "$INIT" | python3 -c 'import json,sys; d=json.load(sys.stdin)["result"]; sys.exit(0 if d["serverInfo"]["name"]=="vibefocus" else 1)' \
   && check "B1 MCP initialize 回 serverInfo" 0 || check "B1 MCP initialize 回 serverInfo" 1
 TOOLS=$(mcp_call '{"jsonrpc":"2.0","id":2,"method":"tools/list"}')
-echo "$TOOLS" | python3 -c 'import json,sys; d=json.load(sys.stdin)["result"]["tools"]; sys.exit(0 if len(d)==15 else 1)' \
-  && check "B2 MCP tools/list 15 工具" 0 || check "B2 MCP tools/list 15 工具" 1
+echo "$TOOLS" | python3 -c 'import json,sys; d=json.load(sys.stdin)["result"]["tools"]; sys.exit(0 if len(d)==23 else 1)' \
+  && check "B2 MCP tools/list 23 工具" 0 || check "B2 MCP tools/list 23 工具" 1
+echo "$TOOLS" | python3 -c 'import json,sys; names={t["name"] for t in json.load(sys.stdin)["result"]["tools"]}; want={"vibefocus_bubble_themes_list","vibefocus_bubble_styles_list","vibefocus_bubble_theme_validate","vibefocus_bubble_style_validate","vibefocus_bubble_theme_export","vibefocus_bubble_style_export","vibefocus_bubble_theme_create","vibefocus_bubble_style_create"}; sys.exit(0 if want <= names else 1)' \
+  && check "B6 MCP tools/list 含 8 个 vibefocus_bubble_*（T3）" 0 || check "B6 MCP tools/list 含 8 个 vibefocus_bubble_*（T3）" 1
 CALL=$(mcp_call '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vibefocus_settings"}}')
 echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; t=r["content"][0]["text"]; d=json.loads(t); sys.exit(0 if (not r["isError"]) and d["ok"] and d["data"]["bubble"]["theme"]=="sakura" else 1)' \
   && check "B3 MCP tools/call vibefocus_settings 真打 curl 回读" 0 || check "B3 MCP tools/call vibefocus_settings 真打 curl 回读" 1
@@ -148,6 +220,52 @@ CALL4=$(mcp_call '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name"
 echo "$CALL4" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"]); b=d["data"]["bubble"]; sys.exit(0 if (not r["isError"]) and d["ok"] and len(b["themeTokens"])==47 and len(b["styleTokens"])==100 and len(b["themeSchema"])==47 and len(b["styleSchema"])==100 and b["themeBinding"]["kind"]=="none" else 1)' \
   && check "C4 MCP vibefocus_settings 透传完整 token 清单与解析结果" 0 || check "C4 MCP vibefocus_settings 透传完整 token 清单与解析结果" 1
 grep -q "GET /api/v1/settings" "$TH/requests.log" && check "C5 settings 通道走模拟 App HTTP API（非本地直读）" 0 || check "C5 settings 通道走模拟 App HTTP API（非本地直读）" 1
+
+# ---- D. 气泡主题/样式 HTTP API + MCP 工具端到端（T3：8 端点 1:1 工具）----
+CALL=$(mcp_call '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"vibefocus_bubble_themes_list"}}')
+echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"]); sys.exit(0 if (not r["isError"]) and d["ok"] and d["data"]["count"]==10 and len(d["data"]["fields"])==47 and d["data"]["themes"][0]["id"]=="cream" else 1)' \
+  && check "D1 MCP bubble_themes_list 真打 GET /api/v1/bubble/themes（count 10 / fields 47）" 0 || check "D1 MCP bubble_themes_list 真打 GET /api/v1/bubble/themes（count 10 / fields 47）" 1
+CALL=$(mcp_call '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"vibefocus_bubble_styles_list"}}')
+echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"]); sys.exit(0 if (not r["isError"]) and d["ok"] and d["data"]["count"]==6 and len(d["data"]["fields"])==100 else 1)' \
+  && check "D2 MCP bubble_styles_list 真打 GET /api/v1/bubble/styles（count 6 / fields 100）" 0 || check "D2 MCP bubble_styles_list 真打 GET /api/v1/bubble/styles（count 6 / fields 100）" 1
+CALL=$(mcp_call '{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"vibefocus_bubble_theme_validate","arguments":{"record":{"id":"x","parent":"cream","accent":"#1E7FC2"},"extra":1}}}')
+echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"]); sys.exit(0 if (not r["isError"]) and d["ok"] and d["data"]["ok"] and "x" in d["data"]["entries"] else 1)' \
+  && check "D3 MCP bubble_theme_validate 合法 record → 200 ok" 0 || check "D3 MCP bubble_theme_validate 合法 record → 200 ok" 1
+CALL=$(mcp_call '{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"vibefocus_bubble_theme_validate","arguments":{"record":{"id":"x","parent":"cream","accent":"zzz"}}}}')
+echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"]); sys.exit(0 if r["isError"] and d["code"]=="validation_failed" and any("色值非法" in e for e in d["data"]["errors"]) else 1)' \
+  && check "D4 MCP bubble_theme_validate 非法色 → 400 validation_failed → isError" 0 || check "D4 MCP bubble_theme_validate 非法色 → 400 validation_failed → isError" 1
+CALL=$(mcp_call '{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"vibefocus_bubble_style_validate","arguments":{"record":{"id":"s","parent":"ghost"}}}}')
+echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; sys.exit(0 if r["isError"] else 1)' \
+  && check "D5 MCP bubble_style_validate parent 缺失 → 400 → isError" 0 || check "D5 MCP bubble_style_validate parent 缺失 → 400 → isError" 1
+CALL=$(mcp_call '{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"vibefocus_bubble_theme_export","arguments":{"id":"morandi","report":true}}}')
+echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"]); sys.exit(0 if (not r["isError"]) and d["data"]["contrast"]["lowCount"]==0 and d["data"]["report"] and d["data"]["resolved"]["id"]=="morandi" else 1)' \
+  && check "D6 MCP bubble_theme_export id+report → contrast.lowCount 0" 0 || check "D6 MCP bubble_theme_export id+report → contrast.lowCount 0" 1
+CALL=$(mcp_call '{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"vibefocus_bubble_style_export","arguments":{"id":"compact","report":true}}}')
+echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"]); sys.exit(0 if (not r["isError"]) and "仅支持 theme" in d["data"]["notice"] and d["data"]["resolved"]["id"]=="compact" else 1)' \
+  && check "D7 MCP bubble_style_export report → notice 仅支持 theme" 0 || check "D7 MCP bubble_style_export report → notice 仅支持 theme" 1
+CALL=$(mcp_call '{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"vibefocus_bubble_theme_create","arguments":{"id":"api-e2e","from":"cream","sets":["accent=#1E7FC2"]}}}')
+echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"]); sys.exit(0 if (not r["isError"]) and d["ok"] and d["data"]["action"]=="created" and d["data"]["id"]=="api-e2e" else 1)' \
+  && check "D8 MCP bubble_theme_create → action created" 0 || check "D8 MCP bubble_theme_create → action created" 1
+CALL=$(mcp_call '{"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"vibefocus_bubble_style_create","arguments":{"id":"locked","from":"compact","sets":["barHeight=24"]}}}')
+echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"]); sys.exit(0 if r["isError"] and d["code"]=="settings_write_disabled" else 1)' \
+  && check "D9 MCP bubble_style_create 未授权（403）→ isError + settings_write_disabled" 0 || check "D9 MCP bubble_style_create 未授权（403）→ isError + settings_write_disabled" 1
+CALL=$(mcp_call '{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"vibefocus_bubble_theme_create","arguments":{"id":"cream"}}}')
+echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; sys.exit(0 if r["isError"] else 1)' \
+  && check "D10 MCP bubble_theme_create 内置 id 冲突 → 400 → isError" 0 || check "D10 MCP bubble_theme_create 内置 id 冲突 → 400 → isError" 1
+CALL=$(mcp_call '{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"vibefocus_bubble_style_create","arguments":{"id":"api-style","sets":1}}}')
+echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"]); sys.exit(0 if r["isError"] and d["code"]=="bad_request" else 1)' \
+  && check "D11 MCP bubble_style_create 参数形态非法 → 400 bad_request" 0 || check "D11 MCP bubble_style_create 参数形态非法 → 400 bad_request" 1
+# 8 个端点全部经真实 MCP 工具 → curl 打到模拟 App（请求日志逐条核对）
+ALL8=1
+for route in "GET /api/v1/bubble/themes" "GET /api/v1/bubble/styles" "POST /api/v1/bubble/theme/validate" "POST /api/v1/bubble/style/validate" "POST /api/v1/bubble/theme/export" "POST /api/v1/bubble/style/export" "POST /api/v1/bubble/theme/create" "POST /api/v1/bubble/style/create"; do
+  grep -q "^$route" "$TH/requests.log" || ALL8=0
+done
+[ "$ALL8" -eq 1 ] && check "D12 8 个 bubble 端点全被 MCP→curl 实际打到（requests.log）" 0 || check "D12 8 个 bubble 端点全被 MCP→curl 实际打到（requests.log）" 1
+grep "^POST /api/v1/bubble/theme/validate" "$TH/requests.log" | grep -q '"record"' \
+  && ! grep "^POST /api/v1/bubble/theme/validate" "$TH/requests.log" | grep -q '"extra"' \
+  && check "D13 MCP 参数白名单透传：record 进 body、extra 被滤（requests.log）" 0 || check "D13 MCP 参数白名单透传：record 进 body、extra 被滤（requests.log）" 1
+grep "^POST /api/v1/bubble/theme/create" "$TH/requests.log" | grep -q '"sets":\["accent=#1E7FC2"\]' \
+  && check "D14 bubble_theme_create body 透传 id/from/sets（requests.log）" 0 || check "D14 bubble_theme_create body 透传 id/from/sets（requests.log）" 1
 
 echo ""
 echo "linux_cli_api_e2e_tests: $((PASS+FAIL)) checks, $PASS passed, $FAIL failed"

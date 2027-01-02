@@ -11,6 +11,7 @@
 # 清单里的文件不存在时脚本会报错（改名后必须同步更新，避免静默漏测）。
 Sources/Api/AgentOnboarding.swift
 Sources/Api/AgentWriteRateLimiter.swift
+Sources/Api/AgentBubbleApi.swift
 Sources/Api/MCPProtocol.swift
 Sources/Api/MCPRegistration.swift
 Sources/App/AppIdentity.swift
