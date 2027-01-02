@@ -282,8 +282,10 @@ enum InputBubbleStyleCatalog {
         let readme = [
             "VibeFocus 输入气泡自定义版式样式示例。改完复制为 bubble-styles.json。",
             "styles 数组每项一套样式；除 id 外字段全可省略（省略=从 parent 继承）。",
-            "parent 填内置 id（standard/compact/relaxed/minimal）或另一套自定义样式 id。",
+            "parent 填内置 id（standard/compact/relaxed/minimal）或另一套自定义样式 id；parents 为多 parent 回退链（parent 优先，parents 顺延），version 缺省 1。",
+            "全部 100 个字段（几何 token/显隐开关/行距/阴影）用 bubble style list（fields/spec）或 Resources/schema/bubble-style.schema.json 查看。",
             "数值类字段越界会被夹到合法域并给出告警；布尔字段控制提示/历史钮/握把/阴影。",
+            "主题可通过 styleRef（引用本文件某 id）或内联 style 对象绑定样式；也可用 bubble style template/create/validate 命令行自建。",
             "保存后在「设置 > 输入气泡 > 版式样式」点「刷新自定义样式」即生效。"
         ]
         let readmeJSON: String
@@ -299,7 +301,9 @@ enum InputBubbleStyleCatalog {
           {
             "id": "dense-hint",
             "name": "紧凑带提示",
+            "version": 1,
             "parent": "compact",
+            "parents": ["compact", "standard"],
             "showHint": true,
             "barHeight": 24,
             "rowSpacing": 4

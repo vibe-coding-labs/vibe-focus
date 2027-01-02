@@ -72,6 +72,8 @@ EXTRA=(
   Sources/Bubble/InputBubbleThemeCatalog+UserFiles.swift
   Sources/Bubble/InputBubbleStyle.swift
   Sources/Bubble/InputBubbleStyleCatalog.swift
+  Sources/Bubble/InputBubbleSpecAuthoring.swift
+  Sources/Bubble/InputBubbleSpecReport.swift
 )
 for f in "${EXTRA[@]}"; do
   case " ${SOURCES[*]} " in

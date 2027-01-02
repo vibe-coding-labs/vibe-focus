@@ -8,6 +8,9 @@
 - [2027-01-01 输入框主题 / 版式样式可配置可传播框架（T3）](design/2027-01-01-bubble-theme-style-framework.md)
   — 共享 parent 链解析器、组合 profile（styleRef/styleParent/内联 style）、热重载、
   JSON Schema/字段清单与控制器/历史面板/设置页传播链路。
+- [2027-01-02 让 Claude Code 自建 / 校验 / 应用气泡主题与样式（T4）](design/2027-01-02-bubble-agent-cli-create-validate.md)
+  — CLI 8 个子命令（create/validate/template/export × theme/style）、退出码与结构化 JSON 契约、
+  SKILL/字段表/模板、settings/MCP token 清单与解析结果暴露。
 
 ## bug-patterns/
 

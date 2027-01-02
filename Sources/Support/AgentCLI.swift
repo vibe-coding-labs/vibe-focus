@@ -32,6 +32,15 @@ public enum AgentCLICommand: Equatable, Sendable {
     /// B385：气泡版式样式命令（与主题对称）
     case bubbleStyleList
     case bubbleStyleSet(id: String)
+    /// T4：气泡主题/样式自建·校验·导出（纯本地；不访问 App HTTP API）
+    case bubbleThemeTemplate
+    case bubbleThemeValidate(file: String?, stdin: Bool)
+    case bubbleThemeExport(id: String?, file: String?, stdin: Bool)
+    case bubbleThemeCreate(id: String?, name: String?, from: String?, sets: [String], file: String?, stdin: Bool)
+    case bubbleStyleTemplate
+    case bubbleStyleValidate(file: String?, stdin: Bool)
+    case bubbleStyleExport(id: String?, file: String?, stdin: Bool)
+    case bubbleStyleCreate(id: String?, name: String?, from: String?, sets: [String], file: String?, stdin: Bool)
     /// 第四十八轮 T2：AI 自配置命令（help / skill 安装与状态 / MCP 注册与状态）——全部本地执行
     case help
     case skillList(host: AgentSkillHostSelection)
@@ -74,7 +83,9 @@ public enum AgentCLICommand: Equatable, Sendable {
             return AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
         case .bubbleThemeList, .bubbleStyleList, .windowsList, .sessionsList,
              .help, .skillList, .skillInstall, .skillUninstall,
-             .mcpStatus, .mcpRegister, .mcpUnregister:
+             .mcpStatus, .mcpRegister, .mcpUnregister,
+             .bubbleThemeTemplate, .bubbleThemeValidate, .bubbleThemeExport, .bubbleThemeCreate,
+             .bubbleStyleTemplate, .bubbleStyleValidate, .bubbleStyleExport, .bubbleStyleCreate:
             return nil
         case .bubbleThemeSet, .bubbleStyleSet:
             return AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")
@@ -111,7 +122,9 @@ public enum AgentCLICommand: Equatable, Sendable {
         case .status, .windowsList, .sessionsList, .snapshotsList, .settingsGet,
              .bubbleThemeList, .bubbleStyleList, .help,
              .skillList, .skillInstall, .skillUninstall,
-             .mcpStatus, .mcpRegister, .mcpUnregister:
+             .mcpStatus, .mcpRegister, .mcpUnregister,
+             .bubbleThemeTemplate, .bubbleThemeValidate, .bubbleThemeExport, .bubbleThemeCreate,
+             .bubbleStyleTemplate, .bubbleStyleValidate, .bubbleStyleExport, .bubbleStyleCreate:
             return [:]
         }
     }

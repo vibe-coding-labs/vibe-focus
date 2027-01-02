@@ -202,7 +202,20 @@ enum AgentSettingsCatalog {
                 "availableStyles": InputBubbleStyleCatalog.allStyles.map { [
                     "id": $0.id, "name": $0.name, "builtin": $0.isBuiltin
                 ] },
-                "styleWarnings": InputBubbleStyleCatalog.userStyleWarnings
+                "styleWarnings": InputBubbleStyleCatalog.userStyleWarnings,
+                // T4：完整 token 清单 + 当前解析结果（CLI list/export 同源；MCP vibefocus_settings 自动暴露）
+                "themeTokens": InputBubbleSpecFieldCatalog.themeFields,
+                "styleTokens": InputBubbleSpecFieldCatalog.styleFields,
+                "themeSchema": InputBubbleSpecReport.fieldSchema(kind: .theme),
+                "styleSchema": InputBubbleSpecReport.fieldSchema(kind: .style),
+                "resolvedTheme": InputBubbleSpecReport.themeEntry(
+                    InputBubbleThemeCatalog.activeTheme(), home: NSHomeDirectory()),
+                "resolvedStyle": InputBubbleSpecReport.styleEntry(
+                    InputBubbleStyleCatalog.activeStyle()),
+                "effectiveStyle": InputBubbleSpecReport.styleEntry(
+                    InputBubbleStyleCatalog.effectiveActiveStyle()),
+                "themeBinding": InputBubbleSpecReport.styleBindingDescription(
+                    InputBubbleThemeCatalog.activeTheme().styleBinding)
             ]
         }()
         let data: [String: Any] = [

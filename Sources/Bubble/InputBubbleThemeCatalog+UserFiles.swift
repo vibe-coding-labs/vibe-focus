@@ -135,7 +135,9 @@ extension InputBubbleThemeCatalog {
             "VibeFocus 输入气泡自定义主题示例。改完复制为 bubble-themes.json。",
             "themes 数组每项一套主题；除 id 外字段全可省略（省略=从 parent 继承）。",
             "颜色写作 \"#RRGGBB\" 或 {\"light\": \"#……\", \"dark\": \"#……\"}；也接受 \"#RGB\"。",
-            "parent 填内置 id（cream/sakura/midnight/terminal/paper/mono）或另一套自定义主题 id。",
+            "parent 填内置 id（cream/sakura/midnight/terminal/paper/mono）或另一套自定义主题 id；parents 为多 parent 回退链（parent 优先，parents 顺延），version 缺省 1。",
+            "组合 profile：styleRef 引用一套样式 id（内置或 bubble-styles.json 用户样式）；styleParent 指定内联 style 的基底（缺省 standard）；内联 style 对象写样式字段（如 barHeight/rowSpacing）。",
+            "完整字段规范见 bubble theme list（fields/spec）、bubble theme export 与 Resources/schema/bubble-theme.schema.json；也可用 bubble theme template/create/validate 命令行自建。",
             "保存后在「设置 > 输入气泡 > 主题」点「刷新自定义主题」即生效。"
         ]
         let readmeJSON: String
@@ -151,7 +153,9 @@ extension InputBubbleThemeCatalog {
           {
             "id": "ocean",
             "name": "海盐蓝",
+            "version": 1,
             "parent": "cream",
+            "parents": ["cream", "paper"],
             "accent": { "light": "#1E7FC2", "dark": "#63B3ED" },
             "background": { "light": "#EEF4FA", "dark": "#10202E" },
             "buttonText": "#FFFFFF",
@@ -169,7 +173,15 @@ extension InputBubbleThemeCatalog {
             "font": { "family": "Menlo", "size": 12.5, "weight": 500 },
             "outlineStrokeWidth": 1.4,
             "gripAlpha": 0.8,
-            "headingFontSizes": { "1": 22, "2": 18 }
+            "headingFontSizes": { "1": 22, "2": 18 },
+            "styleParent": "compact",
+            "style": { "barHeight": 24, "rowSpacing": 4 }
+          },
+          {
+            "id": "ink-frame",
+            "name": "墨框",
+            "parent": "mono",
+            "styleRef": "dense-hint"
           }
         ]
         """

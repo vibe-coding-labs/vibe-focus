@@ -104,6 +104,7 @@ func runAllLinuxPureLogicTests() -> Int32 {
     t11BubbleThemeStyleTests()
     t12BubbleTokenizationTests()
     t13BubbleFrameworkTests()
+    t14BubbleAuthoringTests()
     return LinuxCheck.summary()
 }
 
@@ -6748,8 +6749,8 @@ func t11BubbleThemeStyleTests() {
         // J4 exampleJSON 自洽（可被 parseUserThemes 吃下）
         let ex = InputBubbleThemeCatalog.exampleJSON()
         let lex = InputBubbleThemeCatalog.parseUserThemes(data: Data(ex.utf8))
-        check("t11: exampleJSON 可解析为 2 套主题零告警",
-              lex.themes.keys.sorted() == ["my-paper", "ocean"] && lex.warnings.isEmpty)
+        check("t11: exampleJSON 可解析为 3 套主题零告警",
+              lex.themes.keys.sorted() == ["ink-frame", "my-paper", "ocean"] && lex.warnings.isEmpty)
         check("t11: exampleJSON ocean/my-paper 语义",
               lex.themes["ocean"]?.baseID == "cream"
               && lex.themes["ocean"]?.name == "海盐蓝"
@@ -6760,6 +6761,19 @@ func t11BubbleThemeStyleTests() {
               && lex.themes["my-paper"]?.cornerRadius == 2
               && lex.themes["my-paper"]?.buttonStyle == .outline
               && lex.themes["my-paper"]?.font == ThemeFontSpec(family: "Menlo", size: 12.5, weight: 500))
+        check("t11: exampleJSON ink-frame 演示 styleRef / parents / version",
+              lex.themes["ink-frame"]?.baseID == "mono"
+              && lex.themes["ink-frame"]?.styleBinding == .ref("dense-hint")
+              && lex.themes["ocean"]?.baseID == "cream")
+        check("t11: exampleJSON my-paper 含内联 style（styleParent compact）",
+              lex.themes["my-paper"]?.styleBinding == .inline(
+                style: {
+                    var d = BubbleStyleDocument()
+                    d.barHeight = 24
+                    d.rowSpacing = 4
+                    return d
+                }(),
+                parent: "compact"))
         check("t11: exampleJSON 含 _readme 与 themes 键",
               ex.contains("\"_readme\"") && ex.contains("\"themes\"") && ex.contains("bubble-themes.json"))
         check("t11: indented 空行不加前缀",
@@ -8277,5 +8291,522 @@ func t13BubbleFrameworkTests() {
               && themeFields.contains("styleRef") && themeFields.contains("styleParent")
               && themeFields.contains("style") && styleFields.contains("version")
               && styleFields.contains("parents"))
+    }
+}
+
+// MARK: - T4：Agent 可自建/校验/导出主题与样式（InputBubbleSpecAuthoring + InputBubbleSpecReport 纯逻辑断言）
+
+func t14BubbleAuthoringTests() {
+    let check = LinuxCheck.check
+    typealias Authoring = InputBubbleSpecAuthoring
+    typealias Report = InputBubbleSpecReport
+
+    // A. classify：12 个硬 error 子串 + 宽容 warning + 顺序保持
+    do {
+        let hardSamples: [String] = [
+            "bubble-themes.json 输入不是合法 JSON",
+            "输入 JSON 顶层必须是对象或 themes 数组",
+            "无法解析的条目 #2：类型不匹配",
+            "用户主题缺少 id，已忽略",
+            "用户主题 id 重复（a），后一条生效",
+            "用户主题 parent 成环（a -> b -> a），已忽略",
+            "用户主题 m 的 parent（ghost）不存在，回落 cream",
+            "解析中断：pending 未解析",
+            "accent.light 色值非法（zzz），回落继承值",
+            "buttonStyle 未知（neon），回落继承值",
+            "bubble-themes.json 无法读取，已忽略全部自定义主题",
+            "已有用户文件不是合法 JSON，拒绝覆盖（请先修复或删除该文件）"
+        ]
+        let classifiedHard = Authoring.classify(kind: .theme, warnings: hardSamples)
+        check("t14: classify 12 类硬错误全部归 errors（12 条）",
+              classifiedHard.errors.count == 12 && classifiedHard.warnings.isEmpty
+              && classifiedHard.errors == hardSamples)
+        let softSamples: [String] = [
+            "cornerRadius 999.0 越界，夹到 30.0",
+            "字体家族不可用（NoSuchFont），回落系统字体",
+            "headingFontSizes 键 7 非法，忽略",
+            "roleFonts 角色未知（ghost），忽略",
+            "gripOffsets 最多 8 条，已截取前 8 条",
+            "用户主题 v 的 version（2）不受支持，按当前格式解析",
+            "未知字段（foo），原样保留"
+        ]
+        let classifiedSoft = Authoring.classify(kind: .theme, warnings: softSamples)
+        check("t14: classify 宽容告警全部归 warnings 且顺序保持",
+              classifiedSoft.errors.isEmpty && classifiedSoft.warnings == softSamples)
+        let mixed = ["cornerRadius 999.0 越界，夹到 30.0",
+                     "accent.light 色值非法（zzz），回落继承值",
+                     "未知字段（foo），原样保留",
+                     "用户主题 m 的 parent（ghost）不存在，回落 cream"]
+        let classifiedMixed = Authoring.classify(kind: .style, warnings: mixed)
+        check("t14: classify 混合输入按原顺序分流（2 errors / 2 warnings）",
+              classifiedMixed.errors == [mixed[1], mixed[3]]
+              && classifiedMixed.warnings == [mixed[0], mixed[2]])
+        check("t14: classify 空输入两侧皆空",
+              Authoring.classify(kind: .theme, warnings: []).errors.isEmpty
+              && Authoring.classify(kind: .style, warnings: []).warnings.isEmpty)
+    }
+
+    // B. parseEntryObject：三形态 + 各类错误文案
+    do {
+        let single = Authoring.parseEntryObject(kind: .theme, data: Data(#"{"id":"a","parent":"cream"}"#.utf8))
+        check("t14: parseEntryObject 单对象 OK",
+              single.error == nil && single.object?["id"] as? String == "a")
+        let wrapped = Authoring.parseEntryObject(kind: .theme, data: Data(#"{"themes":[{"id":"a"}]}"#.utf8))
+        check("t14: parseEntryObject {themes:[obj]} OK",
+              wrapped.error == nil && wrapped.object?["id"] as? String == "a")
+        let array = Authoring.parseEntryObject(kind: .theme, data: Data(#"[{"id":"a"}]"#.utf8))
+        check("t14: parseEntryObject 顶层单元素数组 OK",
+              array.error == nil && array.object?["id"] as? String == "a")
+        let multi = Authoring.parseEntryObject(kind: .theme, data: Data(#"{"themes":[{"id":"a"},{"id":"b"}]}"#.utf8))
+        check("t14: parseEntryObject 多条条目报错（恰好 1 条）",
+              multi.object == nil && multi.error?.contains("恰好包含 1 条条目（实际 2 条）") == true)
+        let empty = Authoring.parseEntryObject(kind: .theme, data: Data(#"{"themes":[]}"#.utf8))
+        check("t14: parseEntryObject 空数组报错（实际 0 条）",
+              empty.error?.contains("实际 0 条") == true)
+        let badItem = Authoring.parseEntryObject(kind: .theme, data: Data(#"[1]"#.utf8))
+        check("t14: parseEntryObject 条目非对象报错",
+              badItem.error == "输入 JSON 的条目必须是对象")
+        let badWrappedItem = Authoring.parseEntryObject(kind: .theme, data: Data(#"{"themes":[1]}"#.utf8))
+        check("t14: parseEntryObject themes 条目非对象报错",
+              badWrappedItem.error == "输入 JSON 的条目必须是对象")
+        let notArray = Authoring.parseEntryObject(kind: .theme, data: Data(#"{"themes":{}}"#.utf8))
+        check("t14: parseEntryObject themes 非数组报错",
+              notArray.error == "输入 JSON 的 themes 必须是数组")
+        let badJSON = Authoring.parseEntryObject(kind: .theme, data: Data("not-json".utf8))
+        check("t14: parseEntryObject 非法 JSON 报错（文件名前缀）",
+              badJSON.error == "bubble-themes.json 输入不是合法 JSON")
+        let scalarTop = Authoring.parseEntryObject(kind: .theme, data: Data("123".utf8))
+        check("t14: parseEntryObject 顶层标量报错",
+              scalarTop.error == "输入 JSON 顶层必须是对象或 themes 数组")
+        let styleBad = Authoring.parseEntryObject(kind: .style, data: Data("not-json".utf8))
+        check("t14: parseEntryObject style 非法 JSON 报错（bubble-styles.json）",
+              styleBad.error == "bubble-styles.json 输入不是合法 JSON")
+        let styleWrapped = Authoring.parseEntryObject(kind: .style, data: Data(#"{"styles":[{"id":"s"}]}"#.utf8))
+        check("t14: parseEntryObject style {styles:[obj]} OK",
+              styleWrapped.error == nil && styleWrapped.object?["id"] as? String == "s")
+        let styleTop = Authoring.parseEntryObject(kind: .style, data: Data(#""hello""#.utf8))
+        check("t14: parseEntryObject style 顶层字符串报错（含 styles 数组）",
+              styleTop.error == "输入 JSON 顶层必须是对象或 styles 数组")
+    }
+
+    // C. parseScalar：Bool / Int / Double / String
+    do {
+        check("t14: parseScalar true/false → Bool",
+              (Authoring.parseScalar("true") as? Bool) == true
+              && (Authoring.parseScalar("false") as? Bool) == false
+              && (Authoring.parseScalar(" true ") as? Bool) == true)
+        check("t14: parseScalar 整数 → Int",
+              (Authoring.parseScalar("42") as? Int) == 42
+              && (Authoring.parseScalar("-3") as? Int) == -3
+              && Authoring.parseScalar("42") is Int)
+        check("t14: parseScalar 小数/科学计数 → Double",
+              (Authoring.parseScalar("0.9") as? Double) == 0.9
+              && (Authoring.parseScalar("1e3") as? Double) == 1000.0
+              && Authoring.parseScalar("12.5") is Double)
+        check("t14: parseScalar 其余 → 原串（色值/带后缀数字）",
+              (Authoring.parseScalar("#1E7FC2") as? String) == "#1E7FC2"
+              && (Authoring.parseScalar("12abc") as? String) == "12abc"
+              && (Authoring.parseScalar("Menlo") as? String) == "Menlo")
+    }
+
+    // D. buildDocument：--from / --set 矩阵 / 未知键 / 冲突 / 错误文案
+    MainActor.assumeIsolated {
+        let home = tmpDir("t14-build-home")
+        defer {
+            try? FileManager.default.removeItem(atPath: home)
+            _ = InputBubbleThemeCatalog.reloadUserThemes(home: home)
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: home)
+            InputBubbleThemeFiles.homeOverride = nil
+            InputBubbleStyleFiles.homeOverride = nil
+        }
+        let built = Authoring.buildDocument(
+            kind: .theme, id: "t-ink", name: "墨蓝", from: "cream",
+            sets: ["accent=#1E7FC2", "background.light=#FFFFFF", "background.dark=#101418",
+                   "headingFontSizes.2=16", "roleFonts.body.family=Menlo",
+                   "font.family=Menlo", "font.size=12.5", "font.weight=500",
+                   "style.barHeight=24", "style.rowSpacing=4", "styleParent=compact",
+                   "gripOffsets=2"],
+            baseObject: nil, home: home)
+        let obj = built.object
+        let bg = obj["background"] as? [String: Any]
+        let heading = obj["headingFontSizes"] as? [String: Any]
+        let roleBody = (obj["roleFonts"] as? [String: Any])?["body"] as? [String: Any]
+        let font = obj["font"] as? [String: Any]
+        let inlineStyle = obj["style"] as? [String: Any]
+        check("t14: buildDocument 基本字段（id/name/parent/version）",
+              built.errors.isEmpty && built.warnings.isEmpty
+              && obj["id"] as? String == "t-ink" && obj["name"] as? String == "墨蓝"
+              && obj["parent"] as? String == "cream" && obj["version"] as? Int == 1)
+        check("t14: buildDocument 颜色点号写入（.light/.dark 单串不拆）",
+              (obj["accent"] as? String) == "#1E7FC2"
+              && bg?["light"] as? String == "#FFFFFF" && bg?["dark"] as? String == "#101418")
+        check("t14: buildDocument headingFontSizes.2 / roleFonts.body.family / font.* 嵌套",
+              (heading?["2"] as? Int) == 16
+              && roleBody?["family"] as? String == "Menlo"
+              && font?["family"] as? String == "Menlo"
+              && (font?["size"] as? Double) == 12.5
+              && (font?["weight"] as? Int) == 500)
+        check("t14: buildDocument style.<字段> / styleParent / gripOffsets",
+              (inlineStyle?["barHeight"] as? Int) == 24
+              && (inlineStyle?["rowSpacing"] as? Int) == 4
+              && obj["styleParent"] as? String == "compact"
+              && (obj["gripOffsets"] as? [Any]) == nil
+              && (obj["gripOffsets"] as? Int) == 2)
+        check("t14: buildDocument 缺省 parent（theme=cream / style=standard）",
+              Authoring.buildDocument(kind: .theme, id: "t-default", name: nil, from: nil,
+                                      sets: [], baseObject: nil, home: home).object["parent"] as? String == "cream"
+              && Authoring.buildDocument(kind: .style, id: "s-default", name: nil, from: nil,
+                                         sets: [], baseObject: nil, home: home).object["parent"] as? String == "standard")
+        check("t14: buildDocument style kind 标量 top-level 写入",
+              (Authoring.buildDocument(kind: .style, id: "s-bar", name: nil, from: "compact",
+                                       sets: ["barHeight=24", "showHint=true"],
+                                       baseObject: nil, home: home).object["barHeight"] as? Int) == 24
+              && (Authoring.buildDocument(kind: .style, id: "s-bar", name: nil, from: "compact",
+                                          sets: ["showHint=true"],
+                                          baseObject: nil, home: home).object["showHint"] as? Bool) == true)
+        let withBase = Authoring.buildDocument(
+            kind: .theme, id: "x", name: "改", from: "mono",
+            sets: ["accent=#000000"], baseObject: ["id": "old", "parent": "paper", "foo": 1, "name": "旧"], home: home)
+        check("t14: buildDocument baseObject 保留未知键 + warning + 显式 from 覆盖 parent + id/name 强制覆盖",
+              withBase.errors.isEmpty
+              && withBase.object["id"] as? String == "x"
+              && withBase.object["name"] as? String == "改"
+              && withBase.object["parent"] as? String == "mono"
+              && (withBase.object["foo"] as? Int) == 1
+              && withBase.object["accent"] as? String == "#000000"
+              && withBase.warnings.contains("未知字段（foo），原样保留"))
+        let inheritBase = Authoring.buildDocument(
+            kind: .theme, id: "y", name: nil, from: nil, sets: [],
+            baseObject: ["id": "old", "parent": "paper"], home: home)
+        check("t14: buildDocument 无 --from 时沿用底稿 parent",
+              inheritBase.object["parent"] as? String == "paper")
+        let idInBase = Authoring.buildDocument(
+            kind: .theme, id: "", name: nil, from: nil, sets: [], baseObject: nil, home: home)
+        check("t14: buildDocument 空 id 报错（缺少 id）",
+              idInBase.errors == ["缺少 id（用 --id 指定，或在 --file/--stdin 条目内写 id）"]
+              && idInBase.object.isEmpty)
+        let conflictTheme = Authoring.buildDocument(
+            kind: .theme, id: "cream", name: nil, from: "paper", sets: [], baseObject: nil, home: home)
+        check("t14: buildDocument 内置主题 id 冲突报错",
+              conflictTheme.errors == ["id（cream）与内置主题冲突，请换一个 id"])
+        let conflictStyle = Authoring.buildDocument(
+            kind: .style, id: "standard", name: nil, from: "compact", sets: [], baseObject: nil, home: home)
+        check("t14: buildDocument 内置样式 id 冲突报错",
+              conflictStyle.errors == ["id（standard）与内置样式冲突，请换一个 id"])
+        let singleToPair = Authoring.buildDocument(
+            kind: .theme, id: "t-bg", name: nil, from: "cream",
+            sets: ["background=#FFFFFF", "background.light=#F0F0F0"], baseObject: nil, home: home)
+        let pair = singleToPair.object["background"] as? [String: Any]
+        check("t14: buildDocument 单串颜色再 .light 时先双填再改槽",
+              pair?["light"] as? String == "#F0F0F0" && pair?["dark"] as? String == "#FFFFFF")
+        let badSlot = Authoring.buildDocument(
+            kind: .theme, id: "t-bad", name: nil, from: "cream",
+            sets: ["background.blue=#000000"], baseObject: nil, home: home)
+        check("t14: buildDocument 未知颜色槽报错",
+              badSlot.errors.count == 1 && badSlot.errors[0].contains("未知颜色槽（只支持 .light / .dark）"))
+        let badLevel = Authoring.buildDocument(
+            kind: .theme, id: "t-bad", name: nil, from: "cream",
+            sets: ["headingFontSizes.7=16", "headingFontSizes.x=16"], baseObject: nil, home: home)
+        check("t14: buildDocument headingFontSizes 非 1…6 报错（两条）",
+              badLevel.errors.count == 2
+              && badLevel.errors.allSatisfy { $0.contains("键非法（应为 1…6）") })
+        let styleScalar = Authoring.buildDocument(
+            kind: .theme, id: "t-bad", name: nil, from: "cream",
+            sets: ["style=1"], baseObject: nil, home: home)
+        check("t14: buildDocument theme --set style=<标量> 报错",
+              styleScalar.errors.count == 1
+              && styleScalar.errors[0].contains("--set style 请写成 style.<字段>=<值>"))
+        let badFont = Authoring.buildDocument(
+            kind: .theme, id: "t-bad", name: nil, from: "cream",
+            sets: ["font.foo=1", "roleFonts.body.foo=1", "font.family.big=1"],
+            baseObject: nil, home: home)
+        check("t14: buildDocument 字体非法属性/三级报错（3 条）",
+              badFont.errors.count == 3
+              && badFont.errors.contains { $0.contains("未知字体属性（只支持 .family/.size/.weight）") }
+              && badFont.errors.contains { $0.contains("font 只支持 .family/.size/.weight 两级") })
+        let ghostRole = Authoring.buildDocument(
+            kind: .theme, id: "t-role", name: nil, from: "cream",
+            sets: ["roleFonts.ghost.family=Menlo", "roleFonts.body.family=Menlo", "roleFonts.body.size=14"],
+            baseObject: nil, home: home)
+        let ghostRoleBody = (ghostRole.object["roleFonts"] as? [String: Any])?["body"] as? [String: Any]
+        check("t14: buildDocument 未知角色宽容写入 + 单串 roleFonts 转 family + .size 叠加",
+              ghostRole.errors.isEmpty
+              && ((ghostRole.object["roleFonts"] as? [String: Any])?["ghost"] as? [String: Any])?["family"] as? String == "Menlo"
+              && ghostRoleBody?["family"] as? String == "Menlo"
+              && (ghostRoleBody?["size"] as? Int) == 14)
+        let deepKey = Authoring.buildDocument(
+            kind: .theme, id: "t-bad", name: nil, from: "cream",
+            sets: ["a.b.c.d=1"], baseObject: nil, home: home)
+        check("t14: buildDocument 4 级点号键报错（层级过深）",
+              deepKey.errors.count == 1 && deepKey.errors[0].contains("层级过深（最多 3 级点号键）"))
+        let emptyPart = Authoring.buildDocument(
+            kind: .theme, id: "t-bad", name: nil, from: "cream",
+            sets: ["a..b=1"], baseObject: nil, home: home)
+        check("t14: buildDocument 空段点号键报错（键非法）",
+              emptyPart.errors.count == 1 && emptyPart.errors[0].contains("键非法（a..b）"))
+        let badSet = Authoring.buildDocument(
+            kind: .theme, id: "t-bad", name: nil, from: "cream",
+            sets: ["缺等号", "=x"], baseObject: nil, home: home)
+        check("t14: buildDocument --set 缺等号 / 缺键名报错",
+              badSet.errors.contains { $0.contains("缺少等号（缺等号）") }
+              && badSet.errors.contains { $0.contains("缺少键名（=x）") })
+        let unknownTheme = Authoring.buildDocument(
+            kind: .theme, id: "t-ext", name: nil, from: "cream",
+            sets: ["myKey=hello", "ext.note=hi", "deep.x.y=1", "barHeight=24"],
+            baseObject: nil, home: home)
+        check("t14: buildDocument 未知顶层/嵌套键原样写入 + warning（无 error）",
+              unknownTheme.errors.isEmpty
+              && unknownTheme.object["myKey"] as? String == "hello"
+              && (unknownTheme.object["ext"] as? [String: Any])?["note"] as? String == "hi"
+              && ((unknownTheme.object["deep"] as? [String: Any])?["x"] as? [String: Any])?["y"] as? Int == 1
+              && (unknownTheme.object["barHeight"] as? Int) == 24
+              && unknownTheme.warnings.contains("未知字段（myKey），原样保留")
+              && unknownTheme.warnings.contains("未知字段（ext），原样保留")
+              && unknownTheme.warnings.contains("未知字段（deep），原样保留"))
+        let unknownStyle = Authoring.buildDocument(
+            kind: .style, id: "s-ext", name: nil, from: "compact",
+            sets: ["myKey=hello", "ext.note=hi"], baseObject: nil, home: home)
+        check("t14: buildDocument style 未知键写入 + warning",
+              unknownStyle.errors.isEmpty
+              && unknownStyle.object["myKey"] as? String == "hello"
+              && (unknownStyle.object["ext"] as? [String: Any])?["note"] as? String == "hi"
+              && unknownStyle.warnings.count == 2)
+        let styleDot = Authoring.buildDocument(
+            kind: .style, id: "s-bad", name: nil, from: "compact",
+            sets: ["barHeight.x=1", "showHint.y=1"], baseObject: nil, home: home)
+        check("t14: buildDocument style 点号键报错（不是样式标量字段）",
+              styleDot.errors.count == 2
+              && styleDot.errors.allSatisfy { $0.contains("不是样式标量字段") })
+        let themeDot = Authoring.buildDocument(
+            kind: .theme, id: "t-bad", name: nil, from: "cream",
+            sets: ["width.x=1"], baseObject: nil, home: home)
+        check("t14: buildDocument theme 未知点号键（非字段 head 走未知键）",
+              themeDot.errors.isEmpty && themeDot.warnings.count == 1)
+        let themeDotKnown = Authoring.buildDocument(
+            kind: .theme, id: "t-bad", name: nil, from: "cream",
+            sets: ["cornerRadius.x=1"], baseObject: nil, home: home)
+        check("t14: buildDocument theme 已知字段非法子键报错",
+              themeDotKnown.errors.count == 1
+              && themeDotKnown.errors[0].contains("不支持的点号键"))
+    }
+
+    // E. mergeIntoFile：新建 / 追加 / 同 id 替换 / 保留未知键 / 坏文件拒绝覆盖
+    do {
+        let fresh = Authoring.mergeIntoFile(existingData: nil, topKey: "themes", entry: ["id": "a", "parent": "cream"])
+        let freshObj = fresh.data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let freshList = freshObj?["themes"] as? [[String: Any]]
+        check("t14: mergeIntoFile nil → 新建 {themes:[entry]}",
+              fresh.errors.isEmpty && freshList?.count == 1 && freshList?.first?["id"] as? String == "a")
+        let existing = Data(#"{"extraTop":{"k":1},"themes":[{"id":"keep","parent":"cream","myNote":"hi"}]}"#.utf8)
+        let appended = Authoring.mergeIntoFile(existingData: existing, topKey: "themes",
+                                               entry: ["id": "b", "parent": "paper"])
+        let appObj = appended.data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let appList = appObj?["themes"] as? [[String: Any]]
+        check("t14: mergeIntoFile 追加新条目 + 保留顶层未知键与旧条目未知键",
+              appended.errors.isEmpty && appList?.count == 2
+              && appList?.first?["id"] as? String == "keep"
+              && appList?.first?["myNote"] as? String == "hi"
+              && appList?.last?["id"] as? String == "b"
+              && (appObj?["extraTop"] as? [String: Any])?["k"] as? Int == 1)
+        let replaced = Authoring.mergeIntoFile(existingData: existing, topKey: "themes",
+                                               entry: ["id": "keep", "parent": "mono", "bar": 2])
+        let repObj = replaced.data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let repList = repObj?["themes"] as? [[String: Any]]
+        check("t14: mergeIntoFile 同 id 替换首个（条目数不变、旧键不残留）",
+              replaced.errors.isEmpty && repList?.count == 1
+              && repList?.first?["parent"] as? String == "mono"
+              && (repList?.first?["bar"] as? Int) == 2
+              && repList?.first?["myNote"] == nil)
+        let arrayForm = Data(#"[{"id":"legacy","parent":"cream"}]"#.utf8)
+        let fromArray = Authoring.mergeIntoFile(existingData: arrayForm, topKey: "themes",
+                                                entry: ["id": "b"])
+        let arrOut = fromArray.data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        check("t14: mergeIntoFile 旧顶层数组形态迁移为 {themes:[...]}",
+              fromArray.errors.isEmpty
+              && (arrOut?["themes"] as? [[String: Any]])?.count == 2
+              && (arrOut?["themes"] as? [[String: Any]])?.first?["id"] as? String == "legacy")
+        let badJSON = Authoring.mergeIntoFile(existingData: Data("not-json".utf8), topKey: "themes", entry: ["id": "b"])
+        check("t14: mergeIntoFile 已有文件非法 JSON → 拒绝覆盖（data 为 nil）",
+              badJSON.data == nil && badJSON.errors == ["已有用户文件不是合法 JSON，拒绝覆盖（请先修复或删除该文件）"])
+        let topObj = Authoring.mergeIntoFile(existingData: Data(#"{"themes":{}}"#.utf8), topKey: "themes", entry: ["id": "b"])
+        check("t14: mergeIntoFile themes 非数组 → 拒绝覆盖",
+              topObj.data == nil && topObj.errors == ["已有用户文件的 themes 必须是数组，拒绝覆盖"])
+        let badElem = Authoring.mergeIntoFile(existingData: Data(#"{"themes":[1]}"#.utf8), topKey: "themes", entry: ["id": "b"])
+        check("t14: mergeIntoFile themes 含非对象 → 拒绝覆盖",
+              badElem.data == nil && badElem.errors == ["已有用户文件的 themes 数组中含有非对象条目，拒绝覆盖"])
+        let badArrElem = Authoring.mergeIntoFile(existingData: Data(#"[1]"#.utf8), topKey: "themes", entry: ["id": "b"])
+        check("t14: mergeIntoFile 旧数组含非对象 → 拒绝覆盖",
+              badArrElem.data == nil && badArrElem.errors == ["已有用户文件数组中含有非对象条目，拒绝覆盖"])
+        let topScalar = Authoring.mergeIntoFile(existingData: Data("123".utf8), topKey: "themes", entry: ["id": "b"])
+        check("t14: mergeIntoFile 顶层标量 → 拒绝覆盖",
+              topScalar.data == nil && topScalar.errors == ["已有用户文件顶层必须是对象或数组，拒绝覆盖"])
+        let styleMerge = Authoring.mergeIntoFile(existingData: nil, topKey: "styles", entry: ["id": "s1"])
+        let styleObj = styleMerge.data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        check("t14: mergeIntoFile style 侧 topKey=styles",
+              styleMerge.errors.isEmpty && (styleObj?["styles"] as? [[String: Any]])?.first?["id"] as? String == "s1")
+    }
+
+    // F. templateObject / templateEntries：模板与 exampleJSON 同源
+    do {
+        let themeTemplate = Authoring.templateObject(kind: .theme)
+        let themeEntries = Authoring.templateEntries(kind: .theme)
+        let themeIDs = themeEntries.compactMap { $0["id"] as? String }
+        check("t14: templateObject theme 含 _readme 与 themes 数组",
+              themeTemplate["_readme"] != nil && themeIDs == ["ocean", "my-paper", "ink-frame"])
+        let ocean = themeEntries.first { $0["id"] as? String == "ocean" }
+        let myPaper = themeEntries.first { $0["id"] as? String == "my-paper" }
+        let inkFrame = themeEntries.first { $0["id"] as? String == "ink-frame" }
+        check("t14: template ocean 含 version/parents",
+              (ocean?["version"] as? Int) == 1
+              && (ocean?["parents"] as? [String]) == ["cream", "paper"]
+              && (ocean?["parent"] as? String) == "cream")
+        check("t14: template my-paper 含内联 style（barHeight 24 / rowSpacing 4）与 styleParent compact",
+              (myPaper?["styleParent"] as? String) == "compact"
+              && ((myPaper?["style"] as? [String: Any])?["barHeight"] as? Int) == 24
+              && ((myPaper?["style"] as? [String: Any])?["rowSpacing"] as? Int) == 4)
+        check("t14: template ink-frame 含 styleRef dense-hint",
+              inkFrame?["styleRef"] as? String == "dense-hint"
+              && inkFrame?["parent"] as? String == "mono")
+        let styleEntries = Authoring.templateEntries(kind: .style)
+        let styleIDs = styleEntries.compactMap { $0["id"] as? String }
+        let dense = styleEntries.first { $0["id"] as? String == "dense-hint" }
+        check("t14: templateObject style 模板含 _readme 与 2 套示例（dense-hint/wide-relaxed）",
+              Authoring.templateObject(kind: .style)["_readme"] != nil
+              && styleIDs == ["dense-hint", "wide-relaxed"]
+              && (dense?["version"] as? Int) == 1
+              && (dense?["parents"] as? [String]) == ["compact", "standard"]
+              && (dense?["parent"] as? String) == "compact")
+        let themeSelfParse = MainActor.assumeIsolated {
+            InputBubbleThemeCatalog.parseUserThemes(data: Data(InputBubbleThemeCatalog.exampleJSON().utf8))
+        }
+        let styleSelfParse = MainActor.assumeIsolated {
+            InputBubbleStyleCatalog.parseUserStyles(data: Data(InputBubbleStyleCatalog.exampleJSON().utf8))
+        }
+        check("t14: 主题模板自校验零 warnings / 零 errors",
+              themeSelfParse.warnings.isEmpty
+              && Authoring.classify(kind: .theme, warnings: themeSelfParse.warnings).errors.isEmpty)
+        check("t14: 样式模板自校验零 warnings / 零 errors",
+              styleSelfParse.warnings.isEmpty
+              && Authoring.classify(kind: .style, warnings: styleSelfParse.warnings).errors.isEmpty)
+    }
+
+    // G. InputBubbleSpecReport：字段 schema / themeEntry / styleEntry / styleBindingDescription / exportPayload
+    MainActor.assumeIsolated {
+        let home = tmpDir("t14-report-home")
+        defer {
+            try? FileManager.default.removeItem(atPath: home)
+            _ = InputBubbleThemeCatalog.reloadUserThemes(home: home)
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: home)
+            InputBubbleThemeFiles.homeOverride = nil
+            InputBubbleStyleFiles.homeOverride = nil
+        }
+        let themeFields = InputBubbleSpecFieldCatalog.themeFields
+        let styleFields = InputBubbleSpecFieldCatalog.styleFields
+        let themeSchema = Report.fieldSchema(kind: .theme)
+        let styleSchema = Report.fieldSchema(kind: .style)
+        check("t14: fieldSchema theme 属性键集 == themeFields（47）",
+              themeFields.count == 47 && Set(themeSchema.keys) == Set(themeFields))
+        check("t14: fieldSchema style 属性键集 == styleFields（100）",
+              styleFields.count == 100 && Set(styleSchema.keys) == Set(styleFields))
+        let cream = InputBubbleThemeCatalog.activeTheme(id: "cream")
+        let creamEntry = Report.themeEntry(cream)
+        check("t14: themeEntry(cream) 键集恒 47 且与字段清单一致",
+              Set(creamEntry.keys) == Set(themeFields))
+        let accent = creamEntry["accent"] as? [String: Any]
+        check("t14: themeEntry(cream) 颜色双槽 / buttonStyle / 绑定描述 / font 键齐全",
+              Set((accent ?? [:]).keys) == ["light", "dark"]
+              && accent?["light"] is String && accent?["dark"] is String
+              && creamEntry["buttonStyle"] as? String == "gradientPill"
+              && (creamEntry["parents"] as? [String]) == ["cream"]
+              && (creamEntry["parent"] as? String) == "cream"
+              && (creamEntry["styleRef"] as? String) == nil
+              && creamEntry["styleRef"] is NSNull
+              && creamEntry["style"] is NSNull
+              && creamEntry["styleParent"] is NSNull
+              && creamEntry["version"] is Int
+              && Set((creamEntry["font"] as? [String: Any] ?? [:]).keys).isSubset(of: ["family", "size", "weight"]))
+        let standard = InputBubbleStyleCatalog.activeStyle(id: "standard")
+        let standardEntry = Report.styleEntry(standard)
+        check("t14: styleEntry(standard) 键集恒 100 且 parent/version/parents 正确",
+              Set(standardEntry.keys) == Set(styleFields)
+              && standardEntry["parent"] as? String == "standard"
+              && (standardEntry["version"] as? Int) == 1
+              && (standardEntry["parents"] as? [String]) == ["standard"])
+        check("t14: styleEntry numeric 字段以数值形态出现（barHeight / lineHeightMultiple）",
+              standardEntry["barHeight"] is Double && standardEntry["lineHeightMultiple"] is Double
+              && (standardEntry["lineHeightMultiple"] as? Double) == 1.0
+              && standardEntry["showHint"] is Bool
+              && standardEntry["id"] as? String == "standard")
+        check("t14: styleBindingDescription none / ref / inline（含/不含 parent）",
+              Report.styleBindingDescription(.none) as NSDictionary == ["kind": "none"] as NSDictionary
+              && Report.styleBindingDescription(.ref("x")) as NSDictionary == ["kind": "ref", "ref": "x"] as NSDictionary
+              && Report.styleBindingDescription(.inline(style: BubbleStyleDocument(), parent: "compact")) as NSDictionary
+                   == ["kind": "inline", "parent": "compact"] as NSDictionary
+              && Report.styleBindingDescription(.inline(style: BubbleStyleDocument(), parent: nil)) as NSDictionary
+                   == ["kind": "inline"] as NSDictionary)
+
+        // 用户文件回查：styleRef / parents / style 内联字段从用户文件原文取
+        let vb = home + "/.vibefocus"
+        try? FileManager.default.createDirectory(atPath: vb, withIntermediateDirectories: true)
+        let userThemes = #"""
+        {"themes":[
+          {"id":"u1","parent":"paper","styleRef":"dense-hint","parents":["paper","sakura"],"foo":1},
+          {"id":"u2","parent":"cream","styleParent":"compact","style":{"barHeight":24},"accent":"#123456"}
+        ]}
+        """#
+        let userThemesData = Data(userThemes.utf8)
+        try? userThemesData.write(to: URL(fileURLWithPath: InputBubbleThemeFiles.themesPath(home: home)))
+        let parsedUser = InputBubbleThemeCatalog.parseUserThemes(data: userThemesData, home: home)
+        let u1Entry = parsedUser.themes["u1"].map { Report.themeEntry($0, home: home) } ?? [:]
+        let u2Entry = parsedUser.themes["u2"].map { Report.themeEntry($0, home: home) } ?? [:]
+        check("t14: themeEntry 用户主题回查（parents 去重保持顺序 / styleRef / style 为 NSNull）",
+              Set(u1Entry.keys) == Set(themeFields)
+              && (u1Entry["parents"] as? [String]) == ["paper", "sakura"]
+              && (u1Entry["parent"] as? String) == "paper"
+              && (u1Entry["styleRef"] as? String) == "dense-hint"
+              && u1Entry["style"] is NSNull
+              && Set((u1Entry["accent"] as? [String: Any] ?? [:]).keys) == ["light", "dark"]
+              && (u1Entry["accent"] as? [String: Any])?["light"] is String)
+        check("t14: themeEntry 用户主题内联 style（styleParent + style 对象）",
+              (u2Entry["styleParent"] as? String) == "compact"
+              && (u2Entry["style"] as? [String: Any])?["barHeight"] as? Double == 24
+              && u2Entry["styleRef"] is NSNull
+              && (u2Entry["parents"] as? [String]) == ["cream"]
+              && (u2Entry["accent"] as? [String: Any])?["light"] as? String == "#123456"
+              && (u2Entry["accent"] as? [String: Any])?["dark"] as? String == "#123456")
+        _ = InputBubbleThemeCatalog.reloadUserThemes(home: home)
+
+        // exportPayload
+        let exported = Report.exportPayload(kind: .theme, home: home)
+        check("t14: exportPayload theme 基本键与计数（47/47）",
+              exported["ok"] as? Bool == true && exported["exitCode"] as? Int == 0
+              && exported["kind"] as? String == "theme"
+              && (exported["fields"] as? [String])?.count == 47
+              && (exported["spec"] as? [String: Any])?.count == 47
+              && exported["resolved"] is [String: Any]
+              && exported["effective"] == nil
+              && (exported["warnings"] as? [String])?.isEmpty == true
+              && (exported["errors"] as? [String])?.isEmpty == true)
+        let exportedStyle = Report.exportPayload(kind: .style, home: home)
+        check("t14: exportPayload style 含 resolved 与 effective（100/100）",
+              exportedStyle["ok"] as? Bool == true && exportedStyle["exitCode"] as? Int == 0
+              && exportedStyle["kind"] as? String == "style"
+              && (exportedStyle["fields"] as? [String])?.count == 100
+              && (exportedStyle["spec"] as? [String: Any])?.count == 100
+              && (exportedStyle["resolved"] as? [String: Any])?["id"] as? String == "standard"
+              && (exportedStyle["effective"] as? [String: Any])?["id"] is String)
+        let exportedMono = Report.exportPayload(kind: .theme, home: home, id: "mono")
+        check("t14: exportPayload theme --id mono 解析指定主题",
+              (exportedMono["resolved"] as? [String: Any])?["id"] as? String == "mono")
+        let exportedOverride = Report.exportPayload(
+            kind: .theme, home: home, resolvedOverride: Report.themeEntry(cream),
+            effectiveOverride: ["k": 1], warnings: ["未知字段（foo），原样保留"], errors: [])
+        check("t14: exportPayload resolvedOverride / warnings 透传",
+              (exportedOverride["resolved"] as? [String: Any])?["id"] as? String == "cream"
+              && (exportedOverride["warnings"] as? [String]) == ["未知字段（foo），原样保留"])
+        let exportedFail = Report.exportPayload(kind: .style, home: home, errors: ["坏了"])
+        check("t14: exportPayload 有 errors → ok=false / exitCode=6",
+              exportedFail["ok"] as? Bool == false && exportedFail["exitCode"] as? Int == 6
+              && (exportedFail["errors"] as? [String]) == ["坏了"])
     }
 }

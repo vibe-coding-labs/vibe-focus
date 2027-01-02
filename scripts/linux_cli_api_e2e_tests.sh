@@ -30,7 +30,27 @@ printf '{"port":%s,"token":"%s"}' "$PORT" "$TOKEN" > "$TH/.vibefocus/hook-config
 cat > "$TH/mock_app.py" <<'PY'
 import http.server, json, sys, os
 PORT = int(sys.argv[1]); TOKEN = sys.argv[2]; LOG = sys.argv[3]
-SETTINGS = {"writable": [{"key": "bubble.theme"}], "bubble": {"theme": "cream"}}
+def _bubble_payload():
+    theme_fields = ["id", "name", "version", "parents", "parent", "styleRef", "styleParent", "style"] + [f"t{i}" for i in range(39)]
+    style_fields = ["id", "name", "version", "parents", "parent"] + [f"s{i}" for i in range(95)]
+    resolved_theme = {"id": "cream", "name": "奶油", "version": 1, "parents": ["cream"], "parent": "cream", "styleRef": None, "styleParent": None, "style": None}
+    resolved_theme.update({f"t{i}": i for i in range(39)})
+    resolved_style = {"id": "standard", "name": "标准", "version": 1, "parents": ["standard"], "parent": "standard"}
+    resolved_style.update({f"s{i}": i for i in range(95)})
+    return {
+        "writable": [{"key": "bubble.theme"}, {"key": "bubble.style"}],
+        "bubble": {
+            "theme": "cream", "style": "standard",
+            "themeTokens": theme_fields, "styleTokens": style_fields,
+            "themeSchema": {k: {"type": "string"} for k in theme_fields},
+            "styleSchema": {k: {"type": "number"} for k in style_fields},
+            "resolvedTheme": resolved_theme, "resolvedStyle": resolved_style,
+            "effectiveStyle": resolved_style,
+            "themeBinding": {"kind": "none"},
+        },
+    }
+
+SETTINGS = _bubble_payload()
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def _send(self, code, obj):
@@ -115,6 +135,19 @@ echo "$CALL2" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d
 CALL3=$(mcp_call '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"vibefocus_window_move_main","arguments":{}}}')
 echo "$CALL3" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; sys.exit(0 if r["isError"]==True else 1)' \
   && check "B5 MCP 必填参数缺失 → isError true" 0 || check "B5 MCP 必填参数缺失 → isError true" 1
+
+# ---- C. settings/MCP 通道暴露完整 token 清单与当前解析结果（T4）----
+OUT=$(run settings get); RC=$?
+[ "$RC" -eq 0 ] && echo "$OUT" | python3 -c 'import json,sys; b=json.load(sys.stdin)["data"]["bubble"]; sys.exit(0 if len(b["themeTokens"])==47 and len(b["styleTokens"])==100 and "styleRef" in b["themeTokens"] and "version" in b["styleTokens"] else 1)' \
+  && check "C1 CLI settings get 暴露 themeTokens(47) / styleTokens(100)" 0 || check "C1 CLI settings get 暴露 themeTokens(47) / styleTokens(100)" 1
+echo "$OUT" | python3 -c 'import json,sys; b=json.load(sys.stdin)["data"]["bubble"]; sys.exit(0 if len(b["themeSchema"])==47 and len(b["styleSchema"])==100 else 1)' \
+  && check "C2 CLI settings get 暴露 themeSchema(47) / styleSchema(100)" 0 || check "C2 CLI settings get 暴露 themeSchema(47) / styleSchema(100)" 1
+echo "$OUT" | python3 -c 'import json,sys; b=json.load(sys.stdin)["data"]["bubble"]; sys.exit(0 if b["resolvedTheme"]["id"]=="cream" and len(b["resolvedTheme"])==47 and b["resolvedStyle"]["id"]=="standard" and len(b["resolvedStyle"])==100 and len(b["effectiveStyle"])==100 and b["themeBinding"]["kind"]=="none" else 1)' \
+  && check "C3 CLI settings get 暴露 resolvedTheme/resolvedStyle/effectiveStyle(100)/themeBinding" 0 || check "C3 CLI settings get 暴露 resolvedTheme/resolvedStyle/effectiveStyle(100)/themeBinding" 1
+CALL4=$(mcp_call '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"vibefocus_settings"}}')
+echo "$CALL4" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"]); b=d["data"]["bubble"]; sys.exit(0 if (not r["isError"]) and d["ok"] and len(b["themeTokens"])==47 and len(b["styleTokens"])==100 and len(b["themeSchema"])==47 and len(b["styleSchema"])==100 and b["themeBinding"]["kind"]=="none" else 1)' \
+  && check "C4 MCP vibefocus_settings 透传完整 token 清单与解析结果" 0 || check "C4 MCP vibefocus_settings 透传完整 token 清单与解析结果" 1
+grep -q "GET /api/v1/settings" "$TH/requests.log" && check "C5 settings 通道走模拟 App HTTP API（非本地直读）" 0 || check "C5 settings 通道走模拟 App HTTP API（非本地直读）" 1
 
 echo ""
 echo "linux_cli_api_e2e_tests: $((PASS+FAIL)) checks, $PASS passed, $FAIL failed"

@@ -73,6 +73,29 @@ public enum AgentCLI {
             return runBubbleThemeListOnMain(home: home)
         case .bubbleStyleList:
             return runBubbleStyleListOnMain(home: home)
+        // T4：主题/样式自建·校验·导出（纯本地，不依赖 App）
+        case .bubbleThemeTemplate:
+            return runOnMain { runBubbleTemplate(kind: .theme) }
+        case .bubbleStyleTemplate:
+            return runOnMain { runBubbleTemplate(kind: .style) }
+        case .bubbleThemeValidate(let file, let stdin):
+            return runOnMain { runBubbleValidate(kind: .theme, file: file, stdin: stdin, home: home) }
+        case .bubbleStyleValidate(let file, let stdin):
+            return runOnMain { runBubbleValidate(kind: .style, file: file, stdin: stdin, home: home) }
+        case .bubbleThemeExport(let id, let file, let stdin):
+            return runOnMain { runBubbleExport(kind: .theme, id: id, file: file, stdin: stdin, home: home) }
+        case .bubbleStyleExport(let id, let file, let stdin):
+            return runOnMain { runBubbleExport(kind: .style, id: id, file: file, stdin: stdin, home: home) }
+        case .bubbleThemeCreate(let id, let name, let from, let sets, let file, let stdin):
+            return runOnMain {
+                runBubbleCreate(kind: .theme, id: id, name: name, from: from,
+                                sets: sets, file: file, stdin: stdin, home: home)
+            }
+        case .bubbleStyleCreate(let id, let name, let from, let sets, let file, let stdin):
+            return runOnMain {
+                runBubbleCreate(kind: .style, id: id, name: name, from: from,
+                                sets: sets, file: file, stdin: stdin, home: home)
+            }
         // 第四十八轮 T2：AI 自配置命令——全部本地执行（不依赖 App 在跑）
         case .help:
             print(AgentCLIRouter.usage)
@@ -220,7 +243,11 @@ public enum AgentCLI {
             rows.append(["id": theme.id, "name": theme.name, "builtin": false,
                          "parent": theme.baseID])
         }
-        var payload: [String: Any] = ["count": rows.count, "themes": rows]
+        var payload: [String: Any] = [
+            "count": rows.count, "themes": rows,
+            "fields": InputBubbleSpecFieldCatalog.themeFields,
+            "spec": InputBubbleSpecReport.fieldSchema(kind: .theme)
+        ]
         if !result.warnings.isEmpty { payload["warnings"] = result.warnings }
         printJSON(payload)
         return AgentCLIExitCode.ok
@@ -250,10 +277,416 @@ public enum AgentCLI {
             rows.append(["id": style.id, "name": style.name, "builtin": false,
                          "parent": style.baseID])
         }
-        var payload: [String: Any] = ["count": rows.count, "styles": rows]
+        var payload: [String: Any] = [
+            "count": rows.count, "styles": rows,
+            "fields": InputBubbleSpecFieldCatalog.styleFields,
+            "spec": InputBubbleSpecReport.fieldSchema(kind: .style)
+        ]
         if !result.warnings.isEmpty { payload["warnings"] = result.warnings }
         printJSON(payload)
         return AgentCLIExitCode.ok
+    }
+
+    // MARK: - T4：主题 / 样式 自建 · 校验 · 导出（纯本地；不访问 App HTTP API）
+
+    /// 本地命令统一主线程派发（与 runBubble*ListOnMain 同款：主线程直跑，否则 sync 到 main）。
+    private static func runOnMain(_ body: @MainActor () -> Int32) -> Int32 {
+        if Thread.isMainThread {
+            return MainActor.assumeIsolated { body() }
+        }
+        var code: Int32 = AgentCLIExitCode.operationFailed
+        DispatchQueue.main.sync {
+            code = MainActor.assumeIsolated { body() }
+        }
+        return code
+    }
+
+    private static func specUserFilePath(kind: InputBubbleSpecAuthoring.Kind, home: String) -> String {
+        kind == .theme
+            ? InputBubbleThemeFiles.themesPath(home: home)
+            : InputBubbleStyleFiles.stylesPath(home: home)
+    }
+
+    /// 统一失败输出：{ok:false, kind, path?, id?, errors, warnings, exitCode:6}。
+    @MainActor
+    private static func printBubbleFailure(
+        kind: InputBubbleSpecAuthoring.Kind,
+        messages: [String],
+        warnings: [String] = [],
+        path: String? = nil,
+        id: String? = nil
+    ) -> Int32 {
+        var payload: [String: Any] = [
+            "ok": false, "kind": kind.rawValue,
+            "errors": messages, "warnings": warnings, "exitCode": 6
+        ]
+        if let path { payload["path"] = path }
+        if let id { payload["id"] = id }
+        printJSON(payload)
+        return AgentCLIExitCode.operationFailed
+    }
+
+    /// bubble theme|style template：输出 exampleJSON()（直接可另存为 ~/.vibefocus/bubble-*.json）。
+    @MainActor
+    private static func runBubbleTemplate(kind: InputBubbleSpecAuthoring.Kind) -> Int32 {
+        let raw = kind == .theme
+            ? InputBubbleThemeCatalog.exampleJSON()
+            : InputBubbleStyleCatalog.exampleJSON()
+        if let data = raw.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            printJSON(obj)
+        } else {
+            print(raw)
+        }
+        return AgentCLIExitCode.ok
+    }
+
+    /// bubble theme|style validate [--file|--stdin|无参用户文件]。
+    @MainActor
+    private static func runBubbleValidate(
+        kind: InputBubbleSpecAuthoring.Kind,
+        file: String?,
+        stdin: Bool,
+        home: String
+    ) -> Int32 {
+        let userPath = specUserFilePath(kind: kind, home: home)
+        var source = "user"
+        var pathShown: String? = userPath
+        var data: Data
+        if stdin {
+            source = "stdin"
+            pathShown = nil
+            data = FileHandle.standardInput.readDataToEndOfFile()
+        } else if let file {
+            source = "file"
+            let expanded = (file as NSString).expandingTildeInPath
+            pathShown = expanded
+            guard FileManager.default.fileExists(atPath: expanded) else {
+                return printValidateFailure(kind: kind, source: source, path: expanded,
+                                            message: "文件不存在（\(expanded)）")
+            }
+            do {
+                data = try Data(contentsOf: URL(fileURLWithPath: expanded))
+            } catch {
+                return printValidateFailure(kind: kind, source: source, path: expanded,
+                                            message: "文件无法读取（\(expanded)）：\(error.localizedDescription)")
+            }
+        } else {
+            guard FileManager.default.fileExists(atPath: userPath) else {
+                // 用户文件不存在：空集、ok、零告警（与 list 缺失口径一致）
+                var payload: [String: Any] = [
+                    "ok": true, "kind": kind.rawValue, "source": source, "path": userPath,
+                    "count": 0, "entries": [String](), "errors": [String](),
+                    "warnings": [String](), "exitCode": 0
+                ]
+                payload["ok"] = true
+                printJSON(payload)
+                return AgentCLIExitCode.ok
+            }
+            do {
+                data = try Data(contentsOf: URL(fileURLWithPath: userPath))
+            } catch {
+                return printValidateFailure(kind: kind, source: source, path: userPath,
+                                            message: "文件无法读取（\(userPath)）：\(error.localizedDescription)")
+            }
+        }
+        let rawWarnings: [String]
+        let ids: [String]
+        if kind == .theme {
+            let result = InputBubbleThemeCatalog.parseUserThemes(data: data, home: home)
+            rawWarnings = result.warnings
+            ids = result.themes.keys.sorted()
+        } else {
+            let result = InputBubbleStyleCatalog.parseUserStyles(data: data)
+            rawWarnings = result.warnings
+            ids = result.styles.keys.sorted()
+        }
+        let split = InputBubbleSpecAuthoring.classify(kind: kind, warnings: rawWarnings)
+        let code = split.errors.isEmpty ? AgentCLIExitCode.ok : AgentCLIExitCode.operationFailed
+        var payload: [String: Any] = [
+            "ok": split.errors.isEmpty, "kind": kind.rawValue, "source": source,
+            "count": ids.count, "entries": ids,
+            "errors": split.errors, "warnings": split.warnings, "exitCode": Int(code)
+        ]
+        if let pathShown { payload["path"] = pathShown }
+        printJSON(payload)
+        return code
+    }
+
+    @MainActor
+    private static func printValidateFailure(
+        kind: InputBubbleSpecAuthoring.Kind,
+        source: String,
+        path: String?,
+        message: String
+    ) -> Int32 {
+        var payload: [String: Any] = [
+            "ok": false, "kind": kind.rawValue, "source": source,
+            "count": 0, "entries": [String](), "errors": [message],
+            "warnings": [String](), "exitCode": 6
+        ]
+        if let path { payload["path"] = path }
+        printJSON(payload)
+        return AgentCLIExitCode.operationFailed
+    }
+
+    /// bubble theme|style export [--id <id>] [--file|--stdin]。
+    @MainActor
+    private static func runBubbleExport(
+        kind: InputBubbleSpecAuthoring.Kind,
+        id: String?,
+        file: String?,
+        stdin: Bool,
+        home: String
+    ) -> Int32 {
+        let homeWarningsRaw: [String]
+        if kind == .theme {
+            homeWarningsRaw = InputBubbleThemeCatalog.reloadUserThemes(home: home)
+        } else {
+            homeWarningsRaw = InputBubbleStyleCatalog.reloadUserStyles(home: home)
+        }
+        var rawWarnings = homeWarningsRaw
+        var extraWarnings: [String] = []
+        var resolvedOverride: Any?
+        var effectiveOverride: Any?
+        if stdin || file != nil {
+            let data: Data
+            if stdin {
+                data = FileHandle.standardInput.readDataToEndOfFile()
+            } else if let file {
+                let expanded = (file as NSString).expandingTildeInPath
+                guard FileManager.default.fileExists(atPath: expanded) else {
+                    return printBubbleFailure(kind: kind, messages: ["文件不存在（\(expanded)）"])
+                }
+                do {
+                    data = try Data(contentsOf: URL(fileURLWithPath: expanded))
+                } catch {
+                    return printBubbleFailure(kind: kind,
+                                              messages: ["文件无法读取（\(expanded)）：\(error.localizedDescription)"])
+                }
+            } else {
+                data = Data()
+            }
+            let parsed = InputBubbleSpecAuthoring.parseEntryObject(kind: kind, data: data)
+            guard let entry = parsed.object else {
+                return printBubbleFailure(kind: kind, messages: [parsed.error ?? "条目无法解析"])
+            }
+            let userPath = specUserFilePath(kind: kind, home: home)
+            var existing: Data?
+            if FileManager.default.fileExists(atPath: userPath) {
+                existing = try? Data(contentsOf: URL(fileURLWithPath: userPath))
+            }
+            let merged = InputBubbleSpecAuthoring.mergeIntoFile(
+                existingData: existing, topKey: InputBubbleSpecAuthoring.topKey(kind), entry: entry)
+            guard let mergedData = merged.data else {
+                return printBubbleFailure(kind: kind, messages: merged.errors)
+            }
+            let entryID = (entry["id"] as? String) ?? id ?? ""
+            if kind == .theme {
+                let r = InputBubbleThemeCatalog.parseUserThemes(data: mergedData, home: home)
+                rawWarnings = r.warnings
+                if let spec = r.themes[entryID] {
+                    resolvedOverride = InputBubbleSpecReport.themeEntry(spec, home: home, rawData: mergedData)
+                }
+            } else {
+                let r = InputBubbleStyleCatalog.parseUserStyles(data: mergedData)
+                rawWarnings = r.warnings
+                if let spec = r.styles[entryID] {
+                    let obj = InputBubbleSpecReport.styleEntry(spec)
+                    resolvedOverride = obj
+                    effectiveOverride = obj
+                }
+            }
+        } else if let id {
+            let exists: Bool
+            if kind == .theme {
+                exists = InputBubbleThemeCatalog.builtinsByID[id] != nil
+                    || InputBubbleThemeCatalog.userThemes[id] != nil
+            } else {
+                exists = InputBubbleStyleCatalog.builtinsByID[id] != nil
+                    || InputBubbleStyleCatalog.userStyles[id] != nil
+            }
+            if !exists {
+                extraWarnings.append("id（\(id)）不存在，回落默认\(kind == .theme ? "主题" : "样式")")
+            }
+        }
+        let split = InputBubbleSpecAuthoring.classify(kind: kind, warnings: rawWarnings + extraWarnings)
+        let payload = InputBubbleSpecReport.exportPayload(
+            kind: kind, home: home, id: id,
+            resolvedOverride: resolvedOverride, effectiveOverride: effectiveOverride,
+            warnings: split.warnings, errors: split.errors)
+        printJSON(payload)
+        return split.errors.isEmpty ? AgentCLIExitCode.ok : AgentCLIExitCode.operationFailed
+    }
+
+    /// bubble theme|style create [--id] [--name] [--from] [--set]... [--file|--stdin]。
+    @MainActor
+    private static func runBubbleCreate(
+        kind: InputBubbleSpecAuthoring.Kind,
+        id: String?,
+        name: String?,
+        from: String?,
+        sets: [String],
+        file: String?,
+        stdin: Bool,
+        home: String
+    ) -> Int32 {
+        var baseObject: [String: Any]?
+        if stdin || file != nil {
+            let data: Data
+            if stdin {
+                data = FileHandle.standardInput.readDataToEndOfFile()
+            } else if let file {
+                let expanded = (file as NSString).expandingTildeInPath
+                guard FileManager.default.fileExists(atPath: expanded) else {
+                    return printBubbleFailure(kind: kind, messages: ["文件不存在（\(expanded)）"])
+                }
+                do {
+                    data = try Data(contentsOf: URL(fileURLWithPath: expanded))
+                } catch {
+                    return printBubbleFailure(kind: kind,
+                                              messages: ["文件无法读取（\(expanded)）：\(error.localizedDescription)"])
+                }
+            } else {
+                data = Data()
+            }
+            let parsed = InputBubbleSpecAuthoring.parseEntryObject(kind: kind, data: data)
+            guard let object = parsed.object else {
+                return printBubbleFailure(kind: kind, messages: [parsed.error ?? "条目无法解析"])
+            }
+            baseObject = object
+        }
+        let rawID: String
+        if let id {
+            rawID = id
+        } else if let baseID = baseObject?["id"] as? String {
+            rawID = baseID
+        } else {
+            rawID = ""
+        }
+        let trimmedID = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedID.isEmpty else {
+            return printBubbleFailure(kind: kind, messages: ["缺少 id（用 --id 指定，或在 --file/--stdin 条目内写 id）"])
+        }
+        let built = InputBubbleSpecAuthoring.buildDocument(
+            kind: kind, id: trimmedID, name: name, from: from, sets: sets,
+            baseObject: baseObject, home: home)
+        if !built.errors.isEmpty {
+            return printBubbleFailure(kind: kind, messages: built.errors, warnings: built.warnings, id: trimmedID)
+        }
+        let path = specUserFilePath(kind: kind, home: home)
+        let fm = FileManager.default
+        var existing: Data?
+        if fm.fileExists(atPath: path) {
+            do {
+                existing = try Data(contentsOf: URL(fileURLWithPath: path))
+            } catch {
+                return printBubbleFailure(kind: kind,
+                                          messages: ["用户文件无法读取（\(path)）：\(error.localizedDescription)"],
+                                          path: path, id: trimmedID)
+            }
+        }
+        let topKey = InputBubbleSpecAuthoring.topKey(kind)
+        let action = existingEntryExists(existingData: existing, topKey: topKey, id: trimmedID)
+            ? "updated" : "created"
+        let merged = InputBubbleSpecAuthoring.mergeIntoFile(
+            existingData: existing, topKey: topKey, entry: built.object)
+        guard let mergedData = merged.data else {
+            return printBubbleFailure(kind: kind, messages: merged.errors, path: path, id: trimmedID)
+        }
+        var rawWarnings: [String]
+        var resolved: Any = NSNull()
+        if kind == .theme {
+            let r = InputBubbleThemeCatalog.parseUserThemes(data: mergedData, home: home)
+            rawWarnings = r.warnings
+            if let spec = r.themes[trimmedID] {
+                resolved = InputBubbleSpecReport.themeEntry(spec, home: home, rawData: mergedData)
+            }
+        } else {
+            let r = InputBubbleStyleCatalog.parseUserStyles(data: mergedData)
+            rawWarnings = r.warnings
+            if let spec = r.styles[trimmedID] {
+                resolved = InputBubbleSpecReport.styleEntry(spec)
+            }
+        }
+        let split = InputBubbleSpecAuthoring.classify(kind: kind, warnings: built.warnings + rawWarnings)
+        if !split.errors.isEmpty {
+            var payload: [String: Any] = [
+                "ok": false, "kind": kind.rawValue, "path": path, "id": trimmedID,
+                "errors": split.errors, "warnings": split.warnings, "exitCode": 6
+            ]
+            payload["resolved"] = NSNull()
+            printJSON(payload)
+            return AgentCLIExitCode.operationFailed
+        }
+        if let writeError = atomicWriteUserFile(data: mergedData, to: path) {
+            return printBubbleFailure(kind: kind, messages: [writeError], path: path, id: trimmedID)
+        }
+        if kind == .theme {
+            _ = InputBubbleThemeCatalog.reloadUserThemes(home: home)
+        } else {
+            _ = InputBubbleStyleCatalog.reloadUserStyles(home: home)
+        }
+        printJSON([
+            "ok": true, "kind": kind.rawValue, "path": path, "id": trimmedID,
+            "action": action, "resolved": resolved,
+            "warnings": split.warnings, "errors": [String](), "exitCode": 0
+        ] as [String: Any])
+        return AgentCLIExitCode.ok
+    }
+
+    private static func existingEntryExists(existingData: Data?, topKey: String, id: String) -> Bool {
+        guard let existingData,
+              let raw = try? JSONSerialization.jsonObject(with: existingData) else { return false }
+        let list: [Any]
+        if let dict = raw as? [String: Any] {
+            list = dict[topKey] as? [Any] ?? []
+        } else if let arr = raw as? [Any] {
+            list = arr
+        } else {
+            return false
+        }
+        return list.contains { ($0 as? [String: Any])?["id"] as? String == id }
+    }
+
+    /// 原子写用户文件：同目录临时文件（0600）→ replaceItemAt，失败回退 POSIX rename；最终 0600 复核。
+    private static func atomicWriteUserFile(data: Data, to path: String) -> String? {
+        let fm = FileManager.default
+        let dir = (path as NSString).deletingLastPathComponent
+        do {
+            try fm.createDirectory(atPath: dir, withIntermediateDirectories: true,
+                                   attributes: [.posixPermissions: 0o700])
+        } catch {
+            return "无法创建目录（\(dir)）：\(error.localizedDescription)"
+        }
+        let tmpPath = path + ".tmp.\(ProcessInfo.processInfo.processIdentifier).\(UUID().uuidString)"
+        guard fm.createFile(atPath: tmpPath, contents: data,
+                            attributes: [.posixPermissions: 0o600]) else {
+            return "无法写入临时文件（\(tmpPath)）"
+        }
+        // Linux swift-corelibs 的 replaceItemAt 已知会先删目的文件再报错（连同 rename 回滚后
+        // 还会把旧内容写回 tmp），故 Linux 直接走 POSIX rename（同目录、同文件系统，原子覆盖）。
+        #if os(Linux)
+        if rename(tmpPath, path) != 0 {
+            try? fm.removeItem(atPath: tmpPath)
+            return "原子替换失败（\(path)）：\(String(cString: strerror(errno)))"
+        }
+        #else
+        do {
+            _ = try fm.replaceItemAt(URL(fileURLWithPath: path), withItemAt: URL(fileURLWithPath: tmpPath))
+        } catch {
+            if rename(tmpPath, path) != 0 {
+                try? fm.removeItem(atPath: tmpPath)
+                return "原子替换失败（\(path)）：\(error.localizedDescription)"
+            }
+        }
+        #endif
+        do {
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        } catch {
+            return "设置文件权限 0600 失败（\(path)）：\(error.localizedDescription)"
+        }
+        return nil
     }
 
     // 本地直读：session-activity.json（App 侧持久化的会话活动快照）。

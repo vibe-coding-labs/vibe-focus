@@ -766,6 +766,7 @@ final class FakeAuditor: RestoreAuditing {
         runDomain("runBStateSweepTests") { runBStateSweepTests() }
         runDomain("runAXDirectMoveTests") { runAXDirectMoveTests() }
         runDomain("runOverlayWindowE2ETests") { runOverlayWindowE2ETests() }
+        runDomain("runBubbleAuthoringTests") { runBubbleAuthoringTests() }
         // B244：看门狗最后启动——冻结主线程的采样类测试已跑完，零干扰。
         // 2026-11-03：登记为独立域（原先直接调用），逐域覆盖率采集下也只跑一次。
         runDomain("runPerfWatchdogTests") { runPerfWatchdogTests() }

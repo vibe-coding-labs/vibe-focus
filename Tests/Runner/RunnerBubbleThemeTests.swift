@@ -535,16 +535,30 @@ extension RunnerHarness {
             check("themeExample: 模板可被 JSON 解析",
                   (try? JSONSerialization.jsonObject(with: Data(example.utf8))) != nil)
             let (exampleThemes, exampleWarnings) = InputBubbleThemeCatalog.parseUserThemes(data: Data(example.utf8))
-            check("themeExample: 模板含两套示例主题", exampleThemes.count == 2)
+            check("themeExample: 模板含三套示例主题", exampleThemes.count == 3)
             check("themeExample: 模板自身零告警（照着写不会被降级）", exampleWarnings.isEmpty)
-            check("themeExample: 模板 ocean 继承 cream、my-paper 继承 paper",
+            check("themeExample: 模板 ocean 继承 cream、my-paper 继承 paper、ink-frame 继承 mono",
                   exampleThemes["ocean"]?.baseID == "cream"
-                  && exampleThemes["my-paper"]?.baseID == "paper")
+                  && exampleThemes["my-paper"]?.baseID == "paper"
+                  && exampleThemes["ink-frame"]?.baseID == "mono")
             check("themeExample: 模板字体对象解析为 Menlo",
                   exampleThemes["my-paper"]?.font(role: .body).familyName == "Menlo")
             check("themeExample: _readme 说明条目齐备（AI 可见的格式说明）",
                   example.contains("_readme") && example.contains("parent")
                   && example.contains("#RRGGBB"))
+            check("themeExample: ink-frame 演示 styleRef / parents / version",
+                  exampleThemes["ink-frame"]?.styleBinding == .ref("dense-hint")
+                  && example.contains("\"parents\"") && example.contains("\"version\""))
+            check("themeExample: my-paper 演示内联 style（styleParent compact + barHeight 24）",
+                  exampleThemes["my-paper"]?.styleBinding == .inline(
+                      style: {
+                          var doc = BubbleStyleDocument()
+                          doc.barHeight = 24
+                          doc.rowSpacing = 4
+                          return doc
+                      }(),
+                      parent: "compact")
+                  && example.contains("\"styleParent\"") && example.contains("\"style\""))
         }
 
         // ===== T1（第四十九轮）纯逻辑层抽离后的新断言（macOS 真 AppKit 薄映射） =====

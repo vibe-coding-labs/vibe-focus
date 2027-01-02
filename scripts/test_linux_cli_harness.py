@@ -5,7 +5,7 @@ Guards the Linux real-sources CLI harness plumbing without requiring a Swift
 toolchain: the script, stub and shim files exist, the script references the
 real CLI sources, and the behavior-test script declares the expected chain
 assertions. The end-to-end assertions themselves live in
-scripts/linux_cli_harness_tests.sh (27 checks, run by validate).
+scripts/linux_cli_harness_tests.sh (75 checks, run by validate).
 """
 
 import unittest
@@ -38,6 +38,8 @@ REAL_SOURCES = [
     "Sources/Bubble/InputBubbleThemeCatalog+UserFiles.swift",
     "Sources/Bubble/InputBubbleStyle.swift",
     "Sources/Bubble/InputBubbleStyleCatalog.swift",
+    "Sources/Bubble/InputBubbleSpecAuthoring.swift",
+    "Sources/Bubble/InputBubbleSpecReport.swift",
 ]
 
 
@@ -61,7 +63,8 @@ class LinuxCliHarnessTests(unittest.TestCase):
     def test_api_e2e_script_declares_forwarding_and_mcp_chain(self):
         text = API_E2E.read_text(encoding="utf-8")
         for marker in ["mock_app.py", "127.0.0.1", "X-VibeFocus-Token",
-                       "linux_mcp_harness", "jsonrpc", "tools/call", "vibefocus_settings"]:
+                       "linux_mcp_harness", "jsonrpc", "tools/call", "vibefocus_settings",
+                       "themeTokens", "styleTokens", "themeSchema", "resolvedTheme", "themeBinding"]:
             self.assertIn(marker, text, f"API E2E 脚本缺少: {marker}")
         # 防「默认 0.0.0.0 监听」红线：仅绑 127.0.0.1
         self.assertNotIn("0.0.0.0", text)
@@ -70,7 +73,10 @@ class LinuxCliHarnessTests(unittest.TestCase):
         text = BEHAVIOR.read_text(encoding="utf-8")
         for marker in ["help", "skill install --host both", "mcp register --host both",
                        "mcp unregister --host both", "bubble theme list", "bubble style list",
-                       "VIBEFOCUS_MCP_BINARY", "不是合法 JSON"]:
+                       "VIBEFOCUS_MCP_BINARY", "不是合法 JSON",
+                       "bubble theme create", "bubble theme validate", "bubble theme template",
+                       "bubble theme export", "bubble style create", "bubble style validate",
+                       "bubble style export", "--set", "0600", "拒绝覆盖"]:
             self.assertIn(marker, text, f"端到端断言缺少: {marker}")
 
 

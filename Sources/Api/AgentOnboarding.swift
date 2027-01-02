@@ -78,6 +78,11 @@ enum AgentOnboarding {
         VibeFocusHotkeys settings get / settings set --key sound.volume --value 0.5
         VibeFocusHotkeys bubble theme list / bubble theme set --id <id>
         VibeFocusHotkeys bubble style list / bubble style set --id <id>
+        VibeFocusHotkeys bubble theme|style template     # 输出可照抄的完整模板 JSON（本地）
+        VibeFocusHotkeys bubble theme|style validate [--file <路径>|--stdin]  # 校验（本地，退出码 0/6）
+        VibeFocusHotkeys bubble theme|style export [--id <id>] [--file <路径>|--stdin]  # 导出 token 清单与解析结果（本地）
+        VibeFocusHotkeys bubble theme|style create [--id <id>] [--name <名>] [--from <parent>] [--set k=v]... [--file <路径>|--stdin]
+                                            # 创建/更新一条自定义主题或样式（本地，0600 原子写）
         VibeFocusHotkeys help                   # 全部命令与参数一览
         VibeFocusHotkeys skill list [--host claude|codex|both]
         VibeFocusHotkeys skill install [--host claude|codex|both]
@@ -96,12 +101,27 @@ enum AgentOnboarding {
            `mcp unregister --host both` 摘除。
 
         ## 给输入气泡定制主题（SKILL 配置开发）
-        1. 先 `VibeFocusHotkeys bubble theme list` 看现有主题与内置 id
-           （cream / sakura / midnight / terminal / paper / mono）。
-        2. 把想要的样式写进 `~/.vibefocus/bubble-themes.json`（UTF‑8 JSON；同目录
+        最快路径（3 步，纯命令行，不靠手写 JSON）：
+        1. `VibeFocusHotkeys bubble theme template` 打印可照抄的完整模板 JSON（含 3 套示例：
+           ocean / my-paper / ink-frame，覆盖 version / parents / styleRef / styleParent / 内联 style）。
+           再用 `VibeFocusHotkeys bubble theme list` 与 `bubble theme export` 看全部 47 个字段的
+           规范（fields）与当前解析结果（spec）。
+        2. `VibeFocusHotkeys bubble theme create --id my-ink --from cream --set accent=#1E7FC2
+           --set background.light=#FFFFFF --set background.dark=#101418` 创建并写入
+           `~/.vibefocus/bubble-themes.json`（原子写、0600、保留未知键与其它条目）；也可
+           `--name <名>`、`--set styleRef=compact`、`--set style.barHeight=24`、
+           `--set roleFonts.body.family=Menlo`；或 `--file <路径>` / `--stdin` 喂完整 JSON 条目
+           （`{...}` 单对象、`{"themes":[...]}` 或 `[...]` 单元素数组；与 `--set` 可叠加）。
+        3. `VibeFocusHotkeys bubble theme validate` 校验用户文件（或 `--file`/`--stdin`）：结构化 JSON
+           输出 ok / count / entries / errors / warnings / exitCode（合法退 0、非法退 6）。
+           然后 `bubble theme set --id my-ink` 启用（需「允许 Agent 修改设置」授权），
+           或 `settings set --key bubble.theme --value my-ink`。
+           也可直接手写 `~/.vibefocus/bubble-themes.json`（UTF‑8 JSON；同目录
            `bubble-themes.example.json` 是模板，可复制改名）。不需要的字段一律省略，
            自动从 `parent` 继承——只改 accent 一个颜色就只用写它。
-           字段：background / border / accent / accentPeach / text / dim / hint /
+           完整字段（47）：id、name、summary、parent、version、parents（父候选数组，按序回落）、
+           styleRef（引用样式 id）、styleParent（内联样式继承的样式）、style（内联版式覆盖对象）、
+           background / border / accent / accentPeach / text / dim / hint /
            buttonText / codeBackground / draftBadge / rowFill / rowBorder（颜色 "#RRGGBB" 或
            {light, dark}）、backgroundAlpha、cornerRadius、buttonStyle
            （gradientPill / solidRounded / outline / square）、buttonCornerRadius、
@@ -112,16 +132,24 @@ enum AgentOnboarding {
            headingFontSizes（{"1":20,…,"6":12}）、headingBoldMinLevel、
            headingAccentMaxLevel、roleFonts（{角色:{family,size,weight}}）、font
            （{family, size, weight}，family 必须是系统已装字体，如 Menlo）。
-        3. `settings set --key bubble.appearance --value dark|light|system` 选外观槽。
-        4. `bubble theme set --id <你的 id>` 启用（需「允许 Agent 修改设置」授权）。
-           解析告警会出现在 `bubble theme list` 的 warnings 字段，照此自检即可。
+           字段规范也可读 `bubble theme list` 的 fields/spec 或
+           `Resources/schema/bubble-theme.schema.json`。
+           可选：`settings set --key bubble.appearance --value dark|light|system` 选外观槽。
+           解析告警会出现在 `bubble theme validate` / `bubble theme list` 的 warnings 字段，照此自检即可。
 
         ## 给输入气泡定制版式（与主题独立，可任意组合）
         主题管配色，版式管排布：留白、底栏高度、提示/历史钮/握把显隐、行距、描边与历史面板几何。
-        1. `VibeFocusHotkeys bubble style list` 看内置样式（standard / compact /
-           relaxed / minimal）。
-        2. 写 `~/.vibefocus/bubble-styles.json`（模板 bubble-styles.example.json）。
-           除 id 外全可省略，按 parent 继承；字段：parent、contentInsetX、contentTopGap、
+        1. `VibeFocusHotkeys bubble style template` 打印可照抄的模板（含 dense-hint / wide-relaxed
+           两套示例，覆盖 version / parents）；`bubble style list` 与 `bubble style export` 给出
+           全部 100 个字段的规范（fields）与当前解析结果（spec / effective）。
+           内置样式 id：standard / compact / relaxed / minimal。
+        2. 命令行快速创建：`VibeFocusHotkeys bubble style create --id my-dense --from compact
+           --set barHeight=24 --set rowSpacing=4`（或 `--file <路径>` / `--stdin` 喂完整条目 JSON），
+           写入 `~/.vibefocus/bubble-styles.json`（原子写、0600、保留未知键与其它条目）；
+           `bubble style validate [--file <路径>|--stdin]` 校验并输出结构化 JSON（合法退 0、非法退 6）。
+           也可直接写 `~/.vibefocus/bubble-styles.json`（模板 bubble-styles.example.json）。
+           除 id 外全可省略，按 parent 继承；字段（100）：id、name、summary、parent、version、parents、
+           contentInsetX、contentTopGap、
            barHeight、barInsetX、controlGap、showHint、showHistoryButton、
            showResizeGrip、textInsetX、textInsetY、lineFragmentPadding、
            lineHeightMultiple、borderWidth、hasShadow；底栏几何：gripSide、
