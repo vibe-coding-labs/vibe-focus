@@ -79,6 +79,17 @@ class H(http.server.BaseHTTPRequestHandler):
         parts = self.path.split("/api/v1/", 1)[1].split("/")
         kind = parts[1] if len(parts) > 2 else ""
         action = parts[2] if len(parts) > 2 else ""
+        if action == "template":
+            if kind == "theme":
+                data = {"_readme": ["模板：复制 themes 条目改 id 即可保存"],
+                        "themes": [{"id": "ocean", "version": 1, "parents": ["ocean"]},
+                                   {"id": "my-paper", "styleParent": "compact", "style": {"barHeight": 24}},
+                                   {"id": "ink-frame", "styleRef": "dense-hint"}]}
+            else:
+                data = {"_readme": ["模板：复制 styles 条目改 id 即可保存"],
+                        "styles": [{"id": "dense-hint", "version": 1, "parents": ["compact", "standard"]},
+                                   {"id": "wide-relaxed", "version": 1, "parents": ["relaxed"]}]}
+            return self._send(200, {"ok": True, "code": "ok", "message": "", "data": data})
         if action == "validate":
             rec = body.get("record", body.get("document", body))
             raw = json.dumps(rec)
@@ -194,10 +205,10 @@ INIT=$(mcp_call '{"jsonrpc":"2.0","id":1,"method":"initialize"}')
 echo "$INIT" | python3 -c 'import json,sys; d=json.load(sys.stdin)["result"]; sys.exit(0 if d["serverInfo"]["name"]=="vibefocus" else 1)' \
   && check "B1 MCP initialize 回 serverInfo" 0 || check "B1 MCP initialize 回 serverInfo" 1
 TOOLS=$(mcp_call '{"jsonrpc":"2.0","id":2,"method":"tools/list"}')
-echo "$TOOLS" | python3 -c 'import json,sys; d=json.load(sys.stdin)["result"]["tools"]; sys.exit(0 if len(d)==23 else 1)' \
-  && check "B2 MCP tools/list 23 工具" 0 || check "B2 MCP tools/list 23 工具" 1
-echo "$TOOLS" | python3 -c 'import json,sys; names={t["name"] for t in json.load(sys.stdin)["result"]["tools"]}; want={"vibefocus_bubble_themes_list","vibefocus_bubble_styles_list","vibefocus_bubble_theme_validate","vibefocus_bubble_style_validate","vibefocus_bubble_theme_export","vibefocus_bubble_style_export","vibefocus_bubble_theme_create","vibefocus_bubble_style_create"}; sys.exit(0 if want <= names else 1)' \
-  && check "B6 MCP tools/list 含 8 个 vibefocus_bubble_*（T3）" 0 || check "B6 MCP tools/list 含 8 个 vibefocus_bubble_*（T3）" 1
+echo "$TOOLS" | python3 -c 'import json,sys; d=json.load(sys.stdin)["result"]["tools"]; sys.exit(0 if len(d)==25 else 1)' \
+  && check "B2 MCP tools/list 25 工具" 0 || check "B2 MCP tools/list 25 工具" 1
+echo "$TOOLS" | python3 -c 'import json,sys; names={t["name"] for t in json.load(sys.stdin)["result"]["tools"]}; want={"vibefocus_bubble_themes_list","vibefocus_bubble_styles_list","vibefocus_bubble_theme_template","vibefocus_bubble_style_template","vibefocus_bubble_theme_validate","vibefocus_bubble_style_validate","vibefocus_bubble_theme_export","vibefocus_bubble_style_export","vibefocus_bubble_theme_create","vibefocus_bubble_style_create"}; sys.exit(0 if want <= names else 1)' \
+  && check "B6 MCP tools/list 含 10 个 vibefocus_bubble_*（T4）" 0 || check "B6 MCP tools/list 含 10 个 vibefocus_bubble_*（T4）" 1
 CALL=$(mcp_call '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vibefocus_settings"}}')
 echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; t=r["content"][0]["text"]; d=json.loads(t); sys.exit(0 if (not r["isError"]) and d["ok"] and d["data"]["bubble"]["theme"]=="sakura" else 1)' \
   && check "B3 MCP tools/call vibefocus_settings 真打 curl 回读" 0 || check "B3 MCP tools/call vibefocus_settings 真打 curl 回读" 1
@@ -221,7 +232,7 @@ echo "$CALL4" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d
   && check "C4 MCP vibefocus_settings 透传完整 token 清单与解析结果" 0 || check "C4 MCP vibefocus_settings 透传完整 token 清单与解析结果" 1
 grep -q "GET /api/v1/settings" "$TH/requests.log" && check "C5 settings 通道走模拟 App HTTP API（非本地直读）" 0 || check "C5 settings 通道走模拟 App HTTP API（非本地直读）" 1
 
-# ---- D. 气泡主题/样式 HTTP API + MCP 工具端到端（T3：8 端点 1:1 工具）----
+# ---- D. 气泡主题/样式 HTTP API + MCP 工具端到端（T4：10 端点 1:1 工具）----
 CALL=$(mcp_call '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"vibefocus_bubble_themes_list"}}')
 echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"]); sys.exit(0 if (not r["isError"]) and d["ok"] and d["data"]["count"]==10 and len(d["data"]["fields"])==47 and d["data"]["themes"][0]["id"]=="cream" else 1)' \
   && check "D1 MCP bubble_themes_list 真打 GET /api/v1/bubble/themes（count 10 / fields 47）" 0 || check "D1 MCP bubble_themes_list 真打 GET /api/v1/bubble/themes（count 10 / fields 47）" 1
@@ -255,20 +266,29 @@ echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; sy
 CALL=$(mcp_call '{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"vibefocus_bubble_style_create","arguments":{"id":"api-style","sets":1}}}')
 echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"]); sys.exit(0 if r["isError"] and d["code"]=="bad_request" else 1)' \
   && check "D11 MCP bubble_style_create 参数形态非法 → 400 bad_request" 0 || check "D11 MCP bubble_style_create 参数形态非法 → 400 bad_request" 1
-# 8 个端点全部经真实 MCP 工具 → curl 打到模拟 App（请求日志逐条核对）
-ALL8=1
-for route in "GET /api/v1/bubble/themes" "GET /api/v1/bubble/styles" "POST /api/v1/bubble/theme/validate" "POST /api/v1/bubble/style/validate" "POST /api/v1/bubble/theme/export" "POST /api/v1/bubble/style/export" "POST /api/v1/bubble/theme/create" "POST /api/v1/bubble/style/create"; do
-  grep -q "^$route" "$TH/requests.log" || ALL8=0
+CALL=$(mcp_call '{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"vibefocus_bubble_theme_template"}}')
+echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"]); sys.exit(0 if (not r["isError"]) and d["ok"] and d["data"]["_readme"] and [t["id"] for t in d["data"]["themes"]]==["ocean","my-paper","ink-frame"] else 1)' \
+  && check "D15 MCP bubble_theme_template → POST /api/v1/bubble/theme/template（3 套示例）" 0 || check "D15 MCP bubble_theme_template → POST /api/v1/bubble/theme/template（3 套示例）" 1
+CALL=$(mcp_call '{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"vibefocus_bubble_style_template"}}')
+echo "$CALL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"]); sys.exit(0 if (not r["isError"]) and d["ok"] and d["data"]["_readme"] and [s["id"] for s in d["data"]["styles"]]==["dense-hint","wide-relaxed"] else 1)' \
+  && check "D16 MCP bubble_style_template → POST /api/v1/bubble/style/template（2 套示例）" 0 || check "D16 MCP bubble_style_template → POST /api/v1/bubble/style/template（2 套示例）" 1
+# 10 个端点全部经真实 MCP 工具 → curl 打到模拟 App（请求日志逐条核对）
+ALL10=1
+for route in "GET /api/v1/bubble/themes" "GET /api/v1/bubble/styles" "POST /api/v1/bubble/theme/template" "POST /api/v1/bubble/style/template" "POST /api/v1/bubble/theme/validate" "POST /api/v1/bubble/style/validate" "POST /api/v1/bubble/theme/export" "POST /api/v1/bubble/style/export" "POST /api/v1/bubble/theme/create" "POST /api/v1/bubble/style/create"; do
+  grep -q "^$route" "$TH/requests.log" || ALL10=0
 done
-[ "$ALL8" -eq 1 ] && check "D12 8 个 bubble 端点全被 MCP→curl 实际打到（requests.log）" 0 || check "D12 8 个 bubble 端点全被 MCP→curl 实际打到（requests.log）" 1
+[ "$ALL10" -eq 1 ] && check "D12 10 个 bubble 端点全被 MCP→curl 实际打到（requests.log）" 0 || check "D12 10 个 bubble 端点全被 MCP→curl 实际打到（requests.log）" 1
+grep -qE "^POST /api/v1/bubble/theme/template[[:space:]]*$" "$TH/requests.log" \
+  && grep -qE "^POST /api/v1/bubble/style/template[[:space:]]*$" "$TH/requests.log" \
+  && check "D17 MCP bubble_*_template 无参数不发 body（requests.log 空体）" 0 || check "D17 MCP bubble_*_template 无参数不发 body（requests.log 空体）" 1
 grep "^POST /api/v1/bubble/theme/validate" "$TH/requests.log" | grep -q '"record"' \
   && ! grep "^POST /api/v1/bubble/theme/validate" "$TH/requests.log" | grep -q '"extra"' \
   && check "D13 MCP 参数白名单透传：record 进 body、extra 被滤（requests.log）" 0 || check "D13 MCP 参数白名单透传：record 进 body、extra 被滤（requests.log）" 1
 grep "^POST /api/v1/bubble/theme/create" "$TH/requests.log" | grep -q '"sets":\["accent=#1E7FC2"\]' \
   && check "D14 bubble_theme_create body 透传 id/from/sets（requests.log）" 0 || check "D14 bubble_theme_create body 透传 id/from/sets（requests.log）" 1
 
-# ---- E. CLI --remote 转发全部 8 个 bubble 端点（T4：CLI ↔ HTTP 能力对齐）----
-# 记录 E 段起点行号，收尾用「E 段新增请求日志」核对 8 条路由全部由 CLI→curl 实际打到。
+# ---- E. CLI --remote 转发全部 10 个 bubble 端点（T4：CLI ↔ HTTP 能力对齐）----
+# 记录 E 段起点行号，收尾用「E 段新增请求日志」核对 10 条路由全部由 CLI→curl 实际打到。
 E_START=$(wc -l < "$TH/requests.log")
 e_reset() { : > "$TH/e_out.txt"; }
 e_run() { set +e; VIBEFOCUS_CLI_HOME="$TH" "$CLI" "$@" > "$TH/e_out.txt" 2> "$TH/e_err.txt"; E_RC=$?; set -e; }
@@ -365,13 +385,24 @@ printf '%s' 'not-json' > "$TH/bad-entry.json"
 e_run bubble theme export --remote --file "$TH/bad-entry.json"
 [ "$E_RC" -eq 6 ] && check "E17 CLI --remote --file 坏 JSON 条目 → 本地退 6" 0 || check "E17 CLI --remote --file 坏 JSON 条目 → 本地退 6" 1
 
-# E18 E 段新增请求日志核对：8 个端点全部由 CLI→curl 实际打到，且 method/path/body 精确匹配
+# E25 theme template --remote → POST /api/v1/bubble/theme/template（3 套示例）
+# （放在 E18 快照前，让 template 两条路由进入 e_requests.log）
+e_run bubble theme template --remote
+[ "$E_RC" -eq 0 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["ok"] and d["data"]["_readme"] and [t["id"] for t in d["data"]["themes"]]==["ocean","my-paper","ink-frame"] else 1)' "$TH/e_out.txt" \
+  && check "E25 CLI bubble theme template --remote → 3 套示例模板" 0 || check "E25 CLI bubble theme template --remote → 3 套示例模板" 1
+
+# E26 style template --remote → POST /api/v1/bubble/style/template（2 套示例）
+e_run bubble style template --remote
+[ "$E_RC" -eq 0 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["ok"] and d["data"]["_readme"] and [s["id"] for s in d["data"]["styles"]]==["dense-hint","wide-relaxed"] else 1)' "$TH/e_out.txt" \
+  && check "E26 CLI bubble style template --remote → 2 套示例模板" 0 || check "E26 CLI bubble style template --remote → 2 套示例模板" 1
+
+# E18 E 段新增请求日志核对：10 个端点全部由 CLI→curl 实际打到，且 method/path/body 精确匹配
 tail -n +$((E_START+1)) "$TH/requests.log" > "$TH/e_requests.log"
-ALL8E=1
-for route in "GET /api/v1/bubble/themes" "GET /api/v1/bubble/styles" "POST /api/v1/bubble/theme/validate" "POST /api/v1/bubble/style/validate" "POST /api/v1/bubble/theme/export" "POST /api/v1/bubble/style/export" "POST /api/v1/bubble/theme/create" "POST /api/v1/bubble/style/create"; do
-  grep -q "^$route" "$TH/e_requests.log" || ALL8E=0
+ALL10E=1
+for route in "GET /api/v1/bubble/themes" "GET /api/v1/bubble/styles" "POST /api/v1/bubble/theme/template" "POST /api/v1/bubble/style/template" "POST /api/v1/bubble/theme/validate" "POST /api/v1/bubble/style/validate" "POST /api/v1/bubble/theme/export" "POST /api/v1/bubble/style/export" "POST /api/v1/bubble/theme/create" "POST /api/v1/bubble/style/create"; do
+  grep -q "^$route" "$TH/e_requests.log" || ALL10E=0
 done
-[ "$ALL8E" -eq 1 ] && check "E18 8 个 bubble 端点全被 CLI --remote → curl 实际打到（E 段 requests.log）" 0 || check "E18 8 个 bubble 端点全被 CLI --remote → curl 实际打到（E 段 requests.log）" 1
+[ "$ALL10E" -eq 1 ] && check "E18 10 个 bubble 端点全被 CLI --remote → curl 实际打到（E 段 requests.log）" 0 || check "E18 10 个 bubble 端点全被 CLI --remote → curl 实际打到（E 段 requests.log）" 1
 grep "^POST /api/v1/bubble/theme/validate" "$TH/e_requests.log" | head -1 | grep -q '"record"' \
   && grep "^POST /api/v1/bubble/style/validate" "$TH/e_requests.log" | head -1 | grep -q '"record"' \
   && grep "^POST /api/v1/bubble/theme/validate" "$TH/e_requests.log" | head -1 | grep -q '"parent":"cream"' \
@@ -404,6 +435,11 @@ grep -qE "^POST /api/v1/bubble/theme/validate[[:space:]]*$" "$TH/e_requests.log"
   && check "E23 theme validate --remote 无输入 body 为空对象（requests.log）" 0 || check "E23 theme validate --remote 无输入 body 为空对象（requests.log）" 1
 grep "^POST /api/v1/bubble/style/export" "$TH/e_requests.log" | grep -q '"id":"compact"' \
   && check "E24 style export --remote body 透传 id（requests.log）" 0 || check "E24 style export --remote body 透传 id（requests.log）" 1
+
+# E27 template --remote 空 body（requests.log）
+grep -qE "^POST /api/v1/bubble/theme/template[[:space:]]*$" "$TH/e_requests.log" \
+  && grep -qE "^POST /api/v1/bubble/style/template[[:space:]]*$" "$TH/e_requests.log" \
+  && check "E27 CLI template --remote 不发 body（requests.log 空体）" 0 || check "E27 CLI template --remote 不发 body（requests.log 空体）" 1
 
 echo ""
 echo "linux_cli_api_e2e_tests: $((PASS+FAIL)) checks, $PASS passed, $FAIL failed"

@@ -66,7 +66,7 @@ public enum MCPProtocol {
         Tool(name: "vibefocus_snapshot_restore", description: "恢复布局快照（缺省=最近一份；会重排/重建终端窗）",
              properties: ["id": ["type": "string"]],
              required: [], method: "POST", path: "/api/v1/snapshots/restore", argKeys: ["id"]),
-        // T3：气泡主题/样式 列表 · 校验 · 导出 · 自建（与 /api/v1/bubble/* 1:1 映射）
+        // T3/T4：气泡主题/样式 列表 · 模板 · 校验 · 导出 · 自建（与 /api/v1/bubble/* 1:1 映射）
         Tool(name: "vibefocus_bubble_themes_list", description: "列出气泡主题：内置 10 套 + 用户 bubble-themes.json 条目（含质量行 quality），附 47 字段清单与 schema",
              properties: [:], required: [], method: "GET", path: "/api/v1/bubble/themes", argKeys: []),
         Tool(name: "vibefocus_bubble_styles_list", description: "列出气泡版式样式：内置 6 套 + 用户 bubble-styles.json 条目，附 100 字段清单与 schema",
@@ -100,7 +100,11 @@ public enum MCPProtocol {
                           "from": ["type": "string", "description": "继承基底（缺省 standard）"],
                           "sets": ["type": "array", "items": ["type": "string"], "description": "标量键赋值，如 barHeight=24"],
                           "record": ["description": "底稿条目对象"]],
-             required: [], method: "POST", path: "/api/v1/bubble/style/create", argKeys: ["id", "name", "from", "sets", "record"])
+             required: [], method: "POST", path: "/api/v1/bubble/style/create", argKeys: ["id", "name", "from", "sets", "record"]),
+        Tool(name: "vibefocus_bubble_theme_template", description: "输出可照抄的气泡主题完整模板 JSON（含 3 套示例：ocean / my-paper / ink-frame，覆盖 version/parents/styleRef/styleParent/内联 style；需 allowSettingsWrite；三通道同源）",
+             properties: [:], required: [], method: "POST", path: "/api/v1/bubble/theme/template", argKeys: []),
+        Tool(name: "vibefocus_bubble_style_template", description: "输出可照抄的气泡版式样式完整模板 JSON（含 2 套示例：dense-hint / wide-relaxed，覆盖 version/parents；需 allowSettingsWrite；三通道同源）",
+             properties: [:], required: [], method: "POST", path: "/api/v1/bubble/style/template", argKeys: [])
     ]
 
     // MARK: - JSON-RPC 消息处理

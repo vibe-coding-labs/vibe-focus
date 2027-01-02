@@ -161,6 +161,14 @@ enum AgentBubbleApi {
         return payload
     }
 
+    // MARK: - 模板（T4：与 CLI `bubble theme|style template` 同源）
+
+    /// 完整模板 JSON（{_readme, themes:[3 示例]} / {_readme, styles:[2 示例]}），
+    /// 与本地 CLI 输出同构，三通道（CLI/HTTP/MCP）共用 InputBubbleSpecAuthoring.templateObject。
+    static func template(kind: InputBubbleSpecAuthoring.Kind) -> [String: Any] {
+        InputBubbleSpecAuthoring.templateObject(kind: kind)
+    }
+
     // MARK: - 校验（record 或用户文件）
 
     /// 校验一份文档（HTTP record 与 CLI --file|--stdin 共用）。source 标注来源。

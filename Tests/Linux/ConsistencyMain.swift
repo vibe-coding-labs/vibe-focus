@@ -51,6 +51,8 @@ private let toolKey: (MCPProtocol.Tool) -> String = { "\($0.method) \($0.path)" 
 private let expectedBubbleTools: [String: String] = [
     "vibefocus_bubble_themes_list": "GET /api/v1/bubble/themes",
     "vibefocus_bubble_styles_list": "GET /api/v1/bubble/styles",
+    "vibefocus_bubble_theme_template": "POST /api/v1/bubble/theme/template",
+    "vibefocus_bubble_style_template": "POST /api/v1/bubble/style/template",
     "vibefocus_bubble_theme_validate": "POST /api/v1/bubble/theme/validate",
     "vibefocus_bubble_style_validate": "POST /api/v1/bubble/style/validate",
     "vibefocus_bubble_theme_export": "POST /api/v1/bubble/theme/export",
@@ -85,10 +87,12 @@ private let bubbleSetCommands: [(argv: [String], expected: AgentCLICommand)] = [
     (["bubble", "style", "set", "--id", "standard"], .bubbleStyleSet(id: "standard"))
 ]
 
-/// `--remote` 9 个 CLI 命令 → 8 个 bubble 端点（export 与 report 共走 /bubble/theme/export）。
+/// `--remote` 11 个 CLI 命令 → 10 个 bubble 端点（export 与 report 共走 /bubble/theme/export）。
 private let remoteCLICommands: [(argv: [String], expected: AgentCLICommand, endpoint: String)] = [
     (["bubble", "theme", "list", "--remote"], .remoteBubbleThemeList, "GET /api/v1/bubble/themes"),
     (["bubble", "style", "list", "--remote"], .remoteBubbleStyleList, "GET /api/v1/bubble/styles"),
+    (["bubble", "theme", "template", "--remote"], .remoteBubbleThemeTemplate, "POST /api/v1/bubble/theme/template"),
+    (["bubble", "style", "template", "--remote"], .remoteBubbleStyleTemplate, "POST /api/v1/bubble/style/template"),
     (["bubble", "theme", "validate", "--remote"], .remoteBubbleThemeValidate(file: nil, stdin: false), "POST /api/v1/bubble/theme/validate"),
     (["bubble", "style", "validate", "--remote"], .remoteBubbleStyleValidate(file: nil, stdin: false), "POST /api/v1/bubble/style/validate"),
     (["bubble", "theme", "export", "--remote", "--id", "cream"], .remoteBubbleThemeExport(id: "cream", file: nil, stdin: false), "POST /api/v1/bubble/theme/export"),
@@ -127,8 +131,8 @@ private func parsedCommand(_ argv: [String]) -> AgentCLICommand? {
 
 private func auditEndpointTable() {
     let endpoints = AgentApiEndpoint.all
-    ConsistencyCheck.check("A1 AgentApiEndpoint.all 共 23 个 HTTP API 端点",
-                           endpoints.count == 23)
+    ConsistencyCheck.check("A1 AgentApiEndpoint.all 共 25 个 HTTP API 端点",
+                           endpoints.count == 25)
     let keys = endpoints.map(apiKey)
     ConsistencyCheck.check("A2 AgentApiEndpoint.all 无 method+path 重复、全部 /api/v1/ 前缀",
                            Set(keys).count == keys.count
@@ -137,8 +141,8 @@ private func auditEndpointTable() {
                            endpoints.allSatisfy { $0.method == "GET" || $0.method == "POST" }
                            && endpoints.filter { $0.method == "GET" }.count == 7)
     let tools = MCPProtocol.tools
-    ConsistencyCheck.check("A4 MCPProtocol.tools 共 23 个工具、工具名唯一",
-                           tools.count == 23 && Set(tools.map { $0.name }).count == tools.count)
+    ConsistencyCheck.check("A4 MCPProtocol.tools 共 25 个工具、工具名唯一",
+                           tools.count == 25 && Set(tools.map { $0.name }).count == tools.count)
     ConsistencyCheck.check("A5 MCP 工具 method+path 无重复、全部 /api/v1/ 前缀",
                            Set(tools.map(toolKey)).count == tools.count
                            && tools.allSatisfy { $0.path.hasPrefix("/api/v1/") })
@@ -157,15 +161,15 @@ private func auditEndpointTable() {
     }
     ConsistencyCheck.check("A8 MCP 工具 required 参数均有 properties 描述或 argKeys 白名单",
                            propsOK)
-    // bubble 8 工具/8 端点 1:1
+    // bubble 10 工具/10 端点 1:1
     let bubbleTools = tools.filter { $0.name.hasPrefix("vibefocus_bubble_") }
     let bubbleToolMap = Dictionary(uniqueKeysWithValues: bubbleTools.map { ($0.name, toolKey($0)) })
-    ConsistencyCheck.check("A9 bubble 8 个 MCP 工具与 8 个 bubble 端点 1:1（name → method+path）",
-                           bubbleTools.count == 8 && bubbleToolMap == expectedBubbleTools)
+    ConsistencyCheck.check("A9 bubble 10 个 MCP 工具与 10 个 bubble 端点 1:1（name → method+path）",
+                           bubbleTools.count == 10 && bubbleToolMap == expectedBubbleTools)
     let bubbleEndpoints = Set(endpoints.map(apiKey).filter { $0.contains("/api/v1/bubble/") })
-    ConsistencyCheck.check("A10 端点表含全部 8 个 /api/v1/bubble/* 端点、无多余 bubble 端点",
+    ConsistencyCheck.check("A10 端点表含全部 10 个 /api/v1/bubble/* 端点、无多余 bubble 端点",
                            bubbleEndpoints == expectedBubbleEndpoints)
-    ConsistencyCheck.check("A11 bubble 8 工具 required 全空（宽容文档契约：record/参数均可选）",
+    ConsistencyCheck.check("A11 bubble 10 工具 required 全空（宽容文档契约：record/参数均可选）",
                            bubbleTools.allSatisfy { $0.required.isEmpty })
 }
 
@@ -190,7 +194,7 @@ private func auditCLIChannel() {
     }
     ConsistencyCheck.check("B2 bubble theme/style set 解析为设置写命令且 apiEndpoint == POST /api/v1/settings",
                            bubbleSetOK)
-    // remote 9 条
+    // remote 11 条
     var remoteOK = true
     var remoteKeys: Set<String> = []
     for item in remoteCLICommands {
@@ -198,10 +202,10 @@ private func auditCLIChannel() {
         guard let ep = cmd.apiEndpoint, "\(ep.method) \(ep.path)" == item.endpoint else { remoteOK = false; continue }
         remoteKeys.insert(item.endpoint)
     }
-    ConsistencyCheck.check("B3 CLI --remote 9 条命令经 AgentCLIRouter.parse 精确解析且 apiEndpoint 指向预期端点",
+    ConsistencyCheck.check("B3 CLI --remote 11 条命令经 AgentCLIRouter.parse 精确解析且 apiEndpoint 指向预期端点",
                            remoteOK)
-    ConsistencyCheck.check("B4 CLI --remote 可达端点去重后 == bubble 8 端点（export/report 共用 theme/export）",
-                           remoteKeys == expectedBubbleEndpoints && remoteKeys.count == 8)
+    ConsistencyCheck.check("B4 CLI --remote 可达端点去重后 == bubble 10 端点（export/report 共用 theme/export）",
+                           remoteKeys == expectedBubbleEndpoints && remoteKeys.count == 10)
     // 本地直读命令
     var localOK = true
     var localCovered: Set<String> = []
@@ -217,8 +221,8 @@ private func auditCLIChannel() {
     // CLI 可达全集 == 端点表
     let cliReachable = Set(legacyKeys).union(remoteKeys).union(localCovered)
     let allKeys = Set(AgentApiEndpoint.all.map(apiKey))
-    ConsistencyCheck.check("B7 CLI 可达端点全集 ∪ 本地直读覆盖 == AgentApiEndpoint.all 全部 23 条（无遗漏、无多余）",
-                           cliReachable == allKeys && cliReachable.count == 23)
+    ConsistencyCheck.check("B7 CLI 可达端点全集 ∪ 本地直读覆盖 == AgentApiEndpoint.all 全部 25 条（无遗漏、无多余）",
+                           cliReachable == allKeys && cliReachable.count == 25)
     let dangling = Set(legacyKeys).union(remoteKeys).subtracting(allKeys)
     ConsistencyCheck.check("B8 CLI 映射的端点全部登记在 AgentApiEndpoint.all（无悬挂映射）",
                            dangling.isEmpty)
@@ -522,11 +526,11 @@ private func auditSettingsChannel() {
                            && setTool?.required == ["key", "value"]
                            && setTool?.argKeys == ["key", "value"]
                            && setTool?.properties["key"] != nil && setTool?.properties["value"] != nil)
-    // G6 AgentApiEndpoint.all 含 GET+POST settings、tier .read（写授权由 handler 独立门控）、总数 23
+    // G6 AgentApiEndpoint.all 含 GET+POST settings、tier .read（写授权由 handler 独立门控）、总数 25
     let all = AgentApiEndpoint.all
-    ConsistencyCheck.check("G6 AgentApiEndpoint.all 含 GET/POST /api/v1/settings（tier .read）且共 23 条、无重复",
-                           all.count == 23
-                           && Set(all.map(apiKey)).count == 23
+    ConsistencyCheck.check("G6 AgentApiEndpoint.all 含 GET/POST /api/v1/settings（tier .read）且共 25 条、无重复",
+                           all.count == 25
+                           && Set(all.map(apiKey)).count == 25
                            && all.first { $0.method == "GET" && $0.path == "/api/v1/settings" }?.tier == .read
                            && all.first { $0.method == "POST" && $0.path == "/api/v1/settings" }?.tier == .read
                            && AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")?.method == "POST"

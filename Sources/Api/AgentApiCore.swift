@@ -116,10 +116,12 @@ struct AgentApiEndpoint: Equatable {
         // settings 写：过总开关门（.read tier 语义）后由 handler 独立校验
         // allowSettingsWrite——支持「只开设置写、不开窗口操作」的授权组合。
         AgentApiEndpoint(method: "POST", path: "\(apiPrefix)/settings", tier: .read),
-        // 气泡主题/样式（T3）：列表 L0 读；校验/导出/自建均为 .read tier 过总开关门，
+        // 气泡主题/样式（T3/T4）：列表 L0 读；校验/导出/模板/自建均为 .read tier 过总开关门，
         // 写授权（allowSettingsWrite）由 handler 独立校验；POST 自动走写限流。
         AgentApiEndpoint(method: "GET", path: "\(apiPrefix)/bubble/themes", tier: .read),
         AgentApiEndpoint(method: "GET", path: "\(apiPrefix)/bubble/styles", tier: .read),
+        AgentApiEndpoint(method: "POST", path: "\(apiPrefix)/bubble/theme/template", tier: .read),
+        AgentApiEndpoint(method: "POST", path: "\(apiPrefix)/bubble/style/template", tier: .read),
         AgentApiEndpoint(method: "POST", path: "\(apiPrefix)/bubble/theme/validate", tier: .read),
         AgentApiEndpoint(method: "POST", path: "\(apiPrefix)/bubble/style/validate", tier: .read),
         AgentApiEndpoint(method: "POST", path: "\(apiPrefix)/bubble/theme/export", tier: .read),

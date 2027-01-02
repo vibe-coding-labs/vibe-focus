@@ -32,7 +32,8 @@ public enum AgentCLICommand: Equatable, Sendable {
     /// B385：气泡版式样式命令（与主题对称）
     case bubbleStyleList
     case bubbleStyleSet(id: String)
-    /// T4：气泡主题/样式自建·校验·导出（纯本地；不访问 App HTTP API）
+    /// T4：气泡主题/样式自建·校验·导出（纯本地；不访问 App HTTP API）；
+    /// template/validate/export/report/create 另有 `--remote` 远程转发变体。
     case bubbleThemeTemplate
     case bubbleThemeValidate(file: String?, stdin: Bool)
     case bubbleThemeExport(id: String?, file: String?, stdin: Bool)
@@ -45,6 +46,8 @@ public enum AgentCLICommand: Equatable, Sendable {
     /// T4：气泡主题/样式远程转发命令（`--remote`；经 App HTTP API /api/v1/bubble/*）
     case remoteBubbleThemeList
     case remoteBubbleStyleList
+    case remoteBubbleThemeTemplate
+    case remoteBubbleStyleTemplate
     case remoteBubbleThemeValidate(file: String?, stdin: Bool)
     case remoteBubbleStyleValidate(file: String?, stdin: Bool)
     case remoteBubbleThemeExport(id: String?, file: String?, stdin: Bool)
@@ -105,6 +108,10 @@ public enum AgentCLICommand: Equatable, Sendable {
             return AgentApiEndpoint.match(method: "GET", path: "/api/v1/bubble/themes")
         case .remoteBubbleStyleList:
             return AgentApiEndpoint.match(method: "GET", path: "/api/v1/bubble/styles")
+        case .remoteBubbleThemeTemplate:
+            return AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/theme/template")
+        case .remoteBubbleStyleTemplate:
+            return AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/style/template")
         case .remoteBubbleThemeValidate:
             return AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/theme/validate")
         case .remoteBubbleStyleValidate:
@@ -148,6 +155,7 @@ public enum AgentCLICommand: Equatable, Sendable {
         case .bubbleStyleSet(let id):
             return ["key": "bubble.style", "value": id]
         case .remoteBubbleThemeList, .remoteBubbleStyleList,
+             .remoteBubbleThemeTemplate, .remoteBubbleStyleTemplate,
              .remoteBubbleThemeValidate, .remoteBubbleStyleValidate:
             // record 由 run 时读取 --file/--stdin 注入；无参数 validate 发空 body（App 侧校验用户文件）
             return [:]

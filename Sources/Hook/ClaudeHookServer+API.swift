@@ -119,7 +119,7 @@ extension ClaudeHookServer {
             return await handleGridCreate(json: json)
         case "\(AgentApiEndpoint.apiPrefix)/snapshots/restore":
             return await handleSnapshotRestore(json: json)
-        // MARK: 气泡主题/样式自建·校验·导出·列表（T3，与 CLI/MCP 三通道共用 AgentBubbleApi）
+        // MARK: 气泡主题/样式自建·校验·导出·模板·列表（T3/T4，与 CLI/MCP 三通道共用 AgentBubbleApi）
         case "\(AgentApiEndpoint.apiPrefix)/bubble/themes" where method == "GET":
             return (200, AgentApiResponseBuilder.body(
                 ok: true, code: "ok", message: "",
@@ -128,6 +128,10 @@ extension ClaudeHookServer {
             return (200, AgentApiResponseBuilder.body(
                 ok: true, code: "ok", message: "",
                 data: AgentBubbleApi.listStyles(home: Self.bubbleHome())))
+        case "\(AgentApiEndpoint.apiPrefix)/bubble/theme/template" where method == "POST":
+            return Self.handleBubbleTemplate(kind: .theme, json: json)
+        case "\(AgentApiEndpoint.apiPrefix)/bubble/style/template" where method == "POST":
+            return Self.handleBubbleTemplate(kind: .style, json: json)
         case "\(AgentApiEndpoint.apiPrefix)/bubble/theme/validate" where method == "POST":
             return Self.handleBubbleValidate(kind: .theme, json: json)
         case "\(AgentApiEndpoint.apiPrefix)/bubble/style/validate" where method == "POST":
@@ -456,6 +460,16 @@ extension ClaudeHookServer {
         }
         return (200, AgentApiResponseBuilder.body(
             ok: true, code: "ok", message: "", data: payload))
+    }
+
+    /// POST /api/v1/bubble/theme|style/template —— 输出可照抄的完整模板 JSON（3 套主题 / 2 套样式示例）。
+    /// 与 validate/export/create 同受 allowSettingsWrite 门控（T4 三通道一致）；body 忽略。
+    static func handleBubbleTemplate(
+        kind: InputBubbleSpecAuthoring.Kind,
+        json _: [String: Any]
+    ) -> (Int, Data) {
+        guard AgentAccessPreferences.allowSettingsWrite else { return bubbleWriteDisabledResponse() }
+        return bubblePayloadResponse(status: 200, payload: AgentBubbleApi.template(kind: kind))
     }
 
     /// POST /api/v1/bubble/theme|style/validate

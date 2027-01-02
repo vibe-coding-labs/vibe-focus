@@ -288,12 +288,23 @@ set -e; [ "$RC" -eq 2 ] && check "E9 remote style list 多余参数退 2" 0 || c
 set +e
 run bubble theme list --remote --remote >/dev/null 2>&1; RC=$?
 set -e; [ "$RC" -eq 2 ] && check "E9 remote theme list 重复 --remote 退 2" 0 || check "E9 remote theme list 重复 --remote 退 2" 1
+# E9 远端转发模板：隔离端口无监听（App 不可达 → 退 3），并验证重复/多余参数退 2
+PORT_DEAD=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
+THDEAD="$TH/dead-home-template"
+mkdir -p "$THDEAD/.vibefocus"
+printf '{"port":%s,"token":"t"}' "$PORT_DEAD" > "$THDEAD/.vibefocus/hook-config.json"
 set +e
-run bubble theme template --remote >/dev/null 2>&1; RC=$?
-set -e; [ "$RC" -eq 2 ] && check "E9 template 不支持 --remote 退 2" 0 || check "E9 template 不支持 --remote 退 2" 1
+VIBEFOCUS_CLI_HOME="$THDEAD" "$BIN" bubble theme template --remote >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 3 ] && check "E9 template --remote 转发到 POST template（无 App 退 3）" 0 || check "E9 template --remote 转发到 POST template（无 App 退 3）" 1
 set +e
-run bubble style template --remote >/dev/null 2>&1; RC=$?
-set -e; [ "$RC" -eq 2 ] && check "E9 style template 不支持 --remote 退 2" 0 || check "E9 style template 不支持 --remote 退 2" 1
+VIBEFOCUS_CLI_HOME="$THDEAD" "$BIN" bubble style template --remote >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 3 ] && check "E9 style template --remote 转发到 POST template（无 App 退 3）" 0 || check "E9 style template --remote 转发到 POST template（无 App 退 3）" 1
+set +e
+run bubble theme template --remote --remote >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 template 重复 --remote 退 2" 0 || check "E9 template 重复 --remote 退 2" 1
+set +e
+run bubble style template --bad >/dev/null 2>&1; RC=$?
+set -e; [ "$RC" -eq 2 ] && check "E9 style template 多余参数退 2" 0 || check "E9 style template 多余参数退 2" 1
 set +e
 run bubble theme validate --remote --remote >/dev/null 2>&1; RC=$?
 set -e; [ "$RC" -eq 2 ] && check "E9 remote validate 重复 --remote 退 2" 0 || check "E9 remote validate 重复 --remote 退 2" 1
@@ -314,10 +325,6 @@ run bubble theme create --remote --id x --remote >/dev/null 2>&1; RC=$?
 set -e; [ "$RC" -eq 2 ] && check "E9 remote create 重复 --remote 退 2" 0 || check "E9 remote create 重复 --remote 退 2" 1
 
 # E11 --remote 无运行中 App → 退 3（appUnreachable；隔离端口无监听）
-PORT_DEAD=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
-THDEAD="$TH/dead-home"
-mkdir -p "$THDEAD/.vibefocus"
-printf '{"port":%s,"token":"t"}' "$PORT_DEAD" > "$THDEAD/.vibefocus/hook-config.json"
 set +e
 VIBEFOCUS_CLI_HOME="$THDEAD" "$BIN" bubble theme list --remote >/dev/null 2>&1; RC=$?
 set -e; [ "$RC" -eq 3 ] && check "E11 --remote 无运行中 App 退 3" 0 || check "E11 --remote 无运行中 App 退 3" 1

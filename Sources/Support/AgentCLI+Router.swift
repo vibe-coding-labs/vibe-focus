@@ -34,14 +34,14 @@ public enum AgentCLIRouter {
       bubble theme set --id <主题 id>      切换气泡主题（需设置写授权）
       bubble style list                   列出可用版式样式（内置+自定义，本地直读）
       bubble style set --id <样式 id>      切换版式样式（需设置写授权）
-      bubble theme|style template          输出可照抄的完整模板 JSON（本地；不支持 --remote）
+      bubble theme|style template [--remote]  输出可照抄的完整模板 JSON（默认本地；--remote 走 App HTTP API）
       bubble theme|style validate [--remote] [--file <路径>|--stdin]   校验用户文件/输入（默认本地；--remote 走 App HTTP API）
       bubble theme|style export [--remote] [--id <id>] [--file <路径>|--stdin]  导出 token 清单与解析结果（默认本地）
       bubble theme report [--remote] [--id <id>] [--file <路径>|--stdin]  对比度审计报告（WCAG 相对亮度/分级/低对比 warnings，默认本地）
       bubble theme|style create [--remote] [--id <id>] [--name <名>] [--from <parent>] [--set k=v]... [--file <路径>|--stdin]
                                           创建/更新一条自定义主题或样式到 ~/.vibefocus（0600 原子写；默认本地）
       bubble theme|style list --remote    经 App HTTP API 列出主题/样式（需 App 在运行；写类需「允许 Agent 修改设置」授权）
-      --remote 说明：list/validate/export/report/create 走 App HTTP API（/api/v1/bubble/*）；需 App 在运行，
+      --remote 说明：list/template/validate/export/report/create 走 App HTTP API（/api/v1/bubble/*）；需 App 在运行，
                     写类未授权时返回 403 settings_write_disabled（退出码 5）；--file/--stdin 由 CLI 读成 record 随请求发送。
       help                                打印本用法（本地直读）
       skill list [--host claude|codex|both]   查看技能包安装状态（默认 claude）
@@ -198,7 +198,9 @@ public enum AgentCLIRouter {
             }
             return .command(.bubbleThemeSet(id: id))
         case "template":
-            return sub.count == 1 ? .command(.bubbleThemeTemplate) : .invalid("用法: bubble theme template")
+            if sub.count == 1 { return .command(.bubbleThemeTemplate) }
+            if sub == ["template", "--remote"] { return .command(.remoteBubbleThemeTemplate) }
+            return .invalid("用法: bubble theme template [--remote]")
         case "validate":
             return parseBubbleValidate(Array(sub.dropFirst()), kind: "theme", isStyle: false)
         case "export":
@@ -226,7 +228,9 @@ public enum AgentCLIRouter {
             }
             return .command(.bubbleStyleSet(id: id))
         case "template":
-            return rest.count == 1 ? .command(.bubbleStyleTemplate) : .invalid("用法: bubble style template")
+            if rest.count == 1 { return .command(.bubbleStyleTemplate) }
+            if rest == ["template", "--remote"] { return .command(.remoteBubbleStyleTemplate) }
+            return .invalid("用法: bubble style template [--remote]")
         case "validate":
             return parseBubbleValidate(Array(rest.dropFirst()), kind: "style", isStyle: true)
         case "export":

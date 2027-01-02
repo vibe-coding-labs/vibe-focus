@@ -104,6 +104,10 @@ public enum AgentCLI {
             return runViaAPI(.remoteBubbleThemeList, home: home, preferCFPreferences: preferCFPreferences)
         case .remoteBubbleStyleList:
             return runViaAPI(.remoteBubbleStyleList, home: home, preferCFPreferences: preferCFPreferences)
+        case .remoteBubbleThemeTemplate:
+            return runViaAPI(.remoteBubbleThemeTemplate, home: home, preferCFPreferences: preferCFPreferences)
+        case .remoteBubbleStyleTemplate:
+            return runViaAPI(.remoteBubbleStyleTemplate, home: home, preferCFPreferences: preferCFPreferences)
         case .remoteBubbleThemeValidate(let file, let stdin):
             return runRemoteBubble(.remoteBubbleThemeValidate(file: file, stdin: stdin),
                                    kind: .theme, mode: .document, file: file, stdin: stdin,

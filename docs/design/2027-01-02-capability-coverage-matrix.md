@@ -13,18 +13,20 @@
 - **三通道**：
   - **CLI**：`vibefocus-cli <子命令>`（`Sources/Support/AgentCLI.swift`、`AgentCLI+Router.swift`、
     `AgentCLI+Execution.swift`）。写/远程类经 `runViaAPI` 用 curl 打 `127.0.0.1:<port>` 的 HTTP 端点
-    并带 `X-VibeFocus-Token`；模板/校验/导出/创建/列表有本地直读执行版本，加 `--remote` 改走 HTTP。
-  - **HTTP API**：`AgentApiEndpoint.all` 23 条（`Sources/Api/AgentApiCore.swift`，前缀 `/api/v1`），
+    并带 `X-VibeFocus-Token`；模板/校验/导出/创建/列表有本地直读执行版本，加 `--remote` 改走 HTTP
+    （模板 `--remote` 为 T4 新增：`POST /api/v1/bubble/{theme,style}/template`）。
+  - **HTTP API**：`AgentApiEndpoint.all` 25 条（`Sources/Api/AgentApiCore.swift`，前缀 `/api/v1`），
     路由与处理器在 `Sources/Hook/ClaudeHookServer+API.swift`。
-  - **MCP**：`MCPProtocol.tools` 23 个工具（`Sources/Api/MCPProtocol.swift`），每个工具以
-    `method + " " + path` 1:1 映射一个 HTTP 端点（23 = 23，见 T5
+  - **MCP**：`MCPProtocol.tools` 25 个工具（`Sources/Api/MCPProtocol.swift`），每个工具以
+    `method + " " + path` 1:1 映射一个 HTTP 端点（25 = 25，见 T5
     [`2027-01-02-bubble-three-channel-consistency.md`](2027-01-02-bubble-three-channel-consistency.md) §1）。
 - **可达判定**：矩阵中该行的 CLI / HTTP / MCP 三列任一列标为「✓」即该能力可达；
   自动化校验（§8）断言每个能力行三列至少一个 ✓，且 32 个可写键、26 个只读键、
   7 类主题能力、7 类样式能力全部在矩阵中出现，无一行全空。
-- **授权门**：设置写与所有 bubble 写类端点（`validate`/`export`/`create` 各 6 个 POST）受
+- **授权门**：设置写与所有 bubble 写类端点（`template`/`validate`/`export`/`create` 共 8 个 POST）受
   `AgentAccessPreferences.allowSettingsWrite` 门控（`ClaudeHookServer+API.swift:158` 的
-  `handleSettingsWrite` 首行 guard；bubble 写类见同文件 466 / 488 / 509 行，未授权均回
+  `handleSettingsWrite` 首行 guard；bubble 写类见同文件 `handleBubbleTemplate`（T4 新增）与
+  `handleBubbleValidate` / `handleBubbleExport` / `handleBubbleCreate`，未授权均回
   `bubbleWriteDisabledResponse()`）。未授权时 HTTP 回 `403 settings_write_disabled`，
   CLI `AgentCLIExitCode.forbidden = 5`，MCP 结果 `isError: true` 且 payload
   `code == "settings_write_disabled"`。读类（GET `/settings`、GET `/bubble/themes`、
@@ -39,11 +41,11 @@
 
 ## 2. 三通道入口总览
 
-| 通道 | 读配置（全量） | 写单键 | 写批量 | 主题/样式 8 能力 |
+| 通道 | 读配置（全量） | 写单键 | 写批量 | 主题/样式 10 能力端点 |
 |---|---|---|---|---|
-| CLI | `vibefocus-cli settings get`（GET `/api/v1/settings`） | `settings set --key K --value V`；快捷 `bubble theme set --id ID` / `bubble style set --id ID`（均 POST `/api/v1/settings`） | 无（逐键多次调用） | 本地 12 子命令 + `--remote` 9 变体（覆盖 8 端点） |
-| HTTP API | GET `/api/v1/settings`（tier `.read`） | POST `/api/v1/settings`，body `{"key":K,"value":V}` | POST `/api/v1/settings`，body `{"updates":[{key,value},…]}`（1…50 项） | GET `/bubble/themes`、`/bubble/styles`；POST `theme|style` × `validate|export|create` |
-| MCP | `vibefocus_settings`（GET `/api/v1/settings`） | `vibefocus_settings_set{key,value}`（POST `/api/v1/settings`） | 经 `vibefocus_settings_set` 逐键（工具契约 required `["key","value"]`） | 8 个 `vibefocus_bubble_*` 工具 1:1 映射 8 端点；切换主题/样式走 `vibefocus_settings_set` 写 `bubble.theme`/`bubble.style` |
+| CLI | `vibefocus-cli settings get`（GET `/api/v1/settings`） | `settings set --key K --value V`；快捷 `bubble theme set --id ID` / `bubble style set --id ID`（均 POST `/api/v1/settings`） | 无（逐键多次调用） | 本地 12 子命令 + `--remote` 11 变体（覆盖 10 端点） |
+| HTTP API | GET `/api/v1/settings`（tier `.read`） | POST `/api/v1/settings`，body `{"key":K,"value":V}` | POST `/api/v1/settings`，body `{"updates":[{key,value},…]}`（1…50 项） | GET `/bubble/themes`、`/bubble/styles`；POST `theme|style` × `template|validate|export|create`（8 个 POST，共 10 端点） |
+| MCP | `vibefocus_settings`（GET `/api/v1/settings`） | `vibefocus_settings_set{key,value}`（POST `/api/v1/settings`） | 经 `vibefocus_settings_set` 逐键（工具契约 required `["key","value"]`） | 10 个 `vibefocus_bubble_*` 工具 1:1 映射 10 端点；切换主题/样式走 `vibefocus_settings_set` 写 `bubble.theme`/`bubble.style` |
 
 **POST `/api/v1/settings` 响应语义**（`ClaudeHookServer+API.swift:157-205`）：
 
@@ -78,13 +80,13 @@
 | TH1 | 列出主题（内置 10 + 用户自定义） | ✓ `bubble theme list`（本地直读）／`bubble theme list --remote`（GET `/api/v1/bubble/themes`） | ✓ GET `/api/v1/bubble/themes` | ✓ `vibefocus_bubble_themes_list` | 三通道共用 `AgentBubbleApi.listThemes`（`count`/`fields` 47/`spec`/`themes[].quality`） |
 | TH2 | 校验主题文档 | ✓ `bubble theme validate [--file\|--stdin]`（本地）／`--remote`（POST `/api/v1/bubble/theme/validate`） | ✓ POST `/api/v1/bubble/theme/validate` | ✓ `vibefocus_bubble_theme_validate` | 三通道共用 `AgentBubbleApi.validate(.theme)`；含 contrast 数组与 contrastWarnings |
 | TH3 | 导出主题（含对比度段） | ✓ `bubble theme export [--id] [--file\|--stdin]`／`--remote`（POST `/api/v1/bubble/theme/export`） | ✓ POST `/api/v1/bubble/theme/export` | ✓ `vibefocus_bubble_theme_export` | 共用 `AgentBubbleApi.export`；`--remote` 无 id 走文档 record 注入 |
-| TH4 | 主题设计质量报告（contrast aggregate） | ✓ `bubble theme report [--id] [--file\|--stdin]`／`bubble theme report --remote`（同 POST `/api/v1/bubble/theme/export`，body `{"report":true}`） | ✓ POST `/api/v1/bubble/theme/export`（body `report` 布尔，`ClaudeHookServer+API.swift:491`，与 export 同一端点） | ✓ `vibefocus_bubble_theme_export`（`arguments.report=true`） | 见 T2 文档；report 与 export 在 HTTP 层共用一个端点（T4/T5 记录 `remote 9 → 8 端点`） |
-| TH5 | 主题模板（可写骨架，3 套） | ✓ `bubble theme template`（**仅本地**） | △ 无独立端点；模板内容经 `GET /api/v1/bubble/themes` 的 `themes[].quality` / `themeSchema` 与 `POST /bubble/theme/export` 的 `themeSchema` 可获得 | △ 经 `vibefocus_settings` 的 `bubble.themeSchema` 读取 47 字段定义（无独立 template 工具） | **本地-only**：模板是静态文档脚手架，不改变本机状态，不经 App HTTP 服务；Agent 通过 HTTP/MCP 仍能拿到字段 schema 与示例主题（`bubble.themeSchema` / `availableThemes`） |
+| TH4 | 主题设计质量报告（contrast aggregate） | ✓ `bubble theme report [--id] [--file\|--stdin]`／`bubble theme report --remote`（同 POST `/api/v1/bubble/theme/export`，body `{"report":true}`） | ✓ POST `/api/v1/bubble/theme/export`（body `report` 布尔，`ClaudeHookServer+API.swift:491`，与 export 同一端点） | ✓ `vibefocus_bubble_theme_export`（`arguments.report=true`） | 见 T2 文档；report 与 export 在 HTTP 层共用一个端点（T4/T5 记录 `remote 11 → 10 端点`，template 已为独立端点） |
+| TH5 | 主题模板（可写骨架，3 套） | ✓ `bubble theme template`（本地直读）／`bubble theme template --remote`（POST `/api/v1/bubble/theme/template`） | ✓ POST `/api/v1/bubble/theme/template`（返回 `{"_readme":…,"themes":[3 套示例]}`；受 `allowSettingsWrite` 门控，未授权 403 `settings_write_disabled`） | ✓ `vibefocus_bubble_theme_template`（method `POST`，path `/api/v1/bubble/theme/template`） | T4 补齐：三通道同源 `InputBubbleSpecAuthoring.templateObject(kind: .theme)` / `AgentBubbleApi.template(kind: .theme)`，输出同构（`ocean` / `my-paper` / `ink-frame`，不额外加 `ok`/`kind` 键） |
 | TH6 | 创建/保存用户主题（从内置或文档） | ✓ `bubble theme create --id ID [--from ID] [--set k=v…] [--file\|--stdin]`（本地写 `~/.vibefocus/bubble-themes.json`，0600）／`--remote`（POST `/api/v1/bubble/theme/create`） | ✓ POST `/api/v1/bubble/theme/create` | ✓ `vibefocus_bubble_theme_create` | 内置 id 冲突退 6；坏用户文件拒绝覆盖；`--remote` 注入 record 由 App 侧 `AgentBubbleApi.create` 落盘 |
 | TH7 | 切换当前主题（生效） | ✓ `settings set --key bubble.theme --value ID` 或 `bubble theme set --id ID`（POST `/api/v1/settings`） | ✓ POST `/api/v1/settings`，body `{"key":"bubble.theme","value":"ID"}` | ✓ `vibefocus_settings_set{key:"bubble.theme", value:"ID"}` | 写入前 `AgentSettingsCatalog.apply` 先 `reloadUserThemes()` 再查内置+用户集合，未知 id → `settings_value_invalid`；受 `allowSettingsWrite` 门控 |
 
-**覆盖率**：7 类主题能力均至少一条通道 ✓（TH5 为 CLI 本地-only + HTTP/MCP 经 schema 部分可达，
-标注 △；TH1–TH4、TH6–TH7 三通道全 ✓）。
+**覆盖率**：7 类主题能力三通道全 ✓（TH5 模板已由 T4 补齐 `POST /api/v1/bubble/theme/template` +
+`vibefocus_bubble_theme_template` + `bubble theme template --remote`）。
 
 ## 4. 样式能力矩阵（7 类 × 三通道）
 
@@ -98,7 +100,7 @@
 | ST2 | 校验样式文档 | ✓ `bubble style validate`（本地）／`--remote`（POST `/api/v1/bubble/style/validate`） | ✓ POST `/api/v1/bubble/style/validate` | ✓ `vibefocus_bubble_style_validate` | 共用 `AgentBubbleApi.validate(.style)`；无 contrast 段 |
 | ST3 | 导出样式 | ✓ `bubble style export`／`--remote`（POST `/api/v1/bubble/style/export`） | ✓ POST `/api/v1/bubble/style/export` | ✓ `vibefocus_bubble_style_export` | 共用 `AgentBubbleApi.export` |
 | ST4 | 样式报告（report 语义） | ✓ `bubble style export [--remote]`（样式无独立 report 子命令，`bubble style report` 属非法 argv，B10；本地 `bubble style export` 即输出全量条目） | ✓ POST `/api/v1/bubble/style/export`，body `{"report":true}` 回 `notice: "bubble style report 仅支持 theme；样式无颜色对比度审计"`（`AgentBubbleApi.swift:322`） | ✓ `vibefocus_bubble_style_export`（`arguments.report=true` 同上 notice） | 样式无对比度审计（T2 口径），report 语义并入 export |
-| ST5 | 样式模板（可写骨架，2 套） | ✓ `bubble style template`（**仅本地**） | △ 无独立端点；`GET /api/v1/bubble/styles` + `themeSchema`/`styleSchema`（`bubble.styleSchema` 100 字段）提供字段定义 | △ 经 `vibefocus_settings` 的 `bubble.styleSchema` 读取 100 字段定义 | 同 TH5，本地-only 静态脚手架 |
+| ST5 | 样式模板（可写骨架，2 套） | ✓ `bubble style template`（本地直读）／`bubble style template --remote`（POST `/api/v1/bubble/style/template`） | ✓ POST `/api/v1/bubble/style/template`（返回 `{"_readme":…,"styles":[2 套示例]}`；受 `allowSettingsWrite` 门控，未授权 403 `settings_write_disabled`） | ✓ `vibefocus_bubble_style_template`（method `POST`，path `/api/v1/bubble/style/template`） | T4 补齐：同 TH5，三通道同源 `InputBubbleSpecAuthoring.templateObject(kind: .style)` / `AgentBubbleApi.template(kind: .style)`，输出同构（`dense-hint` / `wide-relaxed`） |
 | ST6 | 创建/保存用户样式 | ✓ `bubble style create --id ID [--from ID] [--set k=v…] [--file\|--stdin]`（本地写 `~/.vibefocus/bubble-styles.json`）／`--remote`（POST `/api/v1/bubble/style/create`） | ✓ POST `/api/v1/bubble/style/create` | ✓ `vibefocus_bubble_style_create` | 内置 id 冲突退 6；坏用户文件拒绝覆盖 |
 | ST7 | 切换当前样式（生效） | ✓ `settings set --key bubble.style --value ID` 或 `bubble style set --id ID`（POST `/api/v1/settings`） | ✓ POST `/api/v1/settings` `{"key":"bubble.style","value":"ID"}` | ✓ `vibefocus_settings_set{key:"bubble.style", value:"ID"}` | `apply` 先 `reloadUserStyles()` 后查集合；未知 id → `settings_value_invalid`；受 `allowSettingsWrite` 门控 |
 
@@ -215,47 +217,51 @@ T7 发现 3 项写后无读回字段，已在 `Sources/Api/AgentSettingsCatalog.
 
 | 层 | 文件 | 覆盖 |
 |---|---|---|
-| Python 行为测试（validate 第 1 件） | `scripts/test_capability_coverage_matrix.py` | 正则解析 `AgentSettingsCatalog.swift` 的 32 `specs` 键 + 26 `readonlyKeys`；解析本矩阵文档 §5/§6 表格，断言：32 可写键逐一出现且读回字段非空、26 只读键逐一出现、每可写行三通道至少 1 个 ✓、每只读行标 R、7+7 主题/样式能力行三通道至少 1 个 ✓（TH5/ST5 允许 △ 但有 CLI ✓）、§7 三新字段名出现在源码 `readAll` 文本、`docs/README.md` 有本索引项、无「缺口遗留」字样残留且 §9 声明「无缺口遗留」、全文含 `allowSettingsWrite` / `settings_write_disabled` / `settings_key_readonly` / `parseCLIValue` / `vibefocus_settings_set` / `bubble.theme` / `bubble.style` 锚点 |
-| Linux 一致性纯 Swift（validate 第 4 件 F 段） | `Tests/Linux/ConsistencyMain.swift` G 段 `auditSettingsChannel()` + `scripts/linux_cli_harness_tests.sh` F6 | G1 settings get/set 解析 → `GET`/`POST /api/v1/settings` 端点精确匹配（`apiEndpoint` 方法分流）；G2 `apiBody(settingsSet)` 的 `key/value` 与 `parseCLIValue` 布尔/整数/小数/字符串五态；G3 `bubbleThemeSet`/`bubbleStyleSet` 的 `apiBody` 固定 `bubble.theme`/`bubble.style`；G4 `bubble theme set --id` / `bubble style set --id` 解析；G5 MCP `vibefocus_settings`/`vibefocus_settings_set` 的 method/path/required/argKeys；G6 `AgentApiEndpoint.all` 含 GET+POST settings 且 23 条；G7 `AgentCLIRouter.usage` 含 `settings get`/`settings set --key`/`bubble theme set --id`/`bubble style set --id` 文案；G8 `POST /api/v1/settings` route 在 `ClaudeHookServer+API.swift` 存在（source 文本读取）；G9 八条 bubble 写类端点以 `POST /bubble/*` 形式与 `vibefocus_bubble_*` 工具名一一对应（复用 T5 表） |
-| Linux 纯逻辑（validate 第 3 件） | `Tests/Linux/PureLogicTests.swift` `t7CapabilityCoverageTests()` | `MCPProtocol.tools` 内 `vibefocus_settings_set` / `vibefocus_settings` 结构；`AgentBubbleApi` 列表/校验/导出/创建四能力闭环（已有 T2/T3 测试）；内置主题 10 / 样式 6 目录；能力行可达（至少一通道）的纯逻辑等价断言 |
-| Runner（macOS 门禁） | `Tests/Runner/RunnerBubbleAuthoringTests.swift` T7 块 + `Tests/Runner/RunnerAgentSettingsWriteTests.swift` C 段读回 | `readAll()["grid"]["gap"]` / `overlayPosition` / `titleEditorEnabled` 与偏好现值一致；`writable` 32、`readonly` 26、`overlayEnabled` 键保留；矩阵文档存在且含 32 键/26 键/§9 结论（`#filePath` 推导 repoRoot） |
+| Python 行为测试（validate 第 1 件） | `scripts/test_capability_coverage_matrix.py` | 正则解析 `AgentSettingsCatalog.swift` 的 32 `specs` 键 + 26 `readonlyKeys`；解析本矩阵文档 §5/§6 表格，断言：32 可写键逐一出现且读回字段非空、26 只读键逐一出现、每可写行三通道至少 1 个 ✓、每只读行标 R、7+7 主题/样式能力行三通道至少 1 个 ✓ 且 TH5/ST5 三通道全 ✓（T4 补齐）、§7 三新字段名出现在源码 `readAll` 文本、`docs/README.md` 有本索引项、无「缺口遗留」字样残留且 §9 声明「无缺口遗留」、全文含 `allowSettingsWrite` / `settings_write_disabled` / `settings_key_readonly` / `parseCLIValue` / `vibefocus_settings_set` / `bubble.theme` / `bubble.style` 锚点 |
+| Linux 一致性纯 Swift（validate 第 4 件 F 段） | `Tests/Linux/ConsistencyMain.swift` G 段 `auditSettingsChannel()` + `scripts/linux_cli_harness_tests.sh` F6 | G1 settings get/set 解析 → `GET`/`POST /api/v1/settings` 端点精确匹配（`apiEndpoint` 方法分流）；G2 `apiBody(settingsSet)` 的 `key/value` 与 `parseCLIValue` 布尔/整数/小数/字符串五态；G3 `bubbleThemeSet`/`bubbleStyleSet` 的 `apiBody` 固定 `bubble.theme`/`bubble.style`；G4 `bubble theme set --id` / `bubble style set --id` 解析；G5 MCP `vibefocus_settings`/`vibefocus_settings_set` 的 method/path/required/argKeys；G6 `AgentApiEndpoint.all` 含 GET+POST settings 且 25 条；G7 `AgentCLIRouter.usage` 含 `settings get`/`settings set --key`/`bubble theme set --id`/`bubble style set --id` 文案；G8 `POST /api/v1/settings` route 在 `ClaudeHookServer+API.swift` 存在（source 文本读取）；G9 十条 bubble 写类端点（含 `POST /bubble/{theme,style}/template`）以 `POST /bubble/*` 形式与 `vibefocus_bubble_*` 工具名一一对应（复用 T5 表） |
+| Linux 纯逻辑（validate 第 3 件） | `Tests/Linux/PureLogicTests.swift` `t7CapabilityCoverageTests()` + `t3api` G 段 | `MCPProtocol.tools` 25 工具 / 10 个 bubble 工具与 25 端点 1:1；`vibefocus_settings_set` / `vibefocus_settings` 结构；`AgentBubbleApi` 列表/模板/校验/导出/创建五能力闭环；`template(kind:)` 输出 `_readme` + 3 套主题 / 2 套样式示例 id；内置主题 10 / 样式 6 目录；能力行可达（至少一通道）的纯逻辑等价断言 |
+| Runner（macOS 门禁） | `Tests/Runner/RunnerBubbleAuthoringTests.swift` T4/T5/T7 块 + `Tests/Runner/RunnerAgentAccessTests.swift` + `Tests/Runner/RunnerAgentOnboardingTests.swift` + `Tests/Runner/RunnerAgentSettingsWriteTests.swift` C 段读回 | `readAll()["grid"]["gap"]` / `overlayPosition` / `titleEditorEnabled` 与偏好现值一致；`writable` 32、`readonly` 26、`overlayEnabled` 键保留；25 端点 / 25 工具 / 11 条 `--remote` / 10 个 bubble 工具 1:1；`bubble theme\|style template --remote` 解析与 apiEndpoint/apiBody；矩阵文档存在且含 32 键/26 键/§9 结论（`#filePath` 推导 repoRoot） |
 
 ## 9. 结论
 
 - **覆盖**：主题 7 类 + 样式 7 类 + 配置项可写 32 + 配置项只读 26 = 全部能力在矩阵中列出；
-  每行至少一条通道可达（写类 3 通道全可达，模板 TH5/ST5 为 CLI 本地-only + HTTP/MCP 经
-  schema 字段部分可达，已显式标注 △ 与理由）。
+  每行至少一条通道可达（写类与模板 TH5/ST5 均三通道全 ✓；T4 已把模板从 CLI 本地-only 补成
+  `POST /api/v1/bubble/{theme,style}/template` + `vibefocus_bubble_{theme,style}_template` +
+  `bubble theme|style template --remote` 三通道同源可达）。
 - **无缺口遗留**：T7 审计发现的 3 处 `readAll` 读回缺口（`grid.gap`、`overlay.position`、
   `titleEditor.enabled`）已在本 commit 修复并由测试钉死；未发现任何能力三通道全不可达。
 - **五件套面禁全绿（验收要求）**：`python3 -m unittest …`、`check_runner_registration.py`、
   `linux_pure_logic_tests.sh`、`linux_cli_harness_tests.sh`、`linux_cli_api_e2e_tests.sh` 五件
   均须全绿；记录见 §10。
 
-## 10. 验收命令（T7 实测输出）
+## 10. 验收命令（T4 更新实测输出）
 
 ```
 $ python3 -m unittest discover -s scripts -p 'test_*.py'
-Ran 37 tests in 65.121s
+Ran 37 tests in 73.531s
 OK
 $ python3 scripts/check_runner_registration.py --root .
 Runner domains: 390 defined, 430 call sites
 All run*Tests definitions are registered.
 $ bash scripts/linux_pure_logic_tests.sh
-LinuxPureLogic: 1413 checks, 1413 passed, 0 failed
+LinuxPureLogic: 1422 checks, 1422 passed, 0 failed
 $ bash scripts/linux_cli_harness_tests.sh
-linux_cli_harness_tests: 106 checks, 106 passed, 0 failed
+linux_cli_harness_tests: 108 checks, 108 passed, 0 failed
 $ bash scripts/linux_cli_api_e2e_tests.sh
-linux_cli_api_e2e_tests: 57 checks, 57 passed, 0 failed
+linux_cli_api_e2e_tests: 63 checks, 63 passed, 0 failed
 $ bash scripts/linux_cli_harness.sh --consistency
 LinuxConsistency: 52 checks, 52 passed, 0 failed
 ```
 
-> 实测时间 2027-01-02（Linux 会话，`/opt/swift/usr/bin/swiftc` 6.1.2）；macOS 专属门禁见 §11。
+> 实测时间 2027-01-03（T4 后复测：端点 25 / MCP 工具 25 / `--remote` 11 条 / TH5·ST5 三通道 ✓，
+> Linux 会话，`/opt/swift/usr/bin/swiftc` 6.1.2）；macOS 专属门禁见 §11。
 
 ## 11. 遗留与后续
 
-- 模板（TH5/ST5）保持 CLI 本地-only 是有意设计（静态脚手架不改状态、不访问 App HTTP）；
-  若后续要暴露 `POST /api/v1/bubble/{theme,style}/template`，需同步三张表（HTTP/MCP/CLI）与 T5/G 段断言。
+- 模板（TH5/ST5）已由 T4 暴露 `POST /api/v1/bubble/{theme,style}/template`（MCP
+  `vibefocus_bubble_theme_template` / `vibefocus_bubble_style_template` + CLI
+  `bubble theme|style template --remote`），与 `validate`/`export`/`create` 同受
+  `allowSettingsWrite` 门控；三张表（§2/§3/§4）已同步，不再作为遗留。
 - `overlayEnabled` 历史键名与 `overlay.position` 新增 `overlayPosition` 风格不统一；
   后续如统一需同时改 `RunnerAgentSettingsWriteTests` 与既有 `t4`/`t5` 断言，属破坏性变更，暂缓。
 - macOS 门禁（`swift build` / `Tests/run_all_tests.sh` / `caffeinate -d swift run VibeFocusTestRunner`）

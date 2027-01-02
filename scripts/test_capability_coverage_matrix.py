@@ -148,6 +148,10 @@ class CapabilityCoverageMatrixTests(unittest.TestCase):
                 any("✓" in c for c in (cli, http, mcp)),
                 f"{kind}{num}（{name}）三通道均不可达",
             )
+            if f"{kind}{num}" in ("TH5", "ST5"):
+                # T4：模板能力三通道全 ✓（POST template + MCP 工具 + CLI --remote）
+                for chan, cell in (("CLI", cli), ("HTTP", http), ("MCP", mcp)):
+                    self.assertIn("✓", cell, f"{kind}{num}（{name}）在 {chan} 通道应为 ✓")
             seen.add(f"{kind}{num}")
         want = {f"TH{i}" for i in range(1, 8)} | {f"ST{i}" for i in range(1, 8)}
         self.assertEqual(seen, want, "§3/§4 应各含 TH1–TH7 与 ST1–ST7 能力行")

@@ -9524,15 +9524,17 @@ func t3BubbleApiTests() {
               badRecordCreate.statusCode == 400 && (badRecordCreate.payload["ok"] as? Bool) == false)
     }
 
-    // G. MCP 工具表：23 工具、8 个 vibefocus_bubble_*、path 1:1、白名单透传
+    // G. MCP 工具表：25 工具、10 个 vibefocus_bubble_*、path 1:1、白名单透传
     do {
         let tools = MCPProtocol.tools
-        check("t3api: MCPProtocol.tools 共 23 个工具", tools.count == 23)
+        check("t3api: MCPProtocol.tools 共 25 个工具", tools.count == 25)
         let bubbleTools = tools.filter { $0.name.hasPrefix("vibefocus_bubble_") }
-        check("t3api: MCP 含 8 个 vibefocus_bubble_* 工具", bubbleTools.count == 8)
+        check("t3api: MCP 含 10 个 vibefocus_bubble_* 工具", bubbleTools.count == 10)
         let expected: [(String, String, String)] = [
             ("vibefocus_bubble_themes_list", "GET", "/api/v1/bubble/themes"),
             ("vibefocus_bubble_styles_list", "GET", "/api/v1/bubble/styles"),
+            ("vibefocus_bubble_theme_template", "POST", "/api/v1/bubble/theme/template"),
+            ("vibefocus_bubble_style_template", "POST", "/api/v1/bubble/style/template"),
             ("vibefocus_bubble_theme_validate", "POST", "/api/v1/bubble/theme/validate"),
             ("vibefocus_bubble_style_validate", "POST", "/api/v1/bubble/style/validate"),
             ("vibefocus_bubble_theme_export", "POST", "/api/v1/bubble/theme/export"),
@@ -9547,7 +9549,7 @@ func t3BubbleApiTests() {
                 mappingOK = false; continue
             }
         }
-        check("t3api: 8 个 bubble 工具 name/method/path 1:1 映射", mappingOK)
+        check("t3api: 10 个 bubble 工具 name/method/path 1:1 映射", mappingOK)
         let combos = tools.map { "\($0.method) \($0.path)" }
         check("t3api: MCP 工具 method+path 无重复", Set(combos).count == combos.count)
 
@@ -9581,6 +9583,29 @@ func t3BubbleApiTests() {
         check("t3api: MCP themes_list → GET /bubble/themes 无 body、非 error",
               !listCall.isError && capturedMethod == "GET"
               && capturedPath == "/api/v1/bubble/themes" && capturedBody == nil)
+        let tplThemeCall = MCPProtocol.handleToolCall(
+            params: ["name": "vibefocus_bubble_theme_template", "arguments": ["ignored": 1]], performAPI: spy)
+        check("t3api: MCP theme_template → POST /bubble/theme/template 无 body、非 error",
+              !tplThemeCall.isError && capturedMethod == "POST"
+              && capturedPath == "/api/v1/bubble/theme/template" && capturedBody == nil)
+        let tplStyleCall = MCPProtocol.handleToolCall(
+            params: ["name": "vibefocus_bubble_style_template", "arguments": [:]], performAPI: spy)
+        check("t3api: MCP style_template → POST /bubble/style/template 无 body、非 error",
+              !tplStyleCall.isError && capturedMethod == "POST"
+              && capturedPath == "/api/v1/bubble/style/template" && capturedBody == nil)
+        // T4：API 层模板与本地模板同源（InputBubbleSpecAuthoring.templateObject）
+        MainActor.assumeIsolated {
+            let themeTpl = Api.template(kind: .theme)
+            let styleTpl = Api.template(kind: .style)
+            let themeIDs = (themeTpl["themes"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+            let styleIDs = (styleTpl["styles"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+            check("t3api: AgentBubbleApi.template(theme) 含 _readme + 3 套示例 ocean/my-paper/ink-frame",
+                  (themeTpl["_readme"] as? [String])?.isEmpty == false
+                  && themeIDs == ["ocean", "my-paper", "ink-frame"])
+            check("t3api: AgentBubbleApi.template(style) 含 _readme + 2 套示例 dense-hint/wide-relaxed",
+                  (styleTpl["_readme"] as? [String])?.isEmpty == false
+                  && styleIDs == ["dense-hint", "wide-relaxed"])
+        }
         let denied = MCPProtocol.handleToolCall(
             params: ["name": "vibefocus_bubble_style_create", "arguments": ["id": "s"]],
             performAPI: { _, _, _ in (403, Data(#"{"ok":false,"code":"settings_write_disabled","message":"denied"}"#.utf8)) })
@@ -10405,12 +10430,13 @@ func t7CapabilityCoverageTests() {
         let probeOk: Bool = probeKeys.allSatisfy { _ in setHasKeyProp && setRequiresKey }
         check("t7: 配置项写通道覆盖 bubble.theme / bubble.style / grid.gap / overlay.position / titleEditor.enabled 等 32 键（契约=任意 key+value）",
               probeOk)
-        // B. MCP 主题/样式 8 工具（theme/style × list/validate/export/create）存在且与 HTTP 端点 1:1
+        // B. MCP 主题/样式 10 工具（theme/style × list/template/validate/export/create）存在且与 HTTP 端点 1:1
         let bubbleTools = tools.filter { $0.name.hasPrefix("vibefocus_bubble_") }
-        check("t7: MCP 含 8 个 vibefocus_bubble_* 工具（主题/样式 × list/validate/export/create）且 required 全空",
-              bubbleTools.count == 8 && bubbleTools.allSatisfy { $0.required.isEmpty }
+        check("t7: MCP 含 10 个 vibefocus_bubble_* 工具（主题/样式 × list/template/validate/export/create）且 required 全空",
+              bubbleTools.count == 10 && bubbleTools.allSatisfy { $0.required.isEmpty }
               && Set(bubbleTools.map { $0.method + " " + $0.path }) == Set([
                   "GET /api/v1/bubble/themes", "GET /api/v1/bubble/styles",
+                  "POST /api/v1/bubble/theme/template", "POST /api/v1/bubble/style/template",
                   "POST /api/v1/bubble/theme/validate", "POST /api/v1/bubble/style/validate",
                   "POST /api/v1/bubble/theme/export", "POST /api/v1/bubble/style/export",
                   "POST /api/v1/bubble/theme/create", "POST /api/v1/bubble/style/create"]))

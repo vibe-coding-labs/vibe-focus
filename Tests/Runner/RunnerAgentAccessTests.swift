@@ -35,7 +35,7 @@ extension RunnerHarness {
 
         // ===== B. 端点路由表与分级语义 =====
         do {
-            check("routes: 共 23 端点", AgentApiEndpoint.all.count == 23)
+            check("routes: 共 25 端点", AgentApiEndpoint.all.count == 25)
             let combos = AgentApiEndpoint.all.map { "\($0.method) \($0.path)" }
             check("routes: 无重复 method+path", Set(combos).count == combos.count)
             check("routes: 全部走 /api/v1 前缀", AgentApiEndpoint.all.allSatisfy { $0.path.hasPrefix("/api/v1/") })
@@ -46,20 +46,21 @@ extension RunnerHarness {
             check("routes: 其余 POST 全为 L1", AgentApiEndpoint.all.filter { $0.method == "POST" && $0.tier == .windowOps }.count == 7)
             check("routes: POST settings 独立授权（tier=read 走总开关门，写授权在 handler）",
                   AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings")?.tier == .read)
-            // T3 气泡能力端点：GET 两列表为 L0 读；6 个 POST 参数校验类 tier=read（写授权在 handler）
+            // T3/T4 气泡能力端点：GET 两列表为 L0 读；8 个 POST（模板/校验/导出/自建）tier=read（写授权在 handler）
             let bubbleGETs = ["/api/v1/bubble/themes", "/api/v1/bubble/styles"]
             let bubbleGETOK = bubbleGETs.allSatisfy {
                 AgentApiEndpoint.match(method: "GET", path: $0)?.tier == .read
             }
             check("routes: bubble GET themes/styles 均入表且为 L0 读", bubbleGETOK)
-            let bubblePOSTs = ["/api/v1/bubble/theme/validate", "/api/v1/bubble/style/validate",
+            let bubblePOSTs = ["/api/v1/bubble/theme/template", "/api/v1/bubble/style/template",
+                               "/api/v1/bubble/theme/validate", "/api/v1/bubble/style/validate",
                                "/api/v1/bubble/theme/export", "/api/v1/bubble/style/export",
                                "/api/v1/bubble/theme/create", "/api/v1/bubble/style/create"]
             let bubblePOSTOK = bubblePOSTs.allSatisfy { path in
                 guard let ep = AgentApiEndpoint.match(method: "POST", path: path) else { return false }
                 return ep.tier == .read
             }
-            check("routes: 6 个 bubble POST 入表且 tier=read（allowSettingsWrite 由 handler 门控）", bubblePOSTOK)
+            check("routes: 8 个 bubble POST 入表且 tier=read（allowSettingsWrite 由 handler 门控）", bubblePOSTOK)
             check("routes: bubble 端点方法不匹配不命中",
                   AgentApiEndpoint.match(method: "GET", path: "/api/v1/bubble/theme/validate") == nil
                   && AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/themes") == nil)
@@ -204,24 +205,26 @@ extension RunnerHarness {
             check("mcp: initialized 通知不回包", MCPProtocol.handleMessage(Data("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}".utf8), performAPI: fakeAPI) == nil)
             let listResp = jsonDict(MCPProtocol.handleMessage(Data("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}".utf8), performAPI: fakeAPI))
             let tools = (listResp["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []
-            check("mcp: tools/list 23 个工具", tools.count == 23)
+            check("mcp: tools/list 25 个工具", tools.count == 25)
             let bubbleNames: [String] = [
                 "vibefocus_bubble_themes_list", "vibefocus_bubble_styles_list",
+                "vibefocus_bubble_theme_template", "vibefocus_bubble_style_template",
                 "vibefocus_bubble_theme_validate", "vibefocus_bubble_style_validate",
                 "vibefocus_bubble_theme_export", "vibefocus_bubble_style_export",
                 "vibefocus_bubble_theme_create", "vibefocus_bubble_style_create",
             ]
             let listedNames = Set(tools.compactMap { $0["name"] as? String })
-            check("mcp: 8 个 vibefocus_bubble_* 工具全部注册",
+            check("mcp: 10 个 vibefocus_bubble_* 工具全部注册",
                   bubbleNames.allSatisfy { listedNames.contains($0) })
             let listedPaths = Set(MCPProtocol.tools.map { "\($0.method) \($0.path)" })
             let bubblePaths = Set([
                 "GET /api/v1/bubble/themes", "GET /api/v1/bubble/styles",
+                "POST /api/v1/bubble/theme/template", "POST /api/v1/bubble/style/template",
                 "POST /api/v1/bubble/theme/validate", "POST /api/v1/bubble/style/validate",
                 "POST /api/v1/bubble/theme/export", "POST /api/v1/bubble/style/export",
                 "POST /api/v1/bubble/theme/create", "POST /api/v1/bubble/style/create",
             ])
-            check("mcp: 8 个 bubble 工具 path 与 AgentApiEndpoint 1:1 映射",
+            check("mcp: 10 个 bubble 工具 path 与 AgentApiEndpoint 1:1 映射",
                   bubblePaths.isSubset(of: listedPaths))
             check("mcp: bubble 工具无必填参数（record 等均可省略）",
                   MCPProtocol.tools.filter { $0.name.hasPrefix("vibefocus_bubble_") }

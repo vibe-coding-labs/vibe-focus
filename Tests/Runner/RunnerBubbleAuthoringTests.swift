@@ -162,14 +162,24 @@ extension RunnerHarness {
                       == .command(.remoteBubbleStyleCreate(id: "s1", name: nil, from: nil, sets: [],
                                                            file: nil, stdin: false))
                   && invalid(AgentCLIRouter.parse(["bubble", "theme", "create", "--remote"]))
-                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "create", "--remote", "--remote", "--id", "x"]))
-                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "template", "--remote"]))
-                  && invalid(AgentCLIRouter.parse(["bubble", "style", "template", "--remote"])))
-            check("t4Remote: 9 个 remote 命令 apiEndpoint 精确映射 8 个 bubble 端点",
+                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "create", "--remote", "--remote", "--id", "x"])))
+            // T4：template --remote 转发到 POST /api/v1/bubble/{theme,style}/template
+            check("t4Remote: bubble theme|style template --remote 解析（重复/杂参 invalid）",
+                  AgentCLIRouter.parse(["bubble", "theme", "template", "--remote"]) == .command(.remoteBubbleThemeTemplate)
+                  && AgentCLIRouter.parse(["bubble", "style", "template", "--remote"]) == .command(.remoteBubbleStyleTemplate)
+                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "template", "--remote", "--remote"]))
+                  && invalid(AgentCLIRouter.parse(["bubble", "theme", "template", "--remote", "--bad"]))
+                  && invalid(AgentCLIRouter.parse(["bubble", "style", "template", "--remote", "--remote"]))
+                  && invalid(AgentCLIRouter.parse(["bubble", "style", "template", "--bad"])))
+            check("t4Remote: 11 个 remote 命令 apiEndpoint 精确映射 10 个 bubble 端点",
                   AgentCLICommand.remoteBubbleThemeList.apiEndpoint
                       == AgentApiEndpoint.match(method: "GET", path: "/api/v1/bubble/themes")
                   && AgentCLICommand.remoteBubbleStyleList.apiEndpoint
                       == AgentApiEndpoint.match(method: "GET", path: "/api/v1/bubble/styles")
+                  && AgentCLICommand.remoteBubbleThemeTemplate.apiEndpoint
+                      == AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/theme/template")
+                  && AgentCLICommand.remoteBubbleStyleTemplate.apiEndpoint
+                      == AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/style/template")
                   && AgentCLICommand.remoteBubbleThemeValidate(file: nil, stdin: false).apiEndpoint
                       == AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/theme/validate")
                   && AgentCLICommand.remoteBubbleStyleValidate(file: nil, stdin: false).apiEndpoint
@@ -186,9 +196,11 @@ extension RunnerHarness {
                   && AgentCLICommand.remoteBubbleStyleCreate(id: "y", name: nil, from: nil, sets: [],
                                                              file: nil, stdin: false).apiEndpoint
                       == AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/style/create"))
-            check("t4Remote: apiBody 控制键映射（list/validate 空、export id、report true、create id/name/from/sets）",
+            check("t4Remote: apiBody 控制键映射（list/template/validate 空、export id、report true、create id/name/from/sets）",
                   AgentCLICommand.remoteBubbleThemeList.apiBody.isEmpty
                   && AgentCLICommand.remoteBubbleStyleList.apiBody.isEmpty
+                  && AgentCLICommand.remoteBubbleThemeTemplate.apiBody.isEmpty
+                  && AgentCLICommand.remoteBubbleStyleTemplate.apiBody.isEmpty
                   && AgentCLICommand.remoteBubbleThemeValidate(file: nil, stdin: false).apiBody.isEmpty
                   && AgentCLICommand.remoteBubbleStyleValidate(file: nil, stdin: false).apiBody.isEmpty
                   && (AgentCLICommand.remoteBubbleThemeExport(id: "morandi", file: nil, stdin: false).apiBody["id"] as? String) == "morandi"
@@ -643,18 +655,20 @@ extension RunnerHarness {
                 return nil
             }
 
-            // A. 三通道映射：AgentApiEndpoint.all（23）↔ MCPProtocol.tools（23）↔ CLI 命令（可达集 23）
+            // A. 三通道映射：AgentApiEndpoint.all（25）↔ MCPProtocol.tools（25）↔ CLI 命令（可达集 25）
             let endpoints = AgentApiEndpoint.all
             let tools = MCPProtocol.tools
             let endpointKeys = endpoints.map { "\($0.method) \($0.path)" }
             let toolKeys = tools.map { "\($0.method) \($0.path)" }
-            check("t5: AgentApiEndpoint.all 23 端点 / MCPProtocol.tools 23 工具，method+path 双向 1:1 无重复",
-                  endpoints.count == 23 && tools.count == 23
-                  && Set(endpointKeys).count == 23 && Set(toolKeys).count == 23
+            check("t5: AgentApiEndpoint.all 25 端点 / MCPProtocol.tools 25 工具，method+path 双向 1:1 无重复",
+                  endpoints.count == 25 && tools.count == 25
+                  && Set(endpointKeys).count == 25 && Set(toolKeys).count == 25
                   && Set(endpointKeys) == Set(toolKeys))
             let expectedBubbleTools: [String: String] = [
                 "vibefocus_bubble_themes_list": "GET /api/v1/bubble/themes",
                 "vibefocus_bubble_styles_list": "GET /api/v1/bubble/styles",
+                "vibefocus_bubble_theme_template": "POST /api/v1/bubble/theme/template",
+                "vibefocus_bubble_style_template": "POST /api/v1/bubble/style/template",
                 "vibefocus_bubble_theme_validate": "POST /api/v1/bubble/theme/validate",
                 "vibefocus_bubble_style_validate": "POST /api/v1/bubble/style/validate",
                 "vibefocus_bubble_theme_export": "POST /api/v1/bubble/theme/export",
@@ -667,8 +681,8 @@ extension RunnerHarness {
             let bubbleToolMap = Dictionary(uniqueKeysWithValues: bubbleTools.map {
                 ($0.name, "\($0.method) \($0.path)")
             })
-            check("t5: bubble 8 个 MCP 工具 ↔ 8 个 bubble 端点 1:1（name → method+path，required 全空）",
-                  bubbleTools.count == 8 && bubbleToolMap == expectedBubbleTools
+            check("t5: bubble 10 个 MCP 工具 ↔ 10 个 bubble 端点 1:1（name → method+path，required 全空）",
+                  bubbleTools.count == 10 && bubbleToolMap == expectedBubbleTools
                   && Set(endpointKeys.filter { $0.contains("/api/v1/bubble/") }) == expectedBubbleEndpoints
                   && bubbleTools.allSatisfy { $0.required.isEmpty })
             var toolMatchOK = true
@@ -680,7 +694,7 @@ extension RunnerHarness {
             check("t5: 每个 MCP 工具 path 经 AgentApiEndpoint.match 命中、端点有工具覆盖、required 均有描述",
                   toolMatchOK)
 
-            // B. CLI 通道：旧 13 + bubble set 2 + --remote 9 + 本地直读 16；可达集 == 全部 23 端点
+            // B. CLI 通道：旧 13 + bubble set 2 + --remote 11 + 本地直读 16；可达集 == 全部 25 端点
             let legacy: [(argv: [String], expected: AgentCLICommand, endpoint: String)] = [
                 (["status"], .status, "GET /api/v1/status"),
                 (["snapshots", "list"], .snapshotsList, "GET /api/v1/snapshots"),
@@ -699,6 +713,8 @@ extension RunnerHarness {
             let remote: [(argv: [String], expected: AgentCLICommand, endpoint: String)] = [
                 (["bubble", "theme", "list", "--remote"], .remoteBubbleThemeList, "GET /api/v1/bubble/themes"),
                 (["bubble", "style", "list", "--remote"], .remoteBubbleStyleList, "GET /api/v1/bubble/styles"),
+                (["bubble", "theme", "template", "--remote"], .remoteBubbleThemeTemplate, "POST /api/v1/bubble/theme/template"),
+                (["bubble", "style", "template", "--remote"], .remoteBubbleStyleTemplate, "POST /api/v1/bubble/style/template"),
                 (["bubble", "theme", "validate", "--remote"], .remoteBubbleThemeValidate(file: nil, stdin: false), "POST /api/v1/bubble/theme/validate"),
                 (["bubble", "style", "validate", "--remote"], .remoteBubbleStyleValidate(file: nil, stdin: false), "POST /api/v1/bubble/style/validate"),
                 (["bubble", "theme", "export", "--remote", "--id", "cream"], .remoteBubbleThemeExport(id: "cream", file: nil, stdin: false), "POST /api/v1/bubble/theme/export"),
@@ -745,8 +761,8 @@ extension RunnerHarness {
                       let ep = cmd.apiEndpoint, "\(ep.method) \(ep.path)" == item.endpoint else { remoteOK = false; continue }
                 remoteKeys.insert(item.endpoint)
             }
-            check("t5: CLI --remote 9 条命令解析且 apiEndpoint 指向 8 个 bubble 端点（去重 == 8）",
-                  remoteOK && remoteKeys == expectedBubbleEndpoints && remoteKeys.count == 8)
+            check("t5: CLI --remote 11 条命令解析且 apiEndpoint 指向 10 个 bubble 端点（去重 == 10）",
+                  remoteOK && remoteKeys == expectedBubbleEndpoints && remoteKeys.count == 10)
             var localOK = true
             var localCovered: Set<String> = []
             for item in localOnly {
@@ -756,8 +772,8 @@ extension RunnerHarness {
             check("t5: 本地直读/本地执行 16 条命令解析且 apiEndpoint == nil；windows/sessions 覆盖两 GET",
                   localOK && localCovered == ["GET /api/v1/windows", "GET /api/v1/sessions"])
             let cliReachable = Set(legacyKeys).union(remoteKeys).union(localCovered)
-            check("t5: CLI 可达端点全集 ∪ 本地直读覆盖 == AgentApiEndpoint.all 全部 23 条，无悬挂映射",
-                  cliReachable == Set(endpointKeys) && cliReachable.count == 23
+            check("t5: CLI 可达端点全集 ∪ 本地直读覆盖 == AgentApiEndpoint.all 全部 25 条，无悬挂映射",
+                  cliReachable == Set(endpointKeys) && cliReachable.count == 25
                   && Set(legacyKeys).union(remoteKeys).isSubset(of: Set(endpointKeys)))
             let usage = AgentCLIRouter.usage
             let usageMarkers = ["windows list", "sessions list", "snapshots list", "settings get",
@@ -1308,16 +1324,20 @@ extension RunnerHarness {
                   doc.contains("allowSettingsWrite") && doc.contains("settings_write_disabled")
                   && doc.contains("settings_key_readonly") && doc.contains("parseCLIValue")
                   && doc.contains("vibefocus_settings_set"))
-            // 三通道写入口：MCP vibefocus_settings_set 契约 + themes/styles/validate/export/create 8 工具
+            // 三通道写入口：MCP vibefocus_settings_set 契约 + themes/styles/template/validate/export/create 10 工具
             let byName = Dictionary(uniqueKeysWithValues: MCPProtocol.tools.map { ($0.name, $0) })
             check("t7: MCP vibefocus_settings_set 为 POST /api/v1/settings required key,value",
                   byName["vibefocus_settings_set"]?.method == "POST"
                   && byName["vibefocus_settings_set"]?.path == "/api/v1/settings"
                   && byName["vibefocus_settings_set"]?.required == ["key", "value"])
-            check("t7: AgentApiEndpoint.all 含 GET/POST /api/v1/settings 且共 23 条",
-                  AgentApiEndpoint.all.count == 23
+            check("t7: AgentApiEndpoint.all 含 GET/POST /api/v1/settings 且共 25 条",
+                  AgentApiEndpoint.all.count == 25
                   && AgentApiEndpoint.match(method: "GET", path: "/api/v1/settings") != nil
-                  && AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings") != nil)
+                  && AgentApiEndpoint.match(method: "POST", path: "/api/v1/settings") != nil
+                  && AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/theme/template") != nil
+                  && AgentApiEndpoint.match(method: "POST", path: "/api/v1/bubble/style/template") != nil
+                  && byName["vibefocus_bubble_theme_template"]?.method == "POST"
+                  && byName["vibefocus_bubble_style_template"]?.method == "POST")
         }
     }
 }
